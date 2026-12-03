@@ -851,12 +851,8 @@
 .ping-contact-back { margin-top: 25px; text-align: center; }
 .ping-contact-back a { display: inline-flex; align-items: center; gap: 7px; color: #087a49; font-size: 12px; font-weight: 650; text-decoration: none; }
 .ping-contact-back a:hover { color: #005c32; }
-.ping-contact-back svg { transform: rotate(0); }
 .ping-contact-page .ping-features-footer { flex: 0 0 auto; }
 
-@media (max-width: 1080px) {
-  .ping-contact-page .ping-login-logo { width: clamp(128px, 15vw, 174px); }
-}
 @media (max-width: 680px) {
   .ping-contact-page { padding-inline: 14px; }
   .ping-contact-page .ping-login-logo { width: 128px; }

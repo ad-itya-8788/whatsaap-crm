@@ -52,10 +52,105 @@ function apiBaseUrl() {
   return (import.meta.env.VITE_API_BASE_URL || window.location.origin).replace(/\/+$/, '')
 }
 
+const API_KEY_PLACEHOLDER = 'wacrm_live_REPLACE_WITH_YOUR_KEY'
+const MEDIA_MESSAGE_SAMPLES = {
+  image: {
+    media_url: 'https://your-server.example.com/media/sample-image.jpg',
+    text: 'Sample image caption',
+  },
+  video: {
+    media_url: 'https://your-server.example.com/media/sample-video.mp4',
+    text: 'Sample video caption',
+  },
+  document: {
+    media_url: 'https://your-server.example.com/files/sample-document.pdf',
+    filename: 'sample-document.pdf',
+    text: 'Here is the document',
+  },
+  audio: {
+    media_url: 'https://your-server.example.com/media/sample-audio.mp3',
+  },
+}
+
+export function buildSendMessageExample() {
+  const payload = JSON.stringify({
+    to: '+919876543210',
+    name: 'Sample Customer',
+    type: 'text',
+    text: 'Hello from Aayojan AI Ping',
+  }, null, 2)
+  return `curl -X POST ${apiBaseUrl()}/api/v1/messages \\
+  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
+  -H "Accept: application/json" \\
+  -H "Content-Type: application/json" \\
+  -H "Idempotency-Key: order-1001" \\
+  -d '${payload}'`
+}
+
+export function buildTemplateMessageExample() {
+  const payload = JSON.stringify({
+    to: '+919876543210',
+    type: 'template',
+    template: {
+      name: 'approved_template_name',
+      language: 'en_US',
+      params: ['Sample Customer'],
+    },
+  }, null, 2)
+  return `curl -X POST ${apiBaseUrl()}/api/v1/messages \\
+  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
+  -H "Accept: application/json" \\
+  -H "Content-Type: application/json" \\
+  -d '${payload}'`
+}
+
+export function buildMediaMessageExample(type) {
+  const sample = MEDIA_MESSAGE_SAMPLES[type]
+  if (!sample) throw new Error(`Unsupported media message type: ${type}`)
+
+  const payload = JSON.stringify({
+    to: '+919876543210',
+    type,
+    media_url: sample.media_url,
+    ...(sample.filename && { filename: sample.filename }),
+    ...(sample.text && { text: sample.text }),
+  }, null, 2)
+  return `curl -X POST ${apiBaseUrl()}/api/v1/messages \\
+  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
+  -H "Accept: application/json" \\
+  -H "Content-Type: application/json" \\
+  -d '${payload}'`
+}
+
+export function buildReceiveMessagesExample() {
+  return `# 1. List conversations (requires conversations:read)
+curl ${apiBaseUrl()}/api/v1/conversations?limit=50 \\
+  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
+  -H "Accept: application/json"
+
+# 2. Read messages for a conversation ID from the response (requires messages:read)
+curl ${apiBaseUrl()}/api/v1/conversations/CONVERSATION_ID/messages?limit=50 \\
+  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
+  -H "Accept: application/json"`
+}
+
+export function buildRegisterWebhookExample() {
+  const payload = JSON.stringify({
+    url: 'https://your-server.example.com/webhooks/ping',
+    events: ['message.received', 'message.status_updated', 'conversation.created'],
+    is_active: true,
+  }, null, 2)
+  return `curl -X POST ${apiBaseUrl()}/api/v1/webhooks \\
+  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
+  -H "Accept: application/json" \\
+  -H "Content-Type: application/json" \\
+  -d '${payload}'`
+}
+
 export function buildCurlExample(mappings) {
   const payload = JSON.stringify(examplePayload(mappings), null, 2)
   return `curl -X POST ${apiBaseUrl()}/api/v1/enquiries \\
-  -H "Authorization: Bearer wacrm_live_REPLACE_WITH_YOUR_KEY" \\
+  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
   -H "Accept: application/json" \\
   -H "Content-Type: application/json" \\
   -d '${payload}'`
@@ -119,30 +214,85 @@ export default function ApiEnquiryGuide({ selectedKey, mappings, loading, error,
   const activeMappings = mappings.filter((mapping) => mapping.is_active)
   const mapping = activeMappings.find((item) => item.enquiry_type === selectedType) || activeMappings[0]
 
-  if (loading) return (
-    <div className="loading-state loading-state--cyan loading-state--compact" role="status" aria-label="Loading integration guide">
-      <span className="loading-state__ring"><Icon name="key" /></span>
-      <span className="loading-state__title">Loading Integration Guide</span>
-      <span className="loading-state__message">Preparing the setup instructions.</span>
-    </div>
-  )
-  if (error) return <p className="alert alert-error" role="alert">{error}</p>
-  if (!mapping) return <p className="muted">Add an active template mapping to generate integration examples.</p>
-
-  const required = requiredFields(mapping)
-  const missing = mapping.missing_requirements ?? []
-  const fields = [
+  const required = mapping ? requiredFields(mapping) : []
+  const missing = mapping?.missing_requirements ?? []
+  const fields = mapping ? [
     ...Object.entries(BASE_FIELDS).map(([name, description]) => ({ name, description, required: true })),
     ...required.map((name) => ({ name, description: STANDARD_FIELDS[name] || 'Text value mapped to this WhatsApp template.', required: true })),
     ...Object.entries(STANDARD_FIELDS).filter(([name]) => !required.includes(name)).map(([name, description]) => ({ name, description, required: false })),
-  ]
-  const examples = [
+  ] : []
+  const examples = mapping ? [
     { title: 'cURL', code: buildCurlExample([mapping]) },
     { title: 'JavaScript', code: buildFetchExample([mapping]) },
-  ]
+  ] : []
+  const messageExample = buildSendMessageExample()
+  const templateMessageExample = buildTemplateMessageExample()
+  const receiveExample = buildReceiveMessagesExample()
+  const webhookExample = buildRegisterWebhookExample()
+  const mediaExamples = Object.keys(MEDIA_MESSAGE_SAMPLES).map((type) => ({
+    type,
+    code: buildMediaMessageExample(type),
+  }))
 
   return (
     <div className="settings-panel-stack">
+      {error && <p className="alert alert-error" role="alert">{error}</p>}
+      <section className="api-config-card">
+        <div className="api-subheading"><h3>Send WhatsApp messages</h3></div>
+        <p>Send text, approved-template, or supported media messages from your server. Use an API key with the <code>messages:send</code> scope; keep the key out of browser code.</p>
+        <p className="guidance">The recipient must be an international number beginning with <code>+</code>. Use a unique <code>Idempotency-Key</code> when retrying the same request.</p>
+        <pre className="api-code-block"><code>{messageExample}</code></pre>
+        <div className="settings-actions api-row-actions">
+          <CopyButton value={messageExample} label="Copy send example" copiedLabel="Send example" toast={toast} />
+        </div>
+        <div className="api-subheading"><h3>Send an approved template</h3></div>
+        <p className="guidance">Replace the template name, language, and sample parameters with values from an approved WhatsApp template. The template must be approved; arbitrary, unapproved templates cannot be sent.</p>
+        <pre className="api-code-block"><code>{templateMessageExample}</code></pre>
+        <div className="settings-actions api-row-actions">
+          <CopyButton value={templateMessageExample} label="Copy template example" copiedLabel="Template example" toast={toast} />
+        </div>
+        <div className="api-subheading"><h3>Send image, video, document, or audio</h3></div>
+        <p className="guidance">Replace each sample link with a publicly reachable HTTPS media URL. These direct media messages, like text messages, can only be sent within 24 hours of the customer’s last message. Outside that window, send an approved template instead. A template with a media header must use media that matches its approved header format.</p>
+        {mediaExamples.map(({ type, code }) => (
+          <div key={type}>
+            <div className="panel-header api-block-header">
+              <h4>{type[0].toUpperCase() + type.slice(1)} example</h4>
+              <CopyButton value={code} label={`Copy ${type} example`} copiedLabel={`${type} example`} toast={toast} />
+            </div>
+            <pre className="api-code-block"><code>{code}</code></pre>
+          </div>
+        ))}
+      </section>
+
+      <section className="api-config-card">
+        <div className="api-subheading"><h3>Receive messages and statuses</h3></div>
+        <p>For live inbound messages, register a public HTTPS callback with the <code>webhooks:manage</code> scope and subscribe to <code>message.received</code>. Delivery-status changes are sent as <code>message.status_updated</code>.</p>
+        <p className="guidance">The callback is queued for delivery. When your queue uses an asynchronous driver, keep a Laravel queue worker running. Save the signing secret returned when creating the endpoint. Verify <code>X-Wacrm-Signature</code> using the raw request body and <code>HMAC-SHA256(secret, timestamp + &quot;.&quot; + raw_body)</code>; compare signatures safely.</p>
+        <pre className="api-code-block"><code>{webhookExample}</code></pre>
+        <div className="settings-actions api-row-actions">
+          <CopyButton value={webhookExample} label="Copy webhook setup" copiedLabel="Webhook setup" toast={toast} />
+        </div>
+        <p className="guidance">To fetch existing conversation history, use a key with <code>conversations:read</code> to list conversations and <code>messages:read</code> to read their messages:</p>
+        <pre className="api-code-block"><code>{receiveExample}</code></pre>
+        <div className="settings-actions api-row-actions">
+          <CopyButton value={receiveExample} label="Copy receive example" copiedLabel="Receive example" toast={toast} />
+        </div>
+        <p className="muted">Webhook events: <code>message.received</code> includes the conversation and message IDs, type, and text; <code>message.status_updated</code> includes the WhatsApp message ID and status. Webhook callbacks are separate from Meta’s incoming webhook configured for this CRM.</p>
+      </section>
+
+      {!mapping ? (
+        <section className="api-config-card">
+          <div className="api-subheading"><h3>Enquiry integration</h3></div>
+          <p className="muted">
+            {loading
+              ? 'Loading template mappings for enquiry-specific examples.'
+              : error
+                ? 'Enquiry examples are unavailable because the template mappings could not be loaded.'
+                : <>Add an active template mapping to generate enquiry-specific integration examples. This is only needed for <code>POST /api/v1/enquiries</code>; the send and receive guides above work independently.</>}
+          </p>
+        </section>
+      ) : (
+        <>
       <div className="field">
         <label className="field-label" htmlFor={fieldId}>Enquiry type</label>
         <select className="select" id={fieldId} value={mapping.enquiry_type} onChange={(event) => setSelectedType(event.target.value)}>
@@ -204,6 +354,8 @@ export default function ApiEnquiryGuide({ selectedKey, mappings, loading, error,
           <pre className="api-code-block"><code>{code}</code></pre>
         </div>
       ))}
+        </>
+      )}
     </div>
   )
 }

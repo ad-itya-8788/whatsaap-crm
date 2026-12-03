@@ -417,3 +417,33 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+html[data-mode='dark'] .settings-page {
+  --settings-visible-border: color-mix(in srgb, var(--border-strong) 40%, var(--muted-foreground));
+}
+
+html[data-mode='dark'] .settings-page :is(.input, .select, .textarea) {
+  border-color: var(--settings-visible-border);
+}
+
+html[data-mode='dark'] .settings-page :is(.input, .select, .textarea):focus {
+  border-color: var(--settings-green);
+  box-shadow: 0 0 0 3px var(--settings-green-soft);
+}
+
+html[data-mode='dark'] .settings-page :is(.input, .select, .textarea)[aria-invalid='true'] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
+html[data-mode='dark'] .settings-page :is(.table-wrap, .api-report-table, .api-records) {
+  border: 1px solid var(--settings-visible-border);
+}
+
+html[data-mode='dark'] .settings-page .data-table thead th {
+  border-bottom: 1px solid var(--settings-visible-border);
+}
+
+html[data-mode='dark'] .settings-page .data-table tbody td {
+  border-bottom: 1px solid var(--settings-visible-border);
+}
