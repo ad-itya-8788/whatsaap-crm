@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Events;
+
+use Illuminate\Broadcasting\PrivateChannel;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
+
+class MessageCreated implements ShouldBroadcastNow
+{
+    public function __construct(
+        public int $conversationId,
+        public array $message,
+        public array $conversation,
+        public array $recipients = [],
+    ) {}
+
+    public function broadcastOn(): array
+    {
+        try {
+            return array_map(fn ($id) => new PrivateChannel("inbox-activity.{$id}"), $this->recipients);
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    public function broadcastWith(): array
+    {
+        try {
+            return [
+                'message' => $this->message,
+                'conversation' => $this->conversation,
+            ];
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    public function broadcastAs(): string
+    {
+        try {
+            return 'message.created';
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+}

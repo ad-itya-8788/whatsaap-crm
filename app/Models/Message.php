@@ -1,0 +1,66 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Message extends Model
+{
+    protected $hidden = ['idempotency_hash'];
+
+    protected $fillable = [
+        'conversation_id', 'sender_type', 'sender_id', 'content_type', 'content_text', 'media_url', 'media_type',
+        'filename', 'template_name', 'message_id', 'status', 'reply_to_message_id', 'interactive_reply_id',
+        'interactive_payload', 'error_code', 'error_title', 'error_details', 'provider_timestamp', 'meta',
+        'idempotency_key', 'idempotency_hash', 'ai_generated',
+    ];
+
+    protected $casts = [
+        'interactive_payload' => 'array',
+        'meta' => 'array',
+        'provider_timestamp' => 'datetime',
+        'ai_generated' => 'boolean',
+    ];
+
+    public function conversation(): BelongsTo
+    {
+        try {
+            return $this->belongsTo(Conversation::class);
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    public function reactions(): HasMany
+    {
+        try {
+            return $this->hasMany(MessageReaction::class);
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    public function replyTo(): BelongsTo
+    {
+        try {
+            return $this->belongsTo(self::class, 'reply_to_message_id');
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    public function template(): BelongsTo
+    {
+        try {
+            return $this->belongsTo(MessageTemplate::class, 'template_name', 'name');
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+}

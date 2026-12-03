@@ -1,0 +1,430 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\MessagingException;
+use App\Exceptions\MetaApiException;
+use App\Models\Conversation;
+use App\Models\Message;
+use App\Models\MessageTemplate;
+use App\Models\WhatsappConfig;
+use App\Support\WhatsappMedia;
+use Carbon\Carbon;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+class MessagingService
+{
+    public function __construct(
+        private MetaCloudApiService $meta,
+        private MessageStatusService $statuses,
+        private TemplateSendBuilder $templateBuilder,
+        private RealtimeBroadcaster $realtime,
+        private TemplateHeaderMediaService $templateMedia,
+    ) {}
+
+    public function send(Conversation $conversation, array $data, ?int $senderId, ?MessageTemplate $template = null, ?WhatsappConfig $config = null): Message
+    {
+        try {
+            $conversation->loadMissing('contact');
+
+            $type = $data['content_type'] ?? 'text';
+            $senderType = $data['sender_type'] ?? 'agent';
+            if (! in_array($senderType, ['agent', 'bot', 'system'], true)) {
+                $senderType = 'agent';
+            }
+            $file = $data['file'] ?? $data['header_file'] ?? $data['header_media_file'] ?? null;
+            $enquiry = ($data['meta']['source'] ?? null) === 'api_enquiry';
+            $fileHash = $file instanceof UploadedFile ? hash_file('sha256', $file->getRealPath()) : null;
+            $idempotencyKey = $data['idempotency_key'] ?? null;
+            $replyTo = null;
+            if (! empty($data['reply_to_message_id'])) {
+                $replyTo = Message::query()
+                    ->where('id', $data['reply_to_message_id'])
+                    ->where('conversation_id', $conversation->id)
+                    ->first();
+
+                if (! $replyTo) {
+                    throw new MessagingException('The message you are replying to is not part of this conversation.', 422);
+                }
+            }
+            $idempotencyHash = hash('sha256', json_encode([
+                'conversation_id' => $conversation->id,
+                'sender_id' => $senderId,
+                'sender_type' => $senderType,
+                'content_type' => $type,
+                'content_text' => $data['content_text'] ?? null,
+                'template_name' => $data['template_name'] ?? null,
+                'template_params' => $data['template_params'] ?? [],
+                'template_language' => $data['template_language'] ?? null,
+                'header_text' => $data['header_text'] ?? null,
+                ...isset($data['header_params']) ? ['header_params' => $data['header_params']] : [],
+                'header_media_url' => $data['header_media_url'] ?? null,
+                'header_filename' => $data['header_filename'] ?? null,
+                'button_params' => $data['button_params'] ?? [],
+                'interactive_payload' => $data['interactive_payload'] ?? null,
+                'media_type' => $data['header_media_type'] ?? $type,
+                'file_hash' => $fileHash,
+                'reply_to_message_id' => $replyTo?->id,
+                'interactive_reply_id' => $data['interactive_reply_id'] ?? null,
+                'payload' => $data['payload'] ?? null,
+            ], JSON_THROW_ON_ERROR));
+
+            if ($idempotencyKey) {
+                $existing = Message::where('idempotency_key', $idempotencyKey)->first();
+                if ($existing) {
+                    return $this->replay($existing, $conversation, $idempotencyHash);
+                }
+            }
+
+            $config ??= WhatsappConfig::query()->latest('id')->first();
+            $phone = $conversation->contact?->phone_normalized ?: $conversation->contact?->phone;
+
+            if (! $config || $config->status !== 'connected' || ! $config->access_token || ! $config->phone_number_id) {
+                throw new MessagingException('WhatsApp is not configured. Connect it in WhatsApp settings before sending.');
+            }
+
+            if (! $phone) {
+                throw new MessagingException('This contact has no WhatsApp phone number.');
+            }
+
+            $headerMedia = null;
+            if ($type === 'template') {
+                $template ??= MessageTemplate::query()->approved()
+                    ->where('name', $data['template_name'] ?? '')
+                    ->when($data['template_language'] ?? null, fn ($query, $language) => $query->where('language', $language))
+                    ->first();
+                if (! $template || ! $template->isApproved()) {
+                    throw new MessagingException('Choose an approved template in the requested language.', 422);
+                }
+
+                $parameters = $data['template_params'] ?? [];
+                if ($parameters && ! array_is_list($parameters) && ctype_digit((string) array_key_first($parameters))) {
+                    ksort($parameters, SORT_NUMERIC);
+                    $parameters = array_values($parameters);
+                }
+                $data['template_params'] = $parameters;
+                $data['content_text'] ??= TemplateSendBuilder::renderText($template->body_text, $parameters);
+
+                $headerMedia = $enquiry
+                    ? $this->templateMedia->resolveStored($template, $config)
+                    : $this->resolveTemplateHeader($template, $config, $file, $data);
+            }
+
+            if ($type !== 'template') {
+                $lastInbound = $conversation->last_inbound_at;
+                if (! $lastInbound || $lastInbound->lt(now()->subHours(24))) {
+                    throw new MessagingException('The 24-hour customer service window has closed. Send an approved template instead.');
+                }
+            }
+
+            try {
+                $message = DB::transaction(function () use ($conversation, $senderId, $senderType, $type, $data, $idempotencyKey, $idempotencyHash, $replyTo) {
+                    $message = Message::create([
+                        'conversation_id' => $conversation->id,
+                        'sender_type' => $senderType,
+                        'sender_id' => $senderId,
+                        'ai_generated' => (bool) ($data['ai_generated'] ?? false),
+                        'content_type' => $type,
+                        'content_text' => $data['content_text'] ?? null,
+                        'template_name' => $data['template_name'] ?? null,
+                        'status' => 'sending',
+                        'reply_to_message_id' => $replyTo?->id,
+                        'interactive_reply_id' => $data['interactive_reply_id'] ?? null,
+                        'interactive_payload' => $data['interactive_payload'] ?? null,
+                        'meta' => $data['meta'] ?? null,
+                        'filename' => $data['filename'] ?? null,
+                        'idempotency_key' => $idempotencyKey,
+                        'idempotency_hash' => $idempotencyKey ? $idempotencyHash : null,
+                    ]);
+
+                    $conversation->update([
+                        'last_message_text' => ($data['content_text'] ?? '') ?: (($data['template_name'] ?? '') ?: $this->mediaLabel($type)),
+                        'last_message_at' => now(),
+                        'last_reply_at' => now(),
+                    ]);
+
+                    return $message;
+                });
+            } catch (QueryException $e) {
+                \App\Support\BackendExceptionLog::write($e, __METHOD__);
+                $existing = $idempotencyKey
+                    ? Message::where('idempotency_key', $idempotencyKey)->first()
+                    : null;
+
+                if (! $existing) {
+                    throw $e;
+                }
+
+                return $this->replay($existing, $conversation, $idempotencyHash);
+            }
+
+            $this->realtime->messageCreated($message->fresh());
+
+            try {
+                $mediaId = null;
+                if ($file instanceof UploadedFile) {
+                    $mediaId = $this->meta->uploadMessageMedia($config, $file);
+                    $message->update([
+                        'media_url' => $mediaId,
+                        'media_type' => $file->getMimeType(),
+                        'filename' => $file->getClientOriginalName(),
+                    ]);
+                    $this->realtime->messageUpdated($message->fresh());
+                }
+
+                if (is_array($data['payload'] ?? null)) {
+                    $payload = $data['payload'];
+                } elseif ($type === 'interactive') {
+                    $interactive = $data['interactive_payload'];
+                    $payload = ($interactive['kind'] ?? '') === 'list'
+                        ? $this->meta->listPayload(
+                            (string) $data['content_text'],
+                            (string) ($interactive['button_label'] ?? 'View options'),
+                            (array) ($interactive['sections'] ?? []),
+                            $interactive['header'] ?? null,
+                            $interactive['footer'] ?? null,
+                        )
+                        : $this->meta->buttonsPayload(
+                            (string) $data['content_text'],
+                            (array) ($interactive['buttons'] ?? []),
+                            $interactive['header'] ?? null,
+                            $interactive['footer'] ?? null,
+                        );
+                } elseif ($type === 'template') {
+                    $headerMedia = $mediaId ? [
+                        'id' => $mediaId,
+                        'filename' => $file->getClientOriginalName(),
+                    ] : $headerMedia;
+                    $templateParams = [
+                        'body' => $data['template_params'] ?? [],
+                        'header_text' => $data['header_text'] ?? null,
+                        'header_params' => $data['header_params'] ?? null,
+                        'button_params' => $data['button_params'] ?? [],
+                    ];
+                    $components = $this->templateBuilder->components($template, $templateParams, $headerMedia);
+                    $payload = $this->meta->templatePayload(
+                        $template->name,
+                        $data['template_language'] ?? $template->language ?? 'en_US',
+                        [],
+                        null,
+                        $components,
+                    );
+                } elseif ($mediaId) {
+                    $payload = $this->meta->messageMediaPayload(
+                        $type,
+                        $mediaId,
+                        $data['content_text'] ?? null,
+                        $file->getClientOriginalName(),
+                        $file->getMimeType(),
+                    );
+                } else {
+                    $payload = $this->meta->textPayload((string) $data['content_text']);
+                }
+
+                if ($replyTo?->message_id) {
+                    $payload['context'] = ['message_id' => $replyTo->message_id];
+                }
+
+                try {
+                    $result = $this->meta->sendMessage($config, $phone, $payload);
+                } catch (MetaApiException $rejection) {
+                    if (! $enquiry || empty($headerMedia['id']) || $rejection->acceptanceUnknown
+                        || $rejection->httpStatus < 400 || $rejection->httpStatus >= 500
+                        || ! in_array($rejection->providerCode, [131052, 131053], true)) {
+                        throw $rejection;
+                    }
+
+                    $headerMedia = $this->templateMedia->refreshStored($template, $config, $headerMedia['id']);
+                    $payload['template']['components'] = $this->templateBuilder->components($template, $templateParams, $headerMedia);
+                    $result = $this->meta->sendMessage($config, $phone, $payload);
+                }
+                $timestamp = $result['timestamp'] ?? null;
+                $initialStatus = empty($data['track_api_status']) ? null : data_get($result, 'response.messages.0.message_status');
+
+                $message->update([
+                    'status' => 'sent',
+                    'message_id' => $result['wamid'],
+                    ...match ($initialStatus) {
+                        'accepted' => ['meta' => array_merge($message->meta ?? [], ['api_report_initial_status' => 'accepted'])],
+                        'held_for_quality_assessment' => ['meta' => array_merge($message->meta ?? [], ['api_report_initial_status' => 'pending'])],
+                        default => [],
+                    },
+                    'provider_timestamp' => is_numeric($timestamp)
+                        ? Carbon::createFromTimestamp((int) $timestamp)
+                        : null,
+                ]);
+                $this->realtime->messageStatusChanged($message->fresh());
+            } catch (ConnectionException $caughtException) {
+                \App\Support\BackendExceptionLog::write($caughtException, __METHOD__);
+                $message->update([
+                    'status' => 'pending',
+                    'error_title' => 'Delivery unconfirmed',
+                    'error_details' => 'The provider response was not received. Check the message status before retrying.',
+                ]);
+
+                $this->realtime->messageStatusChanged($message->fresh());
+
+                Log::warning('whatsapp.message.outcome_unknown', [
+                    'conversation_id' => $conversation->id,
+                    'message_record_id' => $message->id,
+                ]);
+
+                throw new MessagingException(
+                    'WhatsApp did not confirm whether this message was sent. It remains pending; do not retry yet.',
+                    502,
+                    $message->fresh(),
+                    'temporary_unavailable',
+                );
+            } catch (MetaApiException $e) {
+                \App\Support\BackendExceptionLog::write($e, __METHOD__);
+                $status = $e->acceptanceUnknown ? 'pending' : 'failed';
+                $error = $e->getMessage();
+                if ($type === 'template' && $template->mediaHeaderType() && $e->providerCode === 131052) {
+                    $error = 'WhatsApp could not download the template header media. Check the public URL or replace the saved header media.';
+                }
+                if ($enquiry) {
+                    $error = $e->acceptanceUnknown ? 'WhatsApp did not confirm delivery.' : 'WhatsApp rejected the message.';
+                }
+                if ($e->providerDetails) {
+                    $error .= ' Details: '.$e->providerDetails;
+                }
+                $providerCode = $e->providerCode;
+                $errorCode = match (true) {
+                    $providerCode === 131049 => 'delivery_restriction',
+                    $e->acceptanceUnknown || $e->httpStatus >= 500 => 'temporary_unavailable',
+                    default => 'meta_error',
+                };
+                $message->update([
+                    'status' => $status,
+                    'error_code' => $e->providerCode ?? $e->httpStatus,
+                    'error_title' => $e->acceptanceUnknown ? 'Delivery unconfirmed' : 'Send failed',
+                    'error_details' => $error,
+                ]);
+                $this->realtime->messageStatusChanged($message->fresh());
+
+                throw new MessagingException(
+                    $e->acceptanceUnknown
+                        ? 'WhatsApp did not confirm whether this message was sent. It remains pending; do not retry yet.'
+                        : 'WhatsApp could not send the message: '.$error,
+                    502,
+                    $message->fresh(),
+                    $errorCode,
+                );
+            } catch (MessagingException $e) {
+                $message->update([
+                    'status' => 'failed',
+                    'error_title' => 'Send failed',
+                    'error_details' => $e->getMessage(),
+                ]);
+                $this->realtime->messageStatusChanged($message->fresh());
+
+                throw new MessagingException($e->getMessage(), $e->status, $message->fresh(), $e->errorCode);
+            } catch (\Throwable $e) {
+                \App\Support\BackendExceptionLog::write($e, __METHOD__);
+                if ($enquiry && isset($result)) {
+                    throw $e;
+                }
+                $message->update([
+                    'status' => 'failed',
+                    'error_title' => 'Send failed',
+                    'error_details' => 'An unexpected error occurred while sending.',
+                ]);
+                $this->realtime->messageStatusChanged($message->fresh());
+
+                throw new MessagingException(
+                    'WhatsApp could not send the message.',
+                    502,
+                    $message->fresh(),
+                    'template_configuration',
+                );
+            }
+
+            $this->statuses->flushPending($message);
+
+            return $message->refresh();
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    private function resolveTemplateHeader(MessageTemplate $template, WhatsappConfig $config, ?UploadedFile $file, array $data): ?array
+    {
+        try {
+            $url = trim((string) ($data['header_media_url'] ?? ''));
+            $type = $template->mediaHeaderType();
+            if (! $type) {
+                if ($file || $url !== '') {
+                    throw new MessagingException('This template does not use a media header.');
+                }
+
+                return null;
+            }
+
+            if ($file) {
+                if ($error = WhatsappMedia::uploadError($file, $type)) {
+                    throw new MessagingException($error);
+                }
+
+                return null;
+            }
+
+            if ($url !== '') {
+                $this->templateMedia->validateUrl($url, $type);
+
+                return ['url' => $url, 'filename' => $data['header_filename'] ?? null];
+            }
+
+            return $this->templateMedia->resolve($template, $config);
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    private function mediaLabel(string $type): string
+    {
+        try {
+            return match ($type) {
+                'image' => 'Photo',
+                'video' => 'Video',
+                'audio' => 'Audio',
+                'document' => 'Document',
+                default => 'Message',
+            };
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    private function replay(Message $message, Conversation $conversation, string $requestHash): Message
+    {
+        try {
+            if (
+                (int) $message->conversation_id !== (int) $conversation->id
+                || ! $message->idempotency_hash
+                || ! hash_equals($message->idempotency_hash, $requestHash)
+            ) {
+                throw new MessagingException('This idempotency key was already used for a different message.', 409);
+            }
+
+            if ($message->status === 'failed') {
+                throw new MessagingException(
+                    $message->error_details ?: 'This message attempt already failed. Submit a new message to retry.',
+                    502,
+                    $message,
+                );
+            }
+
+            return $message;
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+}

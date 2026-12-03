@@ -1,0 +1,877 @@
+.auth-wrap {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: clamp(12px, 4vw, 48px);
+  background: var(--background);
+}
+.auth-frame {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  width: min(100%, 1010px);
+  min-height: 590px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-modal);
+  background: var(--surface);
+}
+.auth-visual {
+  --art-bright: #7eefbb;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: clamp(24px, 4vw, 43px);
+  color: #effff6;
+  background: #103b2f;
+}
+.auth-visual::before {
+  display: none;
+}
+.auth-logo { width: min(360px, 100%); height: auto; object-fit: contain; }
+.auth-mobile-brand { display: none; }
+.auth-art { position: relative; align-self: center; width: min(100%, 365px); aspect-ratio: 1.25; }
+.auth-orbit { position: absolute; border: 1px solid #a6ffd33b; border-radius: 50%; inset: 8% 12%; transform: rotate(-18deg); }
+.auth-orbit-inner { inset: 18% 23%; border-style: dashed; transform: rotate(18deg); }
+.auth-art-core {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%) rotate(-8deg);
+  display: grid;
+  place-items: center;
+  width: 112px;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.auth-art-node {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #2f5b4c;
+  border-radius: var(--radius);
+  background: #174237;
+  font-size: .77rem;
+  font-weight: 650;
+  animation: auth-float 5s ease-in-out infinite;
+}
+.auth-art-node svg { color: var(--art-bright); }
+.auth-art-inbox { top: 16%; left: 1%; }
+.auth-art-broadcast { right: 0; bottom: 15%; animation-delay: -2s; }
+.auth-art-send { bottom: 16%; left: 15%; animation-delay: -1s; }
+.auth-signal { position: absolute; width: 7px; aspect-ratio: 1; border-radius: 50%; background: #81ffc2; animation: auth-signal 3.2s ease-in-out infinite; }
+.auth-signal-one { top: 14%; right: 25%; }
+.auth-signal-two { bottom: 18%; right: 42%; animation-delay: -1.6s; }
+.auth-visual-copy p { margin: 0 0 9px; color: #effff6; font-size: clamp(1.6rem, 3vw, 2.65rem); font-weight: 750; letter-spacing: -.045em; line-height: 1.02; }
+.auth-visual-copy span { color: #b8dacd; display: block; font-size: .9rem; line-height: 1.5; }
+.auth-card { align-self: center; padding: clamp(22px, 5.1vw, 64px); min-width: 0; animation: auth-enter .42s ease-out both; }
+.auth-form-icon { display: grid; place-items: center; width: 43px; aspect-ratio: 1; border-radius: 13px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); margin-bottom: 17px; }
+.auth-title { margin: 0 0 8px; font-size: clamp(1.6rem, 3vw, 2.2rem); letter-spacing: -.04em; line-height: 1.12; }
+.auth-subtitle { margin: 0 0 24px; color: var(--muted); font-size: .95rem; }
+.auth-form { display: grid; gap: 16px; }
+.auth-form .input, .auth-card .button-block { min-height: 44px; }
+.auth-card .button-block { margin-top: 4px; justify-content: center; }
+.auth-footer { margin-top: 22px; color: var(--muted); font-size: var(--fs-sm); }
+.auth-footer a { color: var(--accent); font-weight: 650; }
+.auth-attribution { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+.field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.password-toggle { font-size: var(--fs-sm); }
+.password-field { display: flex; align-items: center; position: relative; }
+.password-field .input { flex: 1; min-width: 0; padding-inline-end: 65px; }
+.password-toggle { position: absolute; inset-inline-end: 6px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--accent); font-weight: 650; cursor: pointer; }
+@keyframes auth-float { 50% { transform: translateY(-7px); } }
+@keyframes auth-signal { 50% { opacity: .48; transform: scale(.75); } }
+@keyframes auth-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 720px) {
+  .auth-frame { grid-template-columns: minmax(0, 1fr); width: min(100%, 490px); border-radius: 20px; min-height: 0; }
+  .auth-visual { display: none; }
+  .auth-mobile-brand { display: inline-flex; padding: 8px 12px; background: #102a22; border-radius: 10px; margin-bottom: 18px; }
+  .auth-mobile-brand .auth-logo { width: 84px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-card, .auth-art-node, .auth-signal { animation: none; }
+}
+
+.ping-login-page {
+  --ink: #0b161a;
+  --muted: #526579;
+  --line: #dcebe5;
+  --primary: #08b955;
+  --primary-dark: #008447;
+  --primary-soft: #e5f7ee;
+  --surface: #fff;
+  --surface-muted: #f5faf8;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 100svh;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 clamp(14px, 3vw, 44px) 16px;
+  color: var(--ink);
+  color-scheme: light;
+  background:
+    radial-gradient(ellipse at 75% 30%, rgb(8 185 85 / 8%), transparent 34rem),
+    linear-gradient(145deg, #f8fcfb, #eff9f5 64%, #f8fcfb);
+  font-family: inherit;
+}
+.ping-login-page,
+.ping-login-page * { box-sizing: border-box; }
+.ping-login-page a { color: inherit; }
+.ping-login-waves {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: clamp(150px, 24vw, 260px);
+  object-fit: cover;
+  object-position: center bottom;
+  opacity: .55;
+  pointer-events: none;
+}
+.ping-login-header {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  width: min(100%, 1180px);
+  min-height: 62px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+  margin: 0 auto;
+  padding: 8px clamp(16px, 2.7vw, 36px);
+  border: 1px solid rgb(220 235 229 / 82%);
+  border-top: 0;
+  border-radius: 0 0 22px 22px;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 5px 20px rgb(27 91 61 / 5%);
+}
+.ping-login-brand {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+.ping-login-logo-wrap { display: inline-flex; align-items: center; }
+.ping-login-page .ping-login-logo { display: block; width: clamp(128px, 15vw, 174px); height: auto; }
+.ping-legal-page .ping-login-logo { display: block; width: clamp(128px, 15vw, 174px); height: auto; }
+.ping-login-brand-divider { width: 1px; height: 20px; background: var(--line); }
+.ping-login-tagline { color: var(--muted); font-size: 10px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.ping-login-nav { display: flex; align-items: center; justify-content: center; gap: clamp(20px, 3vw, 38px); }
+.ping-login-nav a {
+  color: #293d47;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color .16s ease;
+}
+.ping-login-nav a:hover { color: var(--primary-dark); }
+.ping-login-nav a[aria-current="page"] { color: var(--primary-dark); }
+.ping-login-mobile-toggle { display: none; }
+.ping-login-signin {
+  display: inline-flex;
+  min-height: 39px;
+  align-items: center;
+  justify-content: center;
+  justify-self: end;
+  gap: 8px;
+  padding: 0 17px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 5px 14px rgb(8 185 85 / 18%);
+  color: #fff !important;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+.ping-login-signin:hover { transform: translateY(-1px); background: var(--primary-dark); box-shadow: 0 8px 18px rgb(8 132 71 / 22%); }
+.ping-login-main {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: min(100%, 1180px);
+  flex: 1;
+  grid-template-columns: minmax(0, 1.8fr) minmax(360px, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  align-content: start;
+  align-items: start;
+  column-gap: clamp(22px, 2.2vw, 30px);
+  row-gap: 12px;
+  margin: 0 auto;
+  padding: clamp(32px, 5vh, 48px) 0 8px;
+}
+.ping-login-hero {
+  display: grid;
+  min-width: 0;
+  grid-column: 1;
+  grid-row: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(205px, 250px);
+  align-items: center;
+}
+.ping-login-hero-copy { position: relative; z-index: 1; min-width: 0; animation: ping-login-enter .45s ease-out both; }
+.ping-login-eyebrow {
+  display: inline-flex;
+  min-height: 27px;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 5px 10px;
+  border: 1px solid #c8edda;
+  border-radius: 999px;
+  background: #edfbf3;
+  color: #087a49;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+}
+.ping-login-pulse { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: var(--primary); }
+.ping-login-title {
+  max-width: 485px;
+  margin: 0 0 14px;
+  color: var(--ink);
+  font-size: clamp(2.55rem, 4vw, 3.25rem);
+  font-weight: 760;
+  letter-spacing: -.055em;
+  line-height: .99;
+}
+.ping-login-title-highlight { color: var(--primary-dark); }
+.ping-login-title-underline { position: relative; display: inline-block; }
+.ping-login-title-underline::after {
+  position: absolute;
+  right: 1%;
+  bottom: -.08em;
+  left: 2%;
+  height: .16em;
+  border-bottom: 3px solid #72d99f;
+  border-radius: 0 0 55% 45%;
+  content: "";
+  transform: rotate(-2deg);
+}
+.ping-login-copy { max-width: 455px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+.ping-login-hero-art {
+  position: relative;
+  width: 100%;
+  max-width: 250px;
+  justify-self: end;
+  animation: ping-login-art-float 7s ease-in-out infinite;
+}
+.ping-login-hero-art img { display: block; width: 100%; height: auto; }
+.ping-login-orbit-glint {
+  position: absolute;
+  inset: 15% 11%;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: ping-login-orbit 12s linear infinite;
+}
+.ping-login-orbit-glint::before {
+  position: absolute;
+  top: 8%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 10px 3px rgb(8 185 85 / 55%);
+  content: "";
+  transform: translateX(-50%);
+}
+.ping-login-panel-wrap {
+  min-width: 0;
+  grid-column: 2;
+  grid-row: 1 / 4;
+  align-self: start;
+  margin-top: 18px;
+  scroll-margin-top: 18px;
+}
+.ping-login-panel {
+  position: relative;
+  padding: 16px 24px 20px;
+  overflow: hidden;
+  border: 1px solid rgb(206 235 219 / 88%);
+  border-radius: 28px;
+  background: var(--surface);
+  box-shadow: 0 18px 48px rgb(17 83 53 / 11%);
+  animation: ping-login-enter .5s .08s ease-out both;
+}
+.ping-login-laptop {
+  display: block;
+  width: min(100%, 280px);
+  height: auto;
+  margin: -4px auto 0;
+}
+.ping-login-panel-head { margin: -3px 0 18px; text-align: center; }
+.ping-login-panel h2 { margin: 0 0 6px; color: var(--ink); font-size: clamp(1.45rem, 2.25vw, 1.7rem); font-weight: 730; letter-spacing: -.035em; line-height: 1.12; }
+.ping-login-panel-subtitle { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.ping-login-form { display: grid; gap: 14px; }
+.ping-login-panel .field-label { color: #263d47; }
+.ping-login-panel .input {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #dce8e2;
+  border-radius: 10px;
+  background: #f8fbf9;
+  color: var(--ink);
+}
+.ping-login-panel .input::placeholder { color: #758795; }
+.ping-login-panel .input:focus { border-color: #72d99f; box-shadow: 0 0 0 3px rgb(8 185 85 / 10%); }
+.ping-login-panel .password-field .input { padding-inline-end: 64px; }
+.ping-login-panel .password-toggle { color: var(--primary-dark); }
+.ping-login-panel .button-primary {
+  min-height: 45px;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 700;
+  transition: background .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+.ping-login-panel .button-primary:hover:not(:disabled) { transform: translateY(-1px); background: var(--primary-dark); box-shadow: 0 6px 16px rgb(8 185 85 / 18%); }
+.ping-login-panel .button-primary:disabled { opacity: .7; }
+.ping-login-panel .alert { border-radius: 10px; }
+.ping-login-panel-footer { margin-top: 16px; color: var(--muted); font-size: 11px; line-height: 1.5; text-align: center; }
+.ping-login-panel-footer a { color: var(--primary-dark); font-weight: 650; }
+.ping-login-attribution {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 7px;
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid #e8f0eb;
+  color: var(--muted);
+  font-size: 10px;
+  text-align: center;
+}
+.ping-login-attribution a { color: var(--ink); }
+.ping-login-feature-grid {
+  display: grid;
+  min-width: 0;
+  grid-column: 1;
+  grid-row: 2;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  scroll-margin-top: 20px;
+}
+.ping-login-feature {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 31px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 9px 10px;
+  border: 1px solid rgb(8 185 85 / 11%);
+  border-radius: 13px;
+  background: rgb(255 255 255 / 79%);
+  box-shadow: 0 5px 16px rgb(17 83 53 / 4%);
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+.ping-login-feature:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgb(17 83 53 / 8%); }
+.ping-login-feature-icon {
+  position: relative;
+  display: grid;
+  width: 31px;
+  height: 31px;
+  grid-row: 1 / 3;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #e8f8ef;
+  color: #07874d;
+}
+.ping-login-feature-art { position: absolute; top: 0; left: 0; display: block; width: 300%; max-width: none; height: 100%; object-fit: fill; }
+.ping-login-feature-art--analytics { left: -200%; }
+.ping-login-feature strong { overflow: hidden; color: #172f38; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.ping-login-feature > span:last-child { overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.ping-login-preview-wrap {
+  min-width: 0;
+  grid-column: 1;
+  grid-row: 3;
+  align-self: start;
+  margin: 2px 0 0;
+  scroll-margin-top: 20px;
+}
+.ping-login-preview-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 13px 15px rgb(17 83 53 / 9%));
+  transition: transform .2s ease;
+}
+.ping-login-preview-image:hover { transform: translateY(-2px); }
+.ping-login-trust-strip {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: min(100%, 900px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin: 0 auto;
+  padding: 14px 0 10px;
+}
+.ping-login-trust-item { display: flex; min-width: 0; align-items: center; justify-content: center; gap: 9px; }
+.ping-login-trust-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border: 1px solid #bfe9d0;
+  border-radius: 11px;
+  background: rgb(255 255 255 / 74%);
+  color: #07874d;
+}
+.ping-login-trust-item > span:last-child { display: grid; min-width: 0; gap: 2px; }
+.ping-login-trust-item strong { color: #18343e; font-size: 11px; }
+.ping-login-trust-item small { color: var(--muted); font-size: 10px; }
+.ping-login-page-footer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: min(100%, 1180px);
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 auto;
+  padding-top: 8px;
+  color: #637a83;
+  font-size: 10px;
+}
+.ping-login-footer-links { display: flex; flex-wrap: wrap; gap: 14px; }
+.ping-login-footer-links a { color: #526579; text-decoration: none; }
+.ping-login-footer-links a:hover { color: #008447; }
+.ping-login-page :focus-visible { outline: 3px solid rgb(8 132 71 / 42%); outline-offset: 3px; }
+@keyframes ping-login-art-float { 50% { transform: translateY(-5px); } }
+@keyframes ping-login-orbit { to { transform: rotate(360deg); } }
+@keyframes ping-login-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+.ping-legal-page {
+  --ink: #0b161a;
+  --muted: #526579;
+  --line: #dcebe5;
+  --primary: #08b955;
+  --primary-dark: #008447;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 100svh;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 clamp(14px, 3vw, 44px) 18px;
+  color: var(--ink);
+  color-scheme: light;
+  background:
+    radial-gradient(ellipse at 82% 17%, rgb(8 185 85 / 8%), transparent 32rem),
+    linear-gradient(145deg, #f8fcfb, #eff9f5 64%, #f8fcfb);
+}
+.ping-legal-page,
+.ping-legal-page * { box-sizing: border-box; }
+.ping-legal-page .ping-login-header { flex: 0 0 auto; }
+.ping-legal-page :focus-visible { outline: 3px solid rgb(8 132 71 / 42%); outline-offset: 3px; }
+.ping-legal-content { position: relative; z-index: 1; width: min(100%, 920px); flex: 1; margin: 0 auto; padding: clamp(34px, 6vh, 58px) 0 42px; }
+.ping-legal-heading { max-width: 720px; margin: 0 auto 24px; text-align: center; animation: ping-login-enter .45s ease-out both; }
+.ping-legal-heading .ping-login-eyebrow { margin-bottom: 15px; }
+.ping-legal-heading h1 { margin: 0; color: var(--ink); font-size: clamp(2.3rem, 5.5vw, 3.8rem); font-weight: 760; letter-spacing: -.055em; line-height: 1.02; }
+.ping-legal-intro { max-width: 620px; margin: 14px auto 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
+.ping-legal-notice {
+  margin: 0 0 16px;
+  padding: 14px 17px;
+  border: 1px solid #ead8a8;
+  border-radius: 13px;
+  background: #fffaf0;
+  color: #725515;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.ping-legal-notice strong { color: #5e430b; }
+.ping-legal-sections { display: grid; gap: 11px; }
+.ping-legal-section {
+  display: grid;
+  grid-template-columns: 39px minmax(0, 1fr);
+  align-items: start;
+  gap: 13px;
+  padding: 18px 20px;
+  border: 1px solid rgb(220 235 229 / 92%);
+  border-radius: 15px;
+  background: rgb(255 255 255 / 90%);
+  box-shadow: 0 6px 18px rgb(17 83 53 / 4%);
+  animation: ping-login-enter .4s ease-out both;
+}
+.ping-legal-section:nth-child(2) { animation-delay: .04s; }
+.ping-legal-section:nth-child(3) { animation-delay: .08s; }
+.ping-legal-section:nth-child(4) { animation-delay: .12s; }
+.ping-legal-section-number {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 11px;
+  background: #e8f8ef;
+  color: #087a49;
+  font-size: 11px;
+  font-weight: 750;
+}
+.ping-legal-section h2 { margin: 2px 0 5px; color: #18343e; font-size: 15px; letter-spacing: -.02em; }
+.ping-legal-section p { margin: 0; color: #79643a; font-size: 12px; line-height: 1.55; }
+.ping-legal-footer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: min(100%, 1180px);
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 auto;
+  padding-top: 9px;
+  color: #637a83;
+  font-size: 10px;
+}
+
+@media (max-width: 1080px) {
+  .ping-login-main {
+    width: min(100%, 840px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    row-gap: 16px;
+    padding-top: 30px;
+  }
+  .ping-login-hero { grid-column: 1; grid-row: 1; }
+  .ping-login-panel-wrap { width: min(100%, 500px); grid-column: 1; grid-row: 2; justify-self: center; margin-top: 0; }
+  .ping-login-feature-grid { grid-column: 1; grid-row: 3; }
+  .ping-login-preview-wrap { grid-column: 1; grid-row: 4; width: min(100%, 760px); justify-self: center; }
+  .ping-login-panel { padding-inline: 28px; }
+  .ping-login-laptop { width: min(100%, 300px); }
+}
+@media (max-width: 680px) {
+  .ping-login-page { padding-inline: 14px; }
+  .ping-login-header {
+    min-height: 58px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 10px;
+    padding: 7px 12px;
+    border-radius: 0 0 17px 17px;
+  }
+  .ping-login-page .ping-login-logo { width: 128px; }
+  .ping-legal-page .ping-login-logo { width: 128px; }
+  .ping-login-brand-divider,
+  .ping-login-tagline { display: none; }
+  .ping-login-mobile-toggle {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    color: #214238;
+    cursor: pointer;
+  }
+  .ping-login-nav {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    left: 0;
+    display: none;
+    align-items: stretch;
+    gap: 0;
+    padding: 7px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 12px 28px rgb(17 83 53 / 12%);
+  }
+  .ping-login-nav.is-open { display: flex; flex-direction: column; }
+  .ping-login-nav a { padding: 11px 12px; border-radius: 9px; }
+  .ping-login-nav a:hover { background: #eff9f3; }
+  .ping-login-signin { min-height: 37px; padding-inline: 12px; font-size: 12px; }
+  .ping-login-main { padding-top: 24px; }
+  .ping-login-hero { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .ping-login-title { max-width: 480px; font-size: clamp(2rem, 8.6vw, 3rem); }
+  .ping-login-copy { max-width: 530px; font-size: 13px; }
+  .ping-login-hero-art { width: min(76vw, 290px); justify-self: center; }
+  .ping-login-panel-wrap { width: min(100%, 460px); }
+  .ping-login-panel { padding: 14px 20px 19px; border-radius: 22px; }
+  .ping-login-laptop { width: min(100%, 270px); }
+  .ping-login-feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ping-login-feature { padding: 9px; }
+  .ping-login-preview-wrap { width: 100%; }
+  .ping-login-trust-strip { gap: 9px; padding-top: 12px; }
+  .ping-login-trust-item { gap: 6px; }
+  .ping-login-trust-icon { width: 30px; height: 30px; flex-basis: 30px; }
+  .ping-login-trust-item strong { font-size: 10px; }
+  .ping-login-trust-item small { font-size: 9px; }
+}
+@media (max-width: 420px) {
+  .ping-login-header { padding-inline: 9px; }
+  .ping-login-page .ping-login-logo { width: 116px; }
+  .ping-legal-page .ping-login-logo { width: 116px; }
+  .ping-login-signin { gap: 5px; padding-inline: 9px; }
+  .ping-login-trust-strip { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ping-login-trust-item { justify-content: flex-start; width: min(100%, 220px); margin-inline: auto; }
+  .ping-login-page-footer,
+  .ping-legal-footer { flex-direction: column; justify-content: center; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ping-login-page { scroll-behavior: auto; }
+  .ping-legal-heading,
+  .ping-legal-section { animation: none; }
+  .ping-login-nav a,
+  .ping-login-signin,
+  .ping-login-panel .button-primary,
+  .ping-login-feature,
+  .ping-login-preview-image,
+  .ping-login-hero-art,
+  .ping-login-hero-copy,
+  .ping-login-panel,
+  .ping-login-orbit-glint { animation: none; transition: none; }
+  .ping-login-signin:hover,
+  .ping-login-panel .button-primary:hover:not(:disabled),
+  .ping-login-feature:hover,
+  .ping-login-preview-image:hover { transform: none; }
+}
+
+.ping-features-page {
+  --ink: #0b161a;
+  --muted: #526579;
+  --line: #dcebe5;
+  --primary: #08b955;
+  --primary-dark: #008447;
+  --primary-soft: #e7f8ef;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 100svh;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 clamp(14px, 3vw, 44px) 18px;
+  color: var(--ink);
+  color-scheme: light;
+  background:
+    radial-gradient(ellipse at 82% 16%, rgb(8 185 85 / 9%), transparent 34rem),
+    linear-gradient(145deg, #f8fcfb, #eff9f5 64%, #f8fcfb);
+}
+.ping-features-page,
+.ping-features-page * { box-sizing: border-box; }
+.ping-features-page .ping-login-logo { display: block; width: clamp(128px, 15vw, 174px); height: auto; }
+.ping-features-page :focus-visible { outline: 3px solid rgb(8 132 71 / 42%); outline-offset: 3px; }
+.ping-features-content { position: relative; z-index: 1; width: min(100%, 1180px); flex: 1; margin: 0 auto; }
+.ping-features-hero {
+  display: grid;
+  min-height: 390px;
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+  align-items: center;
+  gap: clamp(24px, 5vw, 72px);
+  padding: clamp(34px, 5vh, 58px) 0 34px;
+}
+.ping-features-copy { min-width: 0; animation: ping-login-enter .45s ease-out both; }
+.ping-features-copy .ping-login-eyebrow { margin-bottom: 17px; }
+.ping-features-copy h1 { max-width: 560px; margin: 0; color: var(--ink); font-size: clamp(2.8rem, 5.3vw, 4.25rem); font-weight: 760; letter-spacing: -.06em; line-height: .99; }
+.ping-features-copy h1 span { color: var(--primary-dark); }
+.ping-features-copy > p:not(.ping-login-eyebrow) { max-width: 510px; margin: 17px 0 0; color: var(--muted); font-size: 15px; line-height: 1.7; }
+.ping-features-cta {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 21px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 7px 18px rgb(8 185 85 / 19%);
+  color: #fff !important;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+.ping-features-cta:hover { transform: translateY(-2px); background: var(--primary-dark); box-shadow: 0 10px 22px rgb(8 132 71 / 22%); }
+.ping-features-visual { position: relative; min-width: 0; padding: 14px 5px 18px; animation: ping-login-enter .55s .06s ease-out both; }
+.ping-features-inbox-image { display: block; width: 100%; height: auto; filter: drop-shadow(0 18px 24px rgb(18 70 48 / 12%)); }
+.ping-features-message-flow { position: absolute; inset: 0; pointer-events: none; }
+.ping-features-message {
+  position: absolute;
+  display: flex;
+  min-width: 224px;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid rgb(208 232 218 / 95%);
+  border-radius: 15px;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: 0 12px 30px rgb(17 83 53 / 13%);
+}
+.ping-features-message--incoming { top: 13%; right: -2%; animation: ping-message-enter .65s .22s both, ping-message-float 5s 1s ease-in-out infinite; }
+.ping-features-message--reply { bottom: 10%; left: -3%; animation: ping-message-enter .65s .48s both, ping-message-float 5s 1.2s ease-in-out infinite; }
+.ping-features-message-icon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border-radius: 11px; background: var(--primary-soft); color: var(--primary-dark); }
+.ping-features-message > span:nth-child(2) { display: grid; gap: 3px; }
+.ping-features-message strong { color: #17333c; font-size: 11px; }
+.ping-features-message small { color: var(--muted); font-size: 10px; }
+.ping-features-message-pulse { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--primary); animation: ping-message-pulse 1.8s ease-in-out infinite; }
+.ping-features-list { padding: 26px 0 38px; scroll-margin-top: 24px; }
+.ping-features-section-heading { margin: 0 0 19px; text-align: center; }
+.ping-features-section-heading > p { margin: 0 0 8px; color: var(--primary-dark); font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.ping-features-section-heading h2 { margin: 0; color: var(--ink); font-size: clamp(1.7rem, 3.2vw, 2.35rem); font-weight: 730; letter-spacing: -.045em; line-height: 1.1; }
+.ping-features-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ping-features-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid rgb(212 232 220 / 90%);
+  border-radius: 17px;
+  background: rgb(255 255 255 / 89%);
+  box-shadow: 0 8px 22px rgb(17 83 53 / 5%);
+  animation: ping-feature-reveal .55s calc(var(--feature-index, 0) * 55ms) both;
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.ping-features-card:hover { transform: translateY(-4px); border-color: #9edab8; box-shadow: 0 15px 28px rgb(17 83 53 / 10%); }
+.ping-features-card-icon { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 13px; background: #e8f8ef; color: #07874d; }
+.ping-features-card h3 { margin: 14px 0 6px; color: #18343e; font-size: 14px; letter-spacing: -.015em; }
+.ping-features-card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.ping-features-bottom-cta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 15px;
+  margin: 5px 0 27px;
+  padding: 18px 22px;
+  border: 1px solid #ccebd8;
+  border-radius: 18px;
+  background: linear-gradient(110deg, #f0fbf5, #fff 70%);
+}
+.ping-features-bottom-icon { display: grid; width: 43px; height: 43px; place-items: center; border-radius: 14px; background: #ddf5e7; color: #087a49; }
+.ping-features-bottom-cta h2 { margin: 0; color: #18343e; font-size: 15px; }
+.ping-features-bottom-cta p { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
+.ping-features-bottom-cta .ping-features-cta { margin: 0; white-space: nowrap; }
+.ping-features-footer { position: relative; z-index: 1; display: flex; width: min(100%, 1180px); align-items: center; justify-content: space-between; gap: 14px; margin: 0 auto; padding-top: 9px; color: #637a83; font-size: 10px; }
+@keyframes ping-message-enter { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes ping-message-float { 50% { translate: 0 -5px; } }
+@keyframes ping-message-pulse { 50% { opacity: .35; transform: scale(.75); } }
+@keyframes ping-feature-reveal { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (max-width: 1080px) {
+  .ping-features-hero { min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
+  .ping-features-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .ping-features-page { padding-inline: 14px; }
+  .ping-features-page .ping-login-logo { width: 128px; }
+  .ping-features-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 28px; }
+  .ping-features-copy h1 { font-size: clamp(2.5rem, 10.5vw, 3.5rem); }
+  .ping-features-copy > p:not(.ping-login-eyebrow) { font-size: 13px; }
+  .ping-features-visual { width: min(100%, 560px); justify-self: center; padding-inline: 0; }
+  .ping-features-message { min-width: 195px; gap: 8px; padding: 9px 10px; }
+  .ping-features-message--incoming { right: 0; }
+  .ping-features-message--reply { left: 0; }
+  .ping-features-list { padding-top: 20px; }
+  .ping-features-bottom-cta { grid-template-columns: auto minmax(0, 1fr); padding: 16px; }
+  .ping-features-bottom-cta .ping-features-cta { grid-column: 1 / -1; justify-self: start; }
+}
+@media (max-width: 520px) {
+  .ping-features-grid { grid-template-columns: minmax(0, 1fr); }
+  .ping-features-card { padding: 16px; }
+  .ping-features-message--incoming { top: 8%; }
+  .ping-features-message--reply { bottom: 5%; }
+  .ping-features-footer { flex-direction: column; justify-content: center; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ping-features-copy,
+  .ping-features-visual,
+  .ping-features-message,
+  .ping-features-message-pulse,
+  .ping-features-card { animation: none; transition: none; }
+  .ping-features-cta:hover,
+  .ping-features-card:hover { transform: none; }
+}
+
+.ping-contact-page {
+  --ink: #0b161a;
+  --muted: #526579;
+  --line: #dcebe5;
+  --primary: #08b955;
+  --primary-dark: #008447;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 100svh;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 clamp(14px, 3vw, 44px) 18px;
+  color: var(--ink);
+  color-scheme: light;
+  background:
+    radial-gradient(ellipse at 82% 18%, rgb(8 185 85 / 8%), transparent 32rem),
+    linear-gradient(145deg, #f8fcfb, #eff9f5 64%, #f8fcfb);
+}
+.ping-contact-page,
+.ping-contact-page * { box-sizing: border-box; }
+.ping-contact-page .ping-login-logo { display: block; width: clamp(128px, 15vw, 174px); height: auto; }
+.ping-contact-page :focus-visible { outline: 3px solid rgb(8 132 71 / 42%); outline-offset: 3px; }
+.ping-contact-content { position: relative; z-index: 1; width: min(100%, 900px); flex: 1; margin: 0 auto; padding: clamp(54px, 10vh, 105px) 0 52px; }
+.ping-contact-heading { max-width: 640px; margin: 0 auto 29px; text-align: center; animation: ping-login-enter .45s ease-out both; }
+.ping-contact-heading .ping-login-eyebrow { margin-bottom: 15px; }
+.ping-contact-heading h1 { margin: 0; color: var(--ink); font-size: clamp(2.6rem, 6vw, 4.2rem); font-weight: 760; letter-spacing: -.06em; line-height: 1; }
+.ping-contact-heading > p:last-child { margin: 14px 0 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
+.ping-contact-options { display: grid; max-width: 760px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0 auto; }
+.ping-contact-card {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  padding: 24px;
+  border: 1px solid #d5eadc;
+  border-radius: 20px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 12px 30px rgb(17 83 53 / 6%);
+  text-decoration: none;
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+  animation: ping-feature-reveal .5s ease-out both;
+}
+.ping-contact-card:nth-child(2) { animation-delay: .08s; }
+.ping-contact-card:hover { transform: translateY(-4px); border-color: #9edab8; box-shadow: 0 17px 32px rgb(17 83 53 / 10%); }
+.ping-contact-icon { display: grid; width: 46px; height: 46px; margin-bottom: 16px; place-items: center; border-radius: 14px; background: #e8f8ef; color: #07874d; }
+.ping-contact-label { color: #087a49; font-size: 11px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; }
+.ping-contact-card strong { max-width: 100%; margin-top: 6px; color: #18343e; font-size: clamp(1rem, 2vw, 1.25rem); overflow-wrap: anywhere; }
+.ping-contact-action { display: inline-flex; align-items: center; gap: 7px; margin-top: 14px; color: var(--muted); font-size: 12px; font-weight: 650; }
+.ping-contact-back { margin-top: 25px; text-align: center; }
+.ping-contact-back a { display: inline-flex; align-items: center; gap: 7px; color: #087a49; font-size: 12px; font-weight: 650; text-decoration: none; }
+.ping-contact-back a:hover { color: #005c32; }
+.ping-contact-back svg { transform: rotate(0); }
+.ping-contact-page .ping-features-footer { flex: 0 0 auto; }
+
+@media (max-width: 1080px) {
+  .ping-contact-page .ping-login-logo { width: clamp(128px, 15vw, 174px); }
+}
+@media (max-width: 680px) {
+  .ping-contact-page { padding-inline: 14px; }
+  .ping-contact-page .ping-login-logo { width: 128px; }
+  .ping-contact-content { padding-top: 44px; }
+  .ping-contact-heading h1 { font-size: clamp(2.5rem, 11vw, 3.5rem); }
+  .ping-contact-heading > p:last-child { font-size: 13px; }
+  .ping-contact-options { width: min(100%, 460px); grid-template-columns: minmax(0, 1fr); gap: 11px; }
+  .ping-contact-card { padding: 19px; }
+}
+@media (max-width: 420px) {
+  .ping-contact-page .ping-login-logo { width: 116px; }
+  .ping-contact-page .ping-features-footer { flex-direction: column; justify-content: center; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ping-contact-heading,
+  .ping-contact-card { animation: none; transition: none; }
+  .ping-contact-card:hover { transform: none; }
+}

@@ -1,0 +1,56 @@
+services:
+  - type: web
+    name: whatsapp-crm
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /up
+    envVars:
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: error
+      - key: API_KEY_RATE_LIMIT_PER_MINUTE
+        value: "600"
+      - key: ENQUIRY_TEST_PER_PHONE_PER_HOUR
+        value: "30"
+      - key: ENQUIRY_TEST_PER_IP_PER_MINUTE
+        value: "60"
+      - key: ENQUIRY_TEST_GLOBAL_PER_MINUTE
+        value: "1200"
+      - key: ENQUIRY_TEST_READ_PER_IP_PER_MINUTE
+        value: "120"
+      - key: ENQUIRY_TEST_READ_GLOBAL_PER_MINUTE
+        value: "2400"
+      - key: APP_KEY
+        sync: false
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "3306"
+      - key: DB_DATABASE
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: META_APP_ID
+        sync: false
+      - key: BROADCAST_CONNECTION
+        value: reverb
+      - key: REVERB_APP_ID
+        sync: false
+      - key: REVERB_APP_KEY
+        sync: false
+      - key: REVERB_APP_SECRET
+        sync: false
+      - key: REVERB_SERVER_HOST
+        value: 127.0.0.1
+      - key: REVERB_SERVER_PORT
+        value: "8080"
+      - key: REVERB_PORT
+        value: "443"
+      - key: REVERB_SCHEME
+        value: https

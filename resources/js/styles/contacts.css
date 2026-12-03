@@ -1,0 +1,1230 @@
+.app-content:has(.contacts-card) {
+  --contacts-bg: var(--background);
+  --contacts-surface: var(--card);
+  --contacts-border: var(--border);
+  --contacts-text: var(--foreground);
+  --contacts-muted: var(--muted-foreground);
+  --contacts-primary: var(--primary);
+  --contacts-primary-dark: var(--primary-hover);
+  --contacts-primary-soft: var(--primary-soft);
+  background: var(--contacts-bg);
+  color: var(--contacts-text);
+}
+
+.app-content:has(.contacts-card) .page-header {
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.app-content:has(.contacts-card) .page-title {
+  color: var(--contacts-text);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+
+.app-content:has(.contacts-card) .page-subtitle {
+  margin-top: var(--space-1);
+  color: var(--contacts-muted);
+  font-size: var(--fs-body);
+}
+
+.app-content:has(.contacts-card) .page-actions {
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.app-content:has(.contacts-card) .page-actions .button {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  background: var(--contacts-surface);
+  color: var(--contacts-text);
+  font-size: var(--fs-body);
+}
+
+.app-content:has(.contacts-card) .page-actions .button-primary {
+  border-color: var(--contacts-primary);
+  background: var(--contacts-primary);
+  color: var(--primary-foreground);
+}
+
+.app-content:has(.contacts-card) .page-actions .button-primary:hover:not(:disabled) {
+  border-color: var(--contacts-primary-dark);
+  background: var(--contacts-primary-dark);
+}
+
+.app-content:has(.contacts-card) .page-actions .button-secondary:hover:not(:disabled) {
+  border-color: var(--contacts-primary);
+  background: var(--contacts-primary-soft);
+  color: var(--contacts-primary-dark);
+}
+
+.app-content:has(.contacts-card) .contacts-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.app-content:has(.contacts-card) .contact-stat-card {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--card-2);
+}
+
+.app-content:has(.contacts-card) .contact-stat-card .stat-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border-radius: var(--radius);
+  background: var(--contacts-primary-soft);
+  color: var(--accent-ink);
+}
+
+.app-content:has(.contacts-card) .contact-stat-card--total .stat-icon,
+.app-content:has(.contacts-card) .contact-avatar.tone-green {
+  background: var(--accent-green-soft);
+  color: var(--accent-green);
+}
+
+.app-content:has(.contacts-card) .contact-stat-card--conversations .stat-icon,
+.app-content:has(.contacts-card) .contact-avatar.tone-blue {
+  background: var(--accent-blue-soft);
+  color: var(--accent-blue);
+}
+
+.app-content:has(.contacts-card) .contact-stat-card--recent .stat-icon,
+.app-content:has(.contacts-card) .contact-avatar.tone-amber {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+}
+
+.app-content:has(.contacts-card) .contact-stat-card--tags .stat-icon,
+.app-content:has(.contacts-card) .contact-avatar.tone-cyan {
+  background: var(--accent-cyan-soft);
+  color: var(--accent-cyan);
+}
+
+.app-content:has(.contacts-card) .contact-avatar.tone-purple {
+  background: var(--accent-purple-soft);
+  color: var(--accent-purple);
+}
+
+.app-content:has(.contacts-card) .contact-avatar.tone-pink {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.app-content:has(.contacts-card) .contact-stat-card .stat-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.app-content:has(.contacts-card) .contact-stat-card .stat-label {
+  overflow: hidden;
+  color: var(--contacts-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-content:has(.contacts-card) .contact-stat-card .stat-value {
+  color: var(--contacts-text);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-content:has(.contacts-card) .contacts-card,
+.app-content:has(.contacts-card) .import-panel {
+  min-width: 0;
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--contacts-surface);
+}
+
+.app-content:has(.contacts-card) .contacts-card {
+  overflow: visible;
+}
+
+.app-content:has(.contacts-card) .contacts-count-loader {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+
+.app-content:has(.contacts-card) .contacts-count-loader .loading-state__ring {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+}
+
+.app-content:has(.contacts-card) .import-panel .panel-header {
+  flex-direction: row;
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+}
+
+.app-content:has(.contacts-card) .import-panel-body {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+.app-content:has(.contacts-card) .contacts-file-drop {
+  display: flex;
+  min-height: 92px;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px dashed var(--contacts-border);
+  border-radius: var(--radius);
+  background: var(--card-2);
+  color: var(--accent-ink);
+  cursor: pointer;
+  text-align: center;
+}
+
+.app-content:has(.contacts-card) .contacts-file-drop:hover {
+  border-color: var(--contacts-primary);
+  background: var(--contacts-primary-soft);
+}
+
+.app-content:has(.contacts-card) .contacts-file-drop > svg {
+  color: var(--contacts-primary);
+}
+
+.app-content:has(.contacts-card) .contacts-file-drop strong {
+  max-width: 100%;
+  font-size: var(--fs-body);
+  font-weight: 650;
+}
+
+.app-content:has(.contacts-card) .contacts-file-drop .muted {
+  color: var(--contacts-muted);
+  font-size: var(--fs-xs);
+}
+
+.app-content:has(.contacts-card) .import-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.app-content:has(.contacts-card) .import-panel .settings-actions {
+  margin-top: 0;
+}
+
+.app-content:has(.contacts-card) .import-panel .settings-actions .button {
+  min-height: 36px;
+}
+
+.app-content:has(.contacts-card) .import-result {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.app-content:has(.contacts-card) .import-result-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  font-size: var(--fs-sm);
+}
+
+.app-content:has(.contacts-card) .import-result-counts strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.app-content:has(.contacts-card) .import-result ul {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--fs-sm);
+}
+
+.contacts-form-dialog {
+  display: flex;
+  width: min(560px, 100%);
+  max-height: calc(100dvh - var(--space-5) * 2);
+  flex-direction: column;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-modal);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.contacts-form-dialog .panel-header {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.contacts-form-dialog form {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.contacts-form-body {
+  display: grid;
+  min-height: 0;
+  gap: var(--space-4);
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+.contacts-form-section > h3 {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.contacts-form-dialog .form-grid,
+.contacts-form-dialog .custom-field-grid {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.contacts-form-dialog .form-grid,
+.contacts-form-dialog .custom-field-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.contacts-form-dialog .input,
+.contacts-form-dialog .select {
+  min-height: 38px;
+  border-color: var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.contacts-form-dialog .tag-picker {
+  max-height: none;
+  padding: 2px 1px;
+}
+
+.contacts-required {
+  color: var(--danger);
+}
+
+.contacts-form-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 0;
+  background: var(--card-2);
+}
+
+.contacts-form-footer .button {
+  min-height: 36px;
+}
+
+.app-content:has(.contacts-card) .contacts-card .contacts-toolbar {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 0;
+  background: var(--contacts-surface);
+}
+
+.app-content:has(.contacts-card) .contacts-filter-form {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.4fr) minmax(140px, .8fr) minmax(150px, .9fr) auto auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.app-content:has(.contacts-card) .contacts-filter-form .field {
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.app-content:has(.contacts-card) .contacts-filter-form .field-label {
+  color: var(--contacts-muted);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+}
+
+.app-content:has(.contacts-card) .contacts-filter-form .search-wide {
+  min-width: 0;
+  max-width: none;
+}
+
+.app-content:has(.contacts-card) .contacts-filter-form .search-wrap > svg {
+  color: var(--contacts-primary);
+}
+
+.app-content:has(.contacts-card) .contacts-filter-form .input,
+.app-content:has(.contacts-card) .contacts-filter-form .select {
+  min-height: var(--field-h);
+  border-color: var(--contacts-border);
+  border-radius: var(--radius-sm);
+  background: var(--contacts-surface);
+  color: var(--contacts-text);
+}
+
+.app-content:has(.contacts-card) .contacts-filter-form .search-input {
+  padding-left: 32px;
+}
+
+.app-content:has(.contacts-card) .contacts-tag-dropdown {
+  position: relative;
+}
+
+.app-content:has(.contacts-card) .contacts-dropdown-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.app-content:has(.contacts-card) .contacts-dropdown-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.app-content:has(.contacts-card) .contacts-dropdown-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-content:has(.contacts-card) .contacts-dropdown-trigger > svg {
+  flex: 0 0 auto;
+  color: var(--contacts-primary);
+}
+
+.app-content:has(.contacts-card) .contacts-tag-options {
+  position: absolute;
+  z-index: 50;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  width: max(100%, 210px);
+  max-height: 240px;
+  gap: 2px;
+  overflow: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--contacts-border);
+  border-radius: var(--radius);
+  background: var(--contacts-surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.app-content:has(.contacts-card) .contacts-tag-option {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--contacts-text);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+}
+
+.app-content:has(.contacts-card) .contacts-tag-option:hover {
+  background: var(--hover);
+}
+
+.app-content:has(.contacts-card) .contacts-tag-option input {
+  accent-color: var(--contacts-primary);
+}
+
+.app-content:has(.contacts-card) .contacts-search-button,
+.app-content:has(.contacts-card) .contacts-reset-button {
+  min-height: var(--field-h);
+  padding-inline: var(--space-3);
+  white-space: nowrap;
+}
+
+.app-content:has(.contacts-card) .contacts-custom-date-range {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.app-content:has(.contacts-card) .contacts-toolbar-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.app-content:has(.contacts-card) .contacts-filter-active {
+  padding: 2px 8px;
+  border-radius: var(--radius-lg);
+  background: var(--contacts-primary-soft);
+  color: var(--contacts-primary-dark);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+}
+
+.app-content:has(.contacts-card) .contacts-card .muted {
+  color: var(--contacts-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.app-content:has(.contacts-card) .bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.app-content:has(.contacts-card) .bulk-count {
+  color: var(--contacts-primary-dark);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.app-content:has(.contacts-card) .bulk-actions .button {
+  min-height: 30px;
+}
+
+.app-content:has(.contacts-card) .tag-picker {
+  display: flex;
+  max-height: 88px;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: var(--space-2);
+  overflow: auto;
+  padding: 2px 1px;
+}
+
+.app-content:has(.contacts-card) .tag-picker .muted {
+  color: var(--contacts-muted);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+
+.app-content:has(.contacts-card) .tag-chip {
+  max-width: 100%;
+  border: 1px solid var(--primary-soft-2);
+  border-radius: var(--radius-lg);
+  background: var(--contacts-primary-soft);
+  color: var(--accent-ink);
+  font-size: var(--fs-xs);
+  transition: background-color 120ms ease;
+}
+
+.app-content:has(.contacts-card) .tag-chip.is-selected {
+  outline: 2px solid var(--contacts-primary);
+  outline-offset: 2px;
+}
+
+.app-content:has(.contacts-card) .tag-chip-more {
+  background: var(--secondary);
+  color: var(--muted);
+}
+
+.app-content:has(.contacts-card) .table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overscroll-behavior-x: contain;
+}
+
+.app-content:has(.contacts-card) .contacts-table {
+  width: 100%;
+  min-width: 680px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: var(--contacts-text);
+  font-size: var(--fs-sm);
+}
+
+.app-content:has(.contacts-card) .contacts-table th,
+.app-content:has(.contacts-card) .contacts-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--contacts-border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.app-content:has(.contacts-card) .contacts-table thead th {
+  height: 38px;
+  background: var(--card-2);
+  color: var(--contacts-muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+}
+
+.app-content:has(.contacts-card) .contacts-table tbody td {
+  height: 46px;
+  white-space: nowrap;
+}
+
+.app-content:has(.contacts-card) .contacts-table tbody tr {
+  transition: background-color 120ms ease;
+}
+
+.app-content:has(.contacts-card) .contacts-table tbody tr:hover {
+  background: var(--hover);
+}
+
+.app-content:has(.contacts-card) .contacts-table tbody tr.is-selected {
+  background: var(--contacts-primary-soft);
+}
+
+.app-content:has(.contacts-card) .contacts-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.app-content:has(.contacts-card) .contacts-select-cell {
+  width: 38px;
+}
+
+.app-content:has(.contacts-card) .contacts-select-cell input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--contacts-primary);
+  cursor: pointer;
+}
+
+.app-content:has(.contacts-card) .contacts-name-heading,
+.app-content:has(.contacts-card) .contacts-name-cell {
+  width: 32%;
+}
+
+.app-content:has(.contacts-card) .contacts-phone-heading,
+.app-content:has(.contacts-card) .contacts-phone-cell {
+  width: 25%;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-content:has(.contacts-card) .col-tags {
+  width: 23%;
+}
+
+.app-content:has(.contacts-card) .contacts-actions-heading,
+.app-content:has(.contacts-card) .contacts-actions-cell {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  width: 160px;
+}
+
+.app-content:has(.contacts-card) .contacts-actions-heading {
+  z-index: 3;
+  background: var(--card-2);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell {
+  background: var(--contacts-surface);
+}
+
+.app-content:has(.contacts-card) .contacts-table tbody tr:hover .contacts-actions-cell {
+  background: var(--hover);
+}
+
+.app-content:has(.contacts-card) .contact-name-button {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--contacts-text);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  text-align: left;
+}
+
+.app-content:has(.contacts-card) .contact-name-button:hover .contact-name-text {
+  color: var(--contacts-primary-dark);
+  text-decoration: underline;
+}
+
+.contact-avatar {
+  display: inline-grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--accent-ink);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.app-content:has(.contacts-card) .contact-name-text {
+  min-width: 0;
+}
+
+.app-content:has(.contacts-card) .text-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-content:has(.contacts-card) .contact-tags {
+  display: flex;
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  overflow: hidden;
+}
+
+.app-content:has(.contacts-card) .contact-tags .tag-chip {
+  flex: 0 1 auto;
+  overflow: hidden;
+  max-height: 22px;
+  padding: 1px 6px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-content:has(.contacts-card) .wa-id {
+  color: var(--contacts-muted);
+  font-size: var(--fs-xs);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell .actions-cell {
+  gap: var(--space-1);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell .icon-button {
+  width: 30px;
+  height: 30px;
+  flex-basis: 30px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent-ink);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell .icon-button:hover:not(:disabled) {
+  background: var(--contacts-primary-soft);
+  color: var(--contacts-primary-dark);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell .contacts-action-view {
+  color: var(--accent-blue);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell .contacts-action-chat {
+  color: var(--accent-green);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell .contacts-action-edit {
+  color: var(--accent-amber);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell .contacts-action-view:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-blue-soft) 65%, var(--contacts-surface));
+  color: var(--accent-blue);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell .contacts-action-chat:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-green-soft) 65%, var(--contacts-surface));
+  color: var(--accent-green);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell .contacts-action-edit:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-amber-soft) 65%, var(--contacts-surface));
+  color: var(--accent-amber);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell .icon-button.is-danger {
+  background: transparent;
+  color: var(--danger);
+}
+
+.app-content:has(.contacts-card) .contacts-actions-cell .icon-button.is-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.app-content:has(.contacts-card) .contacts-loading-status {
+  color: var(--contacts-muted);
+  text-align: center;
+}
+
+.app-content:has(.contacts-card) .contacts-card .table-empty {
+  padding: 0;
+}
+
+.app-content:has(.contacts-card) .contacts-card .empty-state {
+  min-height: 120px;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+
+.app-content:has(.contacts-card) .contacts-card .empty-state p {
+  max-width: 360px;
+}
+
+.app-content:has(.contacts-card) .pagination {
+  min-height: 52px;
+  padding: 10px var(--space-4);
+  border-top: 0;
+  background: var(--contacts-surface);
+}
+
+.app-content:has(.contacts-card) .pagination > .muted {
+  color: var(--contacts-muted);
+  font-size: var(--fs-sm);
+}
+
+.app-content:has(.contacts-card) .pagination-actions {
+  gap: var(--space-2);
+}
+
+.app-content:has(.contacts-card) .contacts-pagination-info,
+.app-content:has(.contacts-card) .contacts-page-size {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.app-content:has(.contacts-card) .contacts-page-size {
+  color: var(--contacts-muted);
+  font-size: var(--fs-sm);
+}
+
+.app-content:has(.contacts-card) .contacts-page-size .select {
+  min-height: 30px;
+  padding: 0 26px 0 8px;
+  border-color: var(--contacts-border);
+  border-radius: var(--radius-sm);
+  background: var(--contacts-surface);
+  color: var(--contacts-text);
+}
+
+.app-content:has(.contacts-card) .contacts-page-label {
+  color: var(--contacts-muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.app-content:has(.contacts-card) .pagination-actions .button {
+  min-height: 30px;
+  border-color: var(--contacts-border);
+  border-radius: var(--radius-sm);
+  background: var(--contacts-surface);
+  color: var(--contacts-text);
+}
+
+.app-content:has(.contacts-card) .pagination-actions .button:not(:disabled):hover {
+  border-color: var(--contacts-primary);
+  background: var(--contacts-primary-soft);
+  color: var(--contacts-primary-dark);
+}
+
+.contacts-action-menu {
+  position: fixed;
+  z-index: 80;
+  width: 184px;
+  padding: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+}
+
+.contacts-action-menu button {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--fs-body);
+  text-align: left;
+}
+
+.contacts-action-menu button:hover {
+  background: var(--hover);
+}
+
+.contacts-action-menu button.is-danger {
+  color: var(--danger);
+}
+
+.contacts-action-menu button.is-danger:hover {
+  background: var(--danger-soft);
+}
+
+.contacts-menu-divider {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--line);
+}
+
+.contact-sheet {
+  inset: 0 0 0 auto;
+  width: min(390px, 100vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-left: 0;
+  border-radius: var(--radius-modal) 0 0 var(--radius-modal);
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: none;
+}
+
+.contact-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.contact-sheet::backdrop {
+  background: var(--overlay);
+}
+
+.contact-sheet-header {
+  flex: 0 0 auto;
+  padding: var(--space-4);
+  border-bottom: 0;
+}
+
+.contact-sheet-title {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.contact-sheet-avatar {
+  width: 38px;
+  height: 38px;
+  flex-basis: 38px;
+  border-radius: 50%;
+}
+
+.contact-sheet-heading {
+  min-width: 0;
+  flex: 1;
+}
+
+.contact-sheet-heading h2 {
+  margin: 0 0 2px;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-section);
+  font-weight: 700;
+}
+
+.contact-sheet-phone {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+}
+
+.contact-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.contact-sheet-actions .button {
+  min-height: 32px;
+}
+
+.contact-sheet-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-1);
+  overflow-x: auto;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 0;
+  overscroll-behavior-x: contain;
+}
+
+.contact-sheet-tabs .button {
+  min-height: 30px;
+  white-space: nowrap;
+}
+
+.contact-sheet-tabs .button[aria-pressed="true"] {
+  background: var(--primary-soft);
+  color: var(--accent-ink);
+}
+
+.contact-sheet-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+.contact-detail-section {
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-4);
+  border-bottom: 0;
+}
+
+.contact-detail-section:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.contact-detail-section > h3 {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.contact-detail-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.contact-detail-list > div {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.contact-detail-list dt {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.contact-detail-list dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-body);
+}
+
+.contact-detail-phone {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card-2);
+}
+
+.contact-detail-phone-value {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.contact-sheet .contact-tags {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.contact-note-form {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.contact-note-form .input {
+  min-height: 72px;
+}
+
+.contact-note {
+  margin-bottom: var(--space-2);
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--card-2);
+}
+
+.contact-note > .contact-sheet-title .icon-button {
+  flex: 0 0 28px;
+}
+
+.contact-note p {
+  margin: var(--space-2) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.contact-note .contact-sheet-actions {
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 1180px) {
+  .app-content:has(.contacts-card) .contacts-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-content:has(.contacts-card) .contacts-filter-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-content:has(.contacts-card) .contacts-filter-form .search-wide,
+  .app-content:has(.contacts-card) .contacts-custom-date-range {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 768px) {
+  .app-content:has(.contacts-card) .page-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .app-content:has(.contacts-card) .page-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .app-content:has(.contacts-card) .contacts-filter-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-content:has(.contacts-card) .bulk-actions {
+    margin-left: 0;
+  }
+
+  .app-content:has(.contacts-card) .contacts-table {
+    min-width: 680px;
+  }
+
+  .app-content:has(.contacts-card) .pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .app-content:has(.contacts-card) .contacts-pagination-info {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .app-content:has(.contacts-card) .pagination-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .app-content:has(.contacts-card) .pagination-actions .button {
+    flex: 1;
+  }
+
+  .app-content:has(.contacts-card) .contacts-page-label {
+    text-align: center;
+  }
+
+  .contact-sheet {
+    width: 100%;
+    border-radius: 0;
+  }
+
+  .contact-detail-list > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+}
+
+@media (max-width: 640px) {
+  .app-content:has(.contacts-card) .page-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-content:has(.contacts-card) .page-actions .button:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .app-content:has(.contacts-card) .contacts-filter-form,
+  .contacts-form-dialog .form-grid,
+  .contacts-form-dialog .custom-field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-content:has(.contacts-card) .contacts-filter-form .search-wide,
+  .app-content:has(.contacts-card) .contacts-custom-date-range {
+    grid-column: auto;
+  }
+
+  .app-content:has(.contacts-card) .contacts-custom-date-range {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-content:has(.contacts-card) .contacts-toolbar {
+    padding: var(--space-3);
+  }
+
+  .import-options {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 520px) {
+  .app-content:has(.contacts-card) .contacts-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-content:has(.contacts-card) .contact-stat-card {
+    padding: var(--space-3);
+  }
+
+  .contacts-form-dialog {
+    max-height: calc(100dvh - var(--space-4) * 2);
+  }
+
+  .contacts-form-footer .button {
+    flex: 1;
+  }
+}
