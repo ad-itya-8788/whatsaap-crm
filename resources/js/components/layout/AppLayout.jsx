@@ -316,6 +316,7 @@ export default function AppLayout({ children }) {
             {allowed('notifications') && allowed('inbox') && <BrowserNotificationToggle />}
             {allowed('notifications') && <Link className="topbar-control topbar-notifications" href="/notifications" title="Notifications" aria-current={location.pathname === '/notifications' ? 'page' : undefined} aria-label={`Notifications${notificationUnread ? `, ${notificationUnread} unread` : ''}`}>
               <Icon name="bell" size={17} />
+              <span className="topbar-control-label">Notifications</span>
               {notificationUnread > 0 && <span className="topbar-notification-count" aria-hidden="true">{notificationUnread > 99 ? '99+' : notificationUnread}</span>}
             </Link>}
             <button

@@ -17,6 +17,7 @@ export default function BrowserNotificationToggle() {
       onClick={toggle}
     >
       <StatusIcon size={17} strokeWidth={1.8} aria-hidden="true" />
+      <span className="topbar-control-label">Browser alerts</span>
     </button>
   )
 }
