@@ -14,7 +14,7 @@ Route::prefix('invitations/{token}')->where(['token' => '[A-Za-z0-9_-]{43}'])
         }
     });
 
-Route::prefix('app/invitations')->middleware(['auth:sanctum', 'active', 'module:team', 'role:owner'])->group(function () {
+Route::prefix('app/invitations')->middleware(['auth:sanctum', 'active', 'account', 'module:team', 'role:owner'])->group(function () {
     try {
         Route::get('/', [InvitationController::class, 'index']);
         Route::post('/', [InvitationController::class, 'store']);

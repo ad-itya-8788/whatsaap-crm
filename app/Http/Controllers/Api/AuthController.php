@@ -3,17 +3,23 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Role;
 use App\Models\User;
+use App\Support\AccountContext;
+use App\Support\BackendExceptionLog;
 use App\Support\SessionUser;
 use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class AuthController extends Controller
 {
@@ -32,7 +38,19 @@ class AuthController extends Controller
                 ]);
             }
 
-            if (! $request->user()->is_active) {
+            $user = $request->user();
+
+            if (! $user->is_active) {
+                Auth::logout();
+
+                throw ValidationException::withMessages([
+                    'email' => ['This account has been deactivated. Contact an administrator.'],
+                ]);
+            }
+
+            try {
+                AccountContext::resolve($user);
+            } catch (HttpException) {
                 Auth::logout();
 
                 throw ValidationException::withMessages([
@@ -44,7 +62,52 @@ class AuthController extends Controller
 
             return response()->json(['user' => SessionUser::payload($request->user())]);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    public function register(Request $request)
+    {
+        try {
+            abort_unless($request->hasSession(), 419, 'Open the CRM to create an account.');
+            abort_if($request->user(), 409, 'Sign out before creating a new account.');
+
+            $request->merge([
+                'name' => trim((string) $request->input('name')),
+                'email' => Str::lower(trim((string) $request->input('email'))),
+            ]);
+
+            $validated = $request->validate([
+                'name' => ['required', 'string', 'max:120'],
+                'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')],
+                'password' => ['required', 'confirmed', PasswordRule::defaults()],
+            ]);
+
+            $ownerRole = Role::query()->where('slug', 'owner')->firstOrFail();
+
+            try {
+                $user = DB::transaction(fn () => User::create([
+                    'name' => $validated['name'],
+                    'email' => $validated['email'],
+                    'password' => $validated['password'],
+                    'role_id' => $ownerRole->id,
+                    'owner_id' => null,
+                    'is_active' => true,
+                ]));
+            } catch (UniqueConstraintViolationException) {
+                throw ValidationException::withMessages([
+                    'email' => ['An account with this email already exists.'],
+                ]);
+            }
+
+            Auth::guard('web')->login($user);
+            AccountContext::resolve($user);
+            $request->session()->regenerate();
+
+            return response()->json(['user' => SessionUser::payload($user)], 201);
+        } catch (\Throwable $unexpectedError) {
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -59,7 +122,7 @@ class AuthController extends Controller
 
             return response()->noContent();
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -69,7 +132,7 @@ class AuthController extends Controller
         try {
             return response()->json(['user' => SessionUser::payload($request->user())]);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -82,7 +145,7 @@ class AuthController extends Controller
 
             return response()->json(['status' => 'If the email belongs to an account, a reset link has been sent.']);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -117,7 +180,7 @@ class AuthController extends Controller
                         }
                         event(new PasswordReset($user));
                     } catch (\Throwable $unexpectedError) {
-                        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                        BackendExceptionLog::write($unexpectedError, __METHOD__);
                         throw $unexpectedError;
                     }
                 }
@@ -129,7 +192,7 @@ class AuthController extends Controller
 
             return response()->json(['status' => __($status)]);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }

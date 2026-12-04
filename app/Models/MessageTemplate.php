@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use App\Support\WhatsappMedia;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -9,8 +10,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class MessageTemplate extends Model
 {
+    use BelongsToAccount;
+
     protected $fillable = [
-        'user_id', 'name', 'category', 'language', 'header_type', 'header_content', 'header_media_url', 'header_handle',
+        'owner_id', 'user_id', 'name', 'category', 'language', 'header_type', 'header_content', 'header_media_url', 'header_handle',
         'body_text', 'footer_text', 'buttons', 'sample_values', 'status',
         'meta_template_id', 'rejection_reason', 'quality_score', 'submission_error', 'last_submitted_at', 'last_synced_at',
     ];

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Support\AccountContext;
 use App\Support\SessionUser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -108,7 +109,7 @@ class SettingsController extends Controller
     public function inboxSettings(): JsonResponse
     {
         try {
-            $raw = DB::table('crm_settings')->where('key', 'reply_target_minutes')->value('value');
+            $raw = DB::table('crm_settings')->where('owner_id', AccountContext::currentOwnerId())->where('key', 'reply_target_minutes')->value('value');
             $decoded = is_string($raw) ? json_decode($raw, true) : null;
 
             return response()->json([
@@ -128,7 +129,7 @@ class SettingsController extends Controller
             ]);
 
             DB::table('crm_settings')->updateOrInsert(
-                ['key' => 'reply_target_minutes'],
+                ['owner_id' => AccountContext::currentOwnerId(), 'key' => 'reply_target_minutes'],
                 ['value' => json_encode((int) $data['reply_target_minutes']), 'updated_at' => now()]
             );
 

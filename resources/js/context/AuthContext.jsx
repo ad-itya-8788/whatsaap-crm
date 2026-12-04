@@ -72,6 +72,14 @@ export function AuthProvider({ children, initialUser }) {
     return data
   }
 
+  const register = async (payload) => {
+    await csrf()
+    const { data } = await api.post('/api/register', payload)
+    if (!data?.user?.id) throw new Error('Account created, but the session could not be verified. Please sign in.')
+    setAuthenticatedUser(data.user)
+    return data
+  }
+
   const logout = async () => {
     stopPrivateSession()
     try {
@@ -94,7 +102,7 @@ export function AuthProvider({ children, initialUser }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, setUser: setAuthenticatedUser, login, logout, refresh }}>
+    <AuthContext.Provider value={{ user, setUser: setAuthenticatedUser, login, register, logout, refresh }}>
       {children}
     </AuthContext.Provider>
   )

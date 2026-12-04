@@ -4,9 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Tag;
+use App\Support\AccountContext;
+use App\Support\BackendExceptionLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\Rule;
 
 class TagController extends Controller
 {
@@ -24,7 +27,7 @@ class TagController extends Controller
 
             return response()->json($tags);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -33,13 +36,13 @@ class TagController extends Controller
     {
         try {
             $data = $request->validate([
-                'name' => ['required', 'string', 'max:255', 'unique:tags,name'],
+                'name' => ['required', 'string', 'max:255', Rule::unique('tags', 'name')->where('owner_id', AccountContext::currentOwnerId())],
                 'color' => ['nullable', 'string', 'max:20'],
             ]);
 
             return response()->json(Tag::create($data), 201);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -48,7 +51,7 @@ class TagController extends Controller
     {
         try {
             $data = $request->validate([
-                'name' => ['sometimes', 'required', 'string', 'max:255', 'unique:tags,name,'.$tag->id],
+                'name' => ['sometimes', 'required', 'string', 'max:255', Rule::unique('tags', 'name')->where('owner_id', AccountContext::currentOwnerId())->ignore($tag->id)],
                 'color' => ['nullable', 'string', 'max:20'],
             ]);
 
@@ -56,7 +59,7 @@ class TagController extends Controller
 
             return response()->noContent();
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -68,7 +71,7 @@ class TagController extends Controller
 
             return response()->noContent();
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }

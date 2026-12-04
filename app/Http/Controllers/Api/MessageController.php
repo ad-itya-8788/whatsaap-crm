@@ -15,6 +15,7 @@ use App\Services\InboundMediaMirror;
 use App\Services\MessagingService;
 use App\Services\MetaCloudApiService;
 use App\Services\RealtimeBroadcaster;
+use App\Support\AccountContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -148,7 +149,7 @@ class MessageController extends Controller
                 return response()->json(['message' => 'This contact has no WhatsApp phone number.'], 422);
             }
 
-            $config = WhatsappConfig::query()->latest('id')->first();
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
             if (! $config || $config->status !== 'connected' || ! $config->access_token || ! $config->phone_number_id) {
                 return response()->json(['message' => 'WhatsApp is not configured.'], 422);
             }
@@ -208,7 +209,7 @@ class MessageController extends Controller
 
             $asset = $mediaMirror->read($message);
             if ($asset === null) {
-                $config = WhatsappConfig::query()->latest('id')->first();
+                $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
                 $phoneNumberId = data_get($message->meta, 'phone_number_id');
                 if (! $config || ($phoneNumberId && (string) $config->phone_number_id !== (string) $phoneNumberId)) {
                     return response()->json(['message' => 'WhatsApp credentials for this attachment are unavailable.'], 422);

@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Support\AccountContext;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class SendTemplateRequest extends FormRequest
 {
@@ -20,7 +22,7 @@ class SendTemplateRequest extends FormRequest
     {
         try {
             return [
-                'contact_id' => ['required', 'integer', 'exists:contacts,id'],
+                'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('owner_id', AccountContext::currentOwnerId())],
                 'variables' => ['nullable', 'array'],
                 'variables.*' => ['string', 'max:1024'],
                 'header_text' => ['nullable', 'string', 'max:1024'],

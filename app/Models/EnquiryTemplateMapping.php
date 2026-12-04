@@ -2,16 +2,20 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use App\Services\TemplateSendBuilder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class EnquiryTemplateMapping extends Model
 {
+    use BelongsToAccount;
+
     public const BASE_FIELDS = ['enquiry_id', 'enquiry_type', 'phone'];
     public const OPTIONAL_FIELDS = ['name', 'branch', 'course'];
 
     protected $fillable = [
+        'owner_id',
         'api_key_id', 'message_template_id', 'whatsapp_config_id', 'enquiry_type',
         'template_name', 'template_language', 'variable_map', 'is_active',
     ];

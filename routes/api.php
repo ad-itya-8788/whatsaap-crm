@@ -10,8 +10,8 @@ use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\ConversationNoteController;
 use App\Http\Controllers\Api\DashboardController;
-use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\MemberPresenceController;
+use App\Http\Controllers\Api\MessageController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\QuickReplyController;
 use App\Http\Controllers\Api\RealtimeSyncController;
@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\WhatsappController;
 use App\Http\Controllers\Api\WhatsappWebhookController;
 use App\Http\Controllers\Api\WorkspaceController;
+use App\Support\BackendExceptionLog;
 use Illuminate\Support\Facades\Route;
 
 require __DIR__.'/public_api.php';
@@ -33,10 +34,11 @@ Route::get('/whatsapp/webhook', [WhatsappWebhookController::class, 'verify']);
 Route::post('/whatsapp/webhook', [WhatsappWebhookController::class, 'handle'])->middleware('throttle:webhook');
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
 Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:password-reset');
 Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:password-reset');
 
-Route::middleware(['auth:sanctum', 'active'])->group(function () {
+Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
     try {
         Route::get('/user', [AuthController::class, 'user']);
         Route::post('/logout', [AuthController::class, 'logout']);
@@ -88,8 +90,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
                         Route::delete('/conversations/{conversation}/notes/{note}', [ConversationNoteController::class, 'destroy'])->middleware('module:inbox');
                         Route::get('/conversations/{conversation}/messages', [MessageController::class, 'index'])->middleware('module:inbox')->middleware('conversation.access');
                         Route::post('/conversations/{conversation}/messages', [MessageController::class, 'store'])->middleware('throttle:send')->middleware('module:inbox')->middleware('conversation.access');
-                    } catch (\Throwable $unexpectedError) {
-                        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    } catch (Throwable $unexpectedError) {
+                        BackendExceptionLog::write($unexpectedError, __METHOD__);
                         throw $unexpectedError;
                     }
                 });
@@ -120,8 +122,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
                         Route::get('/', 'index');
                         Route::get('/options', 'options');
                         Route::get('/export', 'export');
-                    } catch (\Throwable $unexpectedError) {
-                        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    } catch (Throwable $unexpectedError) {
+                        BackendExceptionLog::write($unexpectedError, __METHOD__);
                         throw $unexpectedError;
                     }
                 });
@@ -162,8 +164,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
                         Route::get('/activity', [DashboardController::class, 'activity'])->middleware('module:dashboard');
                         Route::get('/campaigns', [DashboardController::class, 'campaigns'])->middleware('module:dashboard');
                         Route::get('/hourly-volume', [DashboardController::class, 'hourlyVolume'])->middleware('module:dashboard');
-                    } catch (\Throwable $unexpectedError) {
-                        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    } catch (Throwable $unexpectedError) {
+                        BackendExceptionLog::write($unexpectedError, __METHOD__);
                         throw $unexpectedError;
                     }
                 });
@@ -198,13 +200,13 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
                 Route::delete('/whatsapp/templates/{message_template}', [TemplateController::class, 'destroy'])->middleware('module:templates');
                 Route::post('/whatsapp/templates/{message_template}/submit', [TemplateController::class, 'submit'])->middleware('module:templates');
 
-            } catch (\Throwable $unexpectedError) {
-                \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            } catch (Throwable $unexpectedError) {
+                BackendExceptionLog::write($unexpectedError, __METHOD__);
                 throw $unexpectedError;
             }
         });
-    } catch (\Throwable $unexpectedError) {
-        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+    } catch (Throwable $unexpectedError) {
+        BackendExceptionLog::write($unexpectedError, __METHOD__);
         throw $unexpectedError;
     }
 });

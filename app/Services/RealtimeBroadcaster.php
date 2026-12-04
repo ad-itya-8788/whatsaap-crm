@@ -14,6 +14,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\Notification;
 use App\Models\User;
+use App\Support\BackendExceptionLog;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -32,8 +33,8 @@ class RealtimeBroadcaster
                 $this->payload->conversation($conversation),
                 $this->recipients($conversation),
             ));
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+        } catch (Throwable $unexpectedError) {
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -48,8 +49,8 @@ class RealtimeBroadcaster
                 $this->payload->message($fresh),
                 $this->recipients($conversation),
             ));
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+        } catch (Throwable $unexpectedError) {
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -64,8 +65,8 @@ class RealtimeBroadcaster
                 $this->payload->message($fresh),
                 $this->recipients($conversation),
             ));
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+        } catch (Throwable $unexpectedError) {
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -79,8 +80,8 @@ class RealtimeBroadcaster
                 $this->payload->conversation($conversation),
                 $this->recipients($conversation),
             ));
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+        } catch (Throwable $unexpectedError) {
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -92,8 +93,8 @@ class RealtimeBroadcaster
                 $this->payload->conversation($conversation),
                 $this->recipients($conversation, $extraRecipients),
             ));
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+        } catch (Throwable $unexpectedError) {
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -102,8 +103,8 @@ class RealtimeBroadcaster
     {
         try {
             $this->dispatch(new ConversationDeleted($conversationId, $recipients));
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+        } catch (Throwable $unexpectedError) {
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -119,8 +120,8 @@ class RealtimeBroadcaster
                 'data' => $notification->data,
                 'created_at' => $notification->created_at?->toISOString(),
             ]));
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+        } catch (Throwable $unexpectedError) {
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -148,11 +149,11 @@ class RealtimeBroadcaster
                     ]));
                 }
             } catch (Throwable $error) {
-                \App\Support\BackendExceptionLog::write($error, __METHOD__);
+                BackendExceptionLog::write($error, __METHOD__);
                 Log::warning('realtime.activity_failed', ['error_type' => $error::class]);
             }
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+        } catch (Throwable $unexpectedError) {
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -161,6 +162,7 @@ class RealtimeBroadcaster
     {
         try {
             $ids = User::query()->where('is_active', true)
+                ->where(fn ($account) => $account->whereKey($conversation->owner_id)->orWhere('owner_id', $conversation->owner_id))
                 ->where(fn ($query) => $query
                     ->whereHas('assignedRole', fn ($role) => $role->where('slug', 'owner'))
                     ->orWhere(fn ($assigned) => $assigned->whereKey($conversation->assigned_agent_id)
@@ -168,15 +170,19 @@ class RealtimeBroadcaster
                 ->pluck('id')
                 ->all();
 
+            $extra = User::query()->where('is_active', true)
+                ->where(fn ($account) => $account->whereKey($conversation->owner_id)->orWhere('owner_id', $conversation->owner_id))
+                ->whereIn('id', array_filter($extra))
+                ->pluck('id')
+                ->all();
+
             foreach ($extra as $id) {
-                if ($id !== null) {
-                    $ids[] = (int) $id;
-                }
+                $ids[] = (int) $id;
             }
 
             return array_values(array_unique(array_map(fn ($id) => (int) $id, $ids)));
         } catch (Throwable $error) {
-            \App\Support\BackendExceptionLog::write($error, __METHOD__);
+            BackendExceptionLog::write($error, __METHOD__);
             Log::warning('realtime.recipients_failed', ['error_type' => $error::class]);
 
             return [];
@@ -187,8 +193,8 @@ class RealtimeBroadcaster
     {
         try {
             return $message->conversation ?: $message->conversation()->firstOrFail();
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+        } catch (Throwable $unexpectedError) {
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -198,7 +204,7 @@ class RealtimeBroadcaster
         try {
             event($event);
         } catch (Throwable $error) {
-            \App\Support\BackendExceptionLog::write($error, __METHOD__);
+            BackendExceptionLog::write($error, __METHOD__);
             Log::warning('realtime.broadcast_failed', [
                 'event' => $event::class,
                 'message' => $error->getMessage(),

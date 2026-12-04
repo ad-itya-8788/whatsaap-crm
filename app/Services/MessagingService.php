@@ -80,7 +80,7 @@ class MessagingService
                 }
             }
 
-            $config ??= WhatsappConfig::query()->latest('id')->first();
+            $config ??= WhatsappConfig::query()->where('owner_id', $conversation->owner_id)->latest('id')->first();
             $phone = $conversation->contact?->phone_normalized ?: $conversation->contact?->phone;
 
             if (! $config || $config->status !== 'connected' || ! $config->access_token || ! $config->phone_number_id) {
@@ -93,7 +93,7 @@ class MessagingService
 
             $headerMedia = null;
             if ($type === 'template') {
-                $template ??= MessageTemplate::query()->approved()
+                $template ??= MessageTemplate::query()->where('owner_id', $conversation->owner_id)->approved()
                     ->where('name', $data['template_name'] ?? '')
                     ->when($data['template_language'] ?? null, fn ($query, $language) => $query->where('language', $language))
                     ->first();
@@ -124,6 +124,7 @@ class MessagingService
             try {
                 $message = DB::transaction(function () use ($conversation, $senderId, $senderType, $type, $data, $idempotencyKey, $idempotencyHash, $replyTo) {
                     $message = Message::create([
+                        'owner_id' => $conversation->owner_id,
                         'conversation_id' => $conversation->id,
                         'sender_type' => $senderType,
                         'sender_id' => $senderId,

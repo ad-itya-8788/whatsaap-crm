@@ -9,7 +9,9 @@ use App\Models\Broadcast;
 use App\Models\BroadcastRecipient;
 use App\Models\Contact;
 use App\Models\MessageTemplate;
+use App\Models\User;
 use App\Models\WhatsappConfig;
+use App\Support\AccountContext;
 use App\Support\Phone;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -23,8 +25,9 @@ class BroadcastService
     public function create(array $data, ?int $userId, bool $start = false): Broadcast
     {
         try {
+            $ownerId = $userId ? User::query()->find($userId)?->accountOwnerId() : AccountContext::currentOwnerId();
             $data['audience'] = $this->normalizeAudience($data['audience']);
-            $template = $start ? MessageTemplate::find($data['template_id']) : null;
+            $template = $start ? MessageTemplate::query()->where('owner_id', $ownerId)->find($data['template_id']) : null;
             $contacts = null;
             if ($start) {
                 $this->assertReady($template);
@@ -33,6 +36,7 @@ class BroadcastService
             }
 
             $attributes = [
+                'owner_id' => $ownerId,
                 'user_id' => $userId,
                 'template_id' => $data['template_id'],
                 'name' => $data['name'],
@@ -78,11 +82,12 @@ class BroadcastService
 
                 foreach ($recipients as $digits => $values) {
                     $contact = Contact::firstOrCreate(['phone_normalized' => (string) $digits], [
+                        'owner_id' => $template->owner_id,
                         'phone' => '+'.$digits,
                         'user_id' => $userId,
                         'name' => Contact::providedName($recipientNames[$digits] ?? null, (string) $digits),
                     ]);
-                    $recipient = $broadcast->recipients()->create(['contact_id' => $contact->id, 'variables' => $values]);
+                    $recipient = $broadcast->recipients()->create(['owner_id' => $broadcast->owner_id, 'contact_id' => $contact->id, 'variables' => $values]);
                     if ($apiKey) {
                         ApiMessageTracking::start($apiKey, 'broadcast', 'broadcast:'.$recipient->id, [
                             'broadcast_recipient_id' => $recipient->id,
@@ -163,32 +168,35 @@ class BroadcastService
             $count = 0;
 
             Broadcast::query()
+                ->withoutGlobalScope('account')
                 ->with('template')
                 ->where('status', 'scheduled')
                 ->whereNotNull('scheduled_at')
                 ->where('scheduled_at', '<=', now())
                 ->each(function (Broadcast $broadcast) use (&$count) {
                     try {
-                        try {
-                            $this->assertReady($broadcast->template);
-                        } catch (MessagingException $exception) {
-                            \App\Support\BackendExceptionLog::write($exception, __METHOD__);
-                            if ($exception->status >= 500) {
-                                Log::warning('broadcast.scheduled.preflight_retry', [
-                                    'broadcast_id' => $broadcast->id,
-                                    'error' => $exception->getMessage(),
-                                ]);
-                            } else {
-                                $this->failScheduled($broadcast, $exception->getMessage());
+                        AccountContext::runFor((int) $broadcast->owner_id, function () use ($broadcast, &$count) {
+                            try {
+                                $this->assertReady($broadcast->template);
+                            } catch (MessagingException $exception) {
+                                \App\Support\BackendExceptionLog::write($exception, __METHOD__);
+                                if ($exception->status >= 500) {
+                                    Log::warning('broadcast.scheduled.preflight_retry', [
+                                        'broadcast_id' => $broadcast->id,
+                                        'error' => $exception->getMessage(),
+                                    ]);
+                                } else {
+                                    $this->failScheduled($broadcast, $exception->getMessage());
+                                }
+
+                                return;
                             }
 
-                            return;
-                        }
-
-                        if (Broadcast::query()->whereKey($broadcast->id)->where('status', 'scheduled')->update(['status' => 'sending'])) {
-                            $this->dispatchJobs($broadcast);
-                            $count++;
-                        }
+                            if (Broadcast::query()->whereKey($broadcast->id)->where('status', 'scheduled')->update(['status' => 'sending'])) {
+                                $this->dispatchJobs($broadcast);
+                                $count++;
+                            }
+                        });
                     } catch (\Throwable $unexpectedError) {
                         \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
                         throw $unexpectedError;
@@ -307,7 +315,7 @@ class BroadcastService
             }
 
             if ($template->mediaHeaderType()) {
-                $config = WhatsappConfig::query()->latest('id')->first();
+                $config = WhatsappConfig::query()->where('owner_id', $template->owner_id)->latest('id')->first();
                 if (! $config || $config->status !== 'connected' || ! $config->access_token || ! $config->phone_number_id) {
                     throw new MessagingException('Connect WhatsApp before sending a broadcast with a media header.');
                 }
@@ -336,6 +344,7 @@ class BroadcastService
 
                 foreach ($contacts as $contact) {
                     $broadcast->recipients()->firstOrCreate(['contact_id' => $contact->id], [
+                        'owner_id' => $broadcast->owner_id,
                         'variables' => $template ? $this->templateVariables($template, $contact, $personalization) : [],
                         'status' => 'pending',
                     ]);

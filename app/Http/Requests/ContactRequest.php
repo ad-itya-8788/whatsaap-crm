@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Support\AccountContext;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class ContactRequest extends FormRequest
 {
@@ -28,7 +30,7 @@ class ContactRequest extends FormRequest
                 'email' => ['nullable', 'email', 'max:255'],
                 'company' => ['nullable', 'string', 'max:255'],
                 'tags' => ['sometimes', 'array'],
-                'tags.*' => ['integer', 'exists:tags,id'],
+                'tags.*' => ['integer', Rule::exists('tags', 'id')->where('owner_id', AccountContext::currentOwnerId())],
             ];
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);

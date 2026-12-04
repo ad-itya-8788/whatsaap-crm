@@ -2,13 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class MessageReaction extends Model
 {
+    use BelongsToAccount;
+
     protected $fillable = [
-        'message_id', 'actor_type', 'actor_id', 'emoji',
+        'owner_id', 'message_id', 'actor_type', 'actor_id', 'emoji',
     ];
 
     public function message(): BelongsTo

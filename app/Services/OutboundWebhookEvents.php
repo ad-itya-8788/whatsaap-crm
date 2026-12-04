@@ -19,7 +19,7 @@ class OutboundWebhookEvents
             $this->emit('conversation.created', [
                 'conversation_id' => $conversation->id,
                 'contact_id' => $conversation->contact_id,
-            ]);
+            ], (int) $conversation->owner_id);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -36,7 +36,7 @@ class OutboundWebhookEvents
                     'whatsapp_message_id' => $message->message_id,
                     'content_type' => $message->content_type,
                     'text' => $message->content_text,
-                ]);
+                ], (int) $message->owner_id);
             }
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -52,7 +52,7 @@ class OutboundWebhookEvents
                     'whatsapp_message_id' => $message->message_id,
                     'conversation_id' => $message->conversation_id,
                     'status' => $message->status,
-                ]);
+                ], (int) $message->owner_id);
             }
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -60,19 +60,19 @@ class OutboundWebhookEvents
         }
     }
 
-    private function emit(string $event, array $data): void
+    private function emit(string $event, array $data, int $ownerId): void
     {
         try {
-            DB::afterCommit(function () use ($event, $data) {
+            DB::afterCommit(function () use ($event, $data, $ownerId) {
                 try {
-                    WebhookEndpoint::query()->where('is_active', true)->whereJsonContains('events', $event)
-                        ->eachById(function (WebhookEndpoint $endpoint) use ($event, $data) {
+                    WebhookEndpoint::query()->where('owner_id', $ownerId)->where('is_active', true)->whereJsonContains('events', $event)
+                        ->eachById(function (WebhookEndpoint $endpoint) use ($event, $data, $ownerId) {
                             try {
                                 DeliverOutboundWebhook::dispatch($endpoint->id, [
                                     'id' => (string) Str::uuid(),
                                     'event' => $event,
                                     'occurred_at' => now()->toISOString(),
-                                    'account_id' => 'default',
+                                    'account_id' => (string) $ownerId,
                                     'data' => $data,
                                 ]);
                             } catch (\Throwable $unexpectedError) {

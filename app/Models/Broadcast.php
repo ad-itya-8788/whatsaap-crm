@@ -2,13 +2,17 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Broadcast extends Model
 {
+    use BelongsToAccount;
+
     protected $fillable = [
+        'owner_id',
         'user_id',
         'template_id',
         'name',

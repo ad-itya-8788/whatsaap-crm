@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class AccountInvitation extends Model
 {
+    use BelongsToAccount;
+
     protected $guarded = ['id'];
 
     protected $hidden = ['token_hash'];

@@ -8,9 +8,11 @@ use App\Models\User;
 use App\Services\ConversationAssignmentService;
 use App\Services\InboundMediaMirror;
 use App\Services\RealtimeBroadcaster;
+use App\Support\AccountContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ConversationController extends Controller
 {
@@ -195,12 +197,13 @@ class ConversationController extends Controller
     public function start(Request $request): JsonResponse
     {
         try {
-            $data = $request->validate(['contact_id' => ['required', 'integer', 'exists:contacts,id']]);
+            $data = $request->validate(['contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('owner_id', AccountContext::currentOwnerId())]]);
 
             $user = $request->user();
             $conversation = Conversation::firstOrCreate(
                 ['contact_id' => $data['contact_id']],
                 [
+                    'owner_id' => AccountContext::currentOwnerId(),
                     'user_id' => $user->id,
                     'status' => 'open',
                     'assigned_agent_id' => $user->isOwner() ? null : $user->id,
@@ -222,7 +225,9 @@ class ConversationController extends Controller
     public function agents(Request $request): JsonResponse
     {
         try {
-            $query = User::query()->orderBy('name');
+            $ownerId = AccountContext::currentOwnerId();
+            $query = User::query()->orderBy('name')
+                ->where(fn ($account) => $account->whereKey($ownerId)->orWhere('owner_id', $ownerId));
             if ($request->boolean('assignment_picker') && $request->user()->isOwner()) {
                 return response()->json($query->with('assignedRole')->get(['id', 'name', 'is_active', 'role_id'])->map(fn (User $member) => [
                     'id' => $member->id,
@@ -248,7 +253,7 @@ class ConversationController extends Controller
     {
         try {
             $data = $request->validate([
-                'assignee_id' => ['nullable', 'integer', 'exists:users,id'],
+                'assignee_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where(fn ($query) => $query->where('id', AccountContext::currentOwnerId())->orWhere('owner_id', AccountContext::currentOwnerId()))],
             ]);
             $assigneeId = empty($data['assignee_id']) ? null : (int) $data['assignee_id'];
             $this->authorizeAssignment($request->user(), $conversation, $assigneeId);

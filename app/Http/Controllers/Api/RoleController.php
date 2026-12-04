@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AccountInvitation;
 use App\Models\Role;
+use App\Support\AccountContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -15,7 +16,17 @@ class RoleController extends Controller
     public function index()
     {
         try {
-            return response()->json(['roles' => Role::withCount('users')->orderBy('name')->get(), 'modules' => Role::MODULES]);
+            $ownerId = AccountContext::currentOwnerId();
+            abort_unless($ownerId, 403);
+
+            $roles = Role::query()->visibleTo($ownerId)
+                ->withCount(['users' => fn ($query) => $query->where(function ($inner) use ($ownerId): void {
+                    $inner->whereKey($ownerId)->orWhere('owner_id', $ownerId);
+                })])
+                ->orderBy('name')
+                ->get();
+
+            return response()->json(['roles' => $roles, 'modules' => Role::MODULES]);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -25,7 +36,13 @@ class RoleController extends Controller
     public function store(Request $request)
     {
         try {
-            return response()->json(Role::create($this->validated($request) + ['slug' => 'custom-'.Str::lower((string) Str::ulid())]), 201);
+            $ownerId = AccountContext::currentOwnerId();
+            abort_unless($ownerId, 403);
+
+            return response()->json(Role::create($this->validated($request) + [
+                'owner_id' => $ownerId,
+                'slug' => 'custom-'.Str::lower((string) Str::ulid()),
+            ]), 201);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -35,7 +52,9 @@ class RoleController extends Controller
     public function update(Request $request, Role $role)
     {
         try {
-            abort_if($role->slug === 'owner', 403);
+            $ownerId = AccountContext::currentOwnerId();
+            abort_unless($ownerId, 403);
+            abort_if(in_array($role->slug, ['owner', 'agent', 'viewer'], true) || (int) $role->owner_id !== $ownerId, 403);
             $role->update($this->validated($request));
 
             return response()->json($role);
@@ -48,11 +67,15 @@ class RoleController extends Controller
     public function destroy(Role $role)
     {
         try {
-            abort_if(in_array($role->slug, ['owner', 'agent', 'viewer'], true), 403);
+            $ownerId = AccountContext::currentOwnerId();
+            abort_unless($ownerId, 403);
+            abort_if(in_array($role->slug, ['owner', 'agent', 'viewer'], true) || (int) $role->owner_id !== $ownerId, 403);
 
-            DB::transaction(function () use ($role) {
+            DB::transaction(function () use ($role, $ownerId) {
                 $locked = Role::lockForUpdate()->findOrFail($role->id);
-                abort_if($locked->users()->exists() || AccountInvitation::pending()->where('role', $locked->slug)->exists(),
+                abort_if($locked->users()->where(function ($query) use ($ownerId): void {
+                    $query->whereKey($ownerId)->orWhere('owner_id', $ownerId);
+                })->exists() || AccountInvitation::pending()->where('owner_id', $ownerId)->where('role', $locked->slug)->exists(),
                     409, 'Reassign members and revoke pending invitations before deleting this role.');
                 $locked->delete();
             }, 3);

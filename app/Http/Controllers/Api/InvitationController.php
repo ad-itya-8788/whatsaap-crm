@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AccountInvitation;
 use App\Models\User;
 use App\Models\Role;
+use App\Support\AccountContext;
 use App\Support\SessionUser;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -14,7 +15,6 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
@@ -33,17 +33,25 @@ class InvitationController extends Controller
     public function store(Request $request): JsonResponse
     {
         try {
+            $ownerId = AccountContext::currentOwnerId();
+            abort_unless($ownerId, 403);
+
             $data = $request->validate([
-                'role' => ['required', Rule::exists('roles', 'slug')->whereNot('slug', 'owner')],
+                'role' => ['required', 'string', 'max:255'],
                 'label' => ['nullable', 'string', 'max:80'],
                 'expiresInDays' => ['sometimes', 'integer', 'min:1', 'max:365'],
             ]);
 
             $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
             $days = $data['expiresInDays'] ?? 7;
-            $invitation = DB::transaction(function () use ($data, $days, $request, $token) {
-                abort_unless(Role::where('slug', $data['role'])->where('slug', '!=', 'owner')->lockForUpdate()->first(), 422);
+            $invitation = DB::transaction(function () use ($data, $days, $request, $token, $ownerId) {
+                abort_unless(Role::query()->visibleTo($ownerId)
+                    ->where('slug', $data['role'])
+                    ->where('slug', '!=', 'owner')
+                    ->lockForUpdate()->first(), 422);
+
                 return AccountInvitation::create([
+                    'owner_id' => $ownerId,
                     'role' => $data['role'],
                     'label' => $data['label'] ?? null,
                     'expires_at' => now()->addDays($days),
@@ -111,9 +119,15 @@ class InvitationController extends Controller
                     if (User::query()->where('email', $email)->exists()) {
                         throw ValidationException::withMessages(['email' => 'This email address already belongs to a team member.']);
                     }
-                    $role = Role::where('slug', $invitation->role)->where('slug', '!=', 'owner')->lockForUpdate()->first();
+                    $owner = $invitation->owner_id ? User::query()->find($invitation->owner_id) : null;
+                    abort_unless($owner?->is_active && $owner->isOwner(), 410, 'The invitation account is no longer available.');
+                    $role = Role::query()->visibleTo((int) $invitation->owner_id)
+                        ->where('slug', $invitation->role)
+                        ->where('slug', '!=', 'owner')
+                        ->lockForUpdate()->first();
                     abort_unless($role, 410, 'The invitation role is no longer available.');
                     $user = User::create([
+                        'owner_id' => $invitation->owner_id,
                         'name' => $data['name'],
                         'email' => $email,
                         'password' => Hash::make($data['password']),

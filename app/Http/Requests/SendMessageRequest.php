@@ -2,10 +2,12 @@
 
 namespace App\Http\Requests;
 
+use App\Support\AccountContext;
 use App\Support\InteractiveMessage;
 use App\Support\WhatsappMedia;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class SendMessageRequest extends FormRequest
@@ -61,7 +63,7 @@ class SendMessageRequest extends FormRequest
                     },
                 ],
                 'interactive_payload' => ['required_if:content_type,interactive', 'prohibited_unless:content_type,interactive', 'array', 'max:64'],
-                'template_name' => ['required_if:content_type,template', 'prohibited_unless:content_type,template', 'string', 'max:512', 'exists:message_templates,name'],
+                'template_name' => ['required_if:content_type,template', 'prohibited_unless:content_type,template', 'string', 'max:512', Rule::exists('message_templates', 'name')->where('owner_id', AccountContext::currentOwnerId())],
                 'template_language' => ['nullable', 'string', 'max:16'],
                 'template_params' => ['nullable', 'array', 'max:20'],
                 'template_params.*' => ['nullable', 'string', 'max:1024'],
@@ -71,7 +73,7 @@ class SendMessageRequest extends FormRequest
                 'header_file' => ['prohibited_unless:content_type,template', 'nullable', 'file'],
                 'header_media_url' => ['prohibited_unless:content_type,template', 'nullable', 'url:https', 'max:2048'],
                 'header_filename' => ['nullable', 'string', 'max:255'],
-                'reply_to_message_id' => ['nullable', 'integer', 'exists:messages,id'],
+                'reply_to_message_id' => ['nullable', 'integer', Rule::exists('messages', 'id')->where('owner_id', AccountContext::currentOwnerId())],
                 'idempotency_key' => ['nullable', 'string', 'max:128'],
             ];
         } catch (\Throwable $unexpectedError) {

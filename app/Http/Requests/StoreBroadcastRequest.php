@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Support\AccountContext;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreBroadcastRequest extends FormRequest
 {
@@ -21,15 +23,15 @@ class StoreBroadcastRequest extends FormRequest
         try {
             return [
                 'name' => ['required', 'string', 'max:120'],
-                'template_id' => ['required', 'exists:message_templates,id'],
+                'template_id' => ['required', Rule::exists('message_templates', 'id')->where('owner_id', AccountContext::currentOwnerId())],
                 'scheduled_at' => ['nullable', 'date', 'after_or_equal:now'],
                 'send_now' => ['nullable', 'boolean'],
                 'audience' => ['required', 'array'],
                 'audience.type' => ['required', 'in:all,tags,csv'],
                 'audience.tag_ids' => ['nullable', 'array'],
-                'audience.tag_ids.*' => ['exists:tags,id'],
+                'audience.tag_ids.*' => [Rule::exists('tags', 'id')->where('owner_id', AccountContext::currentOwnerId())],
                 'audience.exclude_tag_ids' => ['nullable', 'array'],
-                'audience.exclude_tag_ids.*' => ['exists:tags,id'],
+                'audience.exclude_tag_ids.*' => [Rule::exists('tags', 'id')->where('owner_id', AccountContext::currentOwnerId())],
                 'audience.phones' => ['nullable', 'string'],
                 'audience.csv_file' => ['nullable', 'file', 'mimes:txt,csv', 'max:2048'],
                 'personalization' => ['bail', 'nullable', 'array', function (string $attribute, array $value, \Closure $fail): void {

@@ -347,6 +347,7 @@
 .ping-login-panel .alert { border-radius: 10px; }
 .ping-login-panel-footer { margin-top: 16px; color: var(--muted); font-size: 11px; line-height: 1.5; text-align: center; }
 .ping-login-panel-footer a { color: var(--primary-dark); font-weight: 650; }
+.ping-login-register { margin-top: 12px; }
 .ping-login-attribution {
   display: flex;
   flex-wrap: wrap;

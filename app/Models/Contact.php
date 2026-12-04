@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use App\Support\Phone;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -9,8 +10,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Contact extends Model
 {
+    use BelongsToAccount;
+
     protected $fillable = [
-        'user_id', 'phone', 'phone_normalized', 'wa_user_id', 'wa_username',
+        'owner_id', 'user_id', 'phone', 'phone_normalized', 'wa_user_id', 'wa_username',
         'name', 'email', 'company', 'avatar_url',
     ];
 

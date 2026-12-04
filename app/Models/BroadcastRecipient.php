@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class BroadcastRecipient extends Model
 {
+    use BelongsToAccount;
+
     protected $fillable = [
+        'owner_id',
         'broadcast_id',
         'contact_id',
         'message_id',

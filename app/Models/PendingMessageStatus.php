@@ -1,7 +1,9 @@
 <?php
 namespace App\Models;
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 class PendingMessageStatus extends Model {
-    protected $fillable = ['wamid','status','error_code','error_title','error_details','status_at'];
+    use BelongsToAccount;
+    protected $fillable = ['owner_id','wamid','status','error_code','error_title','error_details','status_at'];
     protected $casts = ['status_at'=>'datetime'];
 }

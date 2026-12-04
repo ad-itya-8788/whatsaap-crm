@@ -21,7 +21,8 @@ class ApiMessageTracking
                 $details['recipient_name'] = null;
             }
 
-            return EnquiryApiLog::firstOrCreate(['api_key_id' => $key->id, 'enquiry_id' => $reference], $details + [
+            return EnquiryApiLog::firstOrCreate(['owner_id' => $key->owner_id, 'api_key_id' => $key->id, 'enquiry_id' => $reference], $details + [
+                'owner_id' => $key->owner_id,
                 'source' => $source,
                 'application_name' => $key->name,
                 'enquiry_type' => '',

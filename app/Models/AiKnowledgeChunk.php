@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AiKnowledgeChunk extends Model
 {
-    protected $fillable = ['document_id', 'chunk_index', 'content', 'embedding'];
+    use BelongsToAccount;
+
+    protected $fillable = ['owner_id', 'document_id', 'chunk_index', 'content', 'embedding'];
 
     public function document(): BelongsTo
     {

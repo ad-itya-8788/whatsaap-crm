@@ -10,6 +10,7 @@ use App\Models\QuickReply;
 use App\Models\Tag;
 use App\Models\User;
 use App\Models\WhatsappConfig;
+use App\Support\AccountContext;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -318,8 +319,11 @@ class DashboardService
                 ->get()
                 ->keyBy('user_id');
 
+            $ownerId = AccountContext::currentOwnerId();
+
             return User::query()
                 ->where('is_active', true)
+                ->where(fn ($account) => $account->whereKey($ownerId)->orWhere('owner_id', $ownerId))
                 ->orderBy('name')
                 ->get(['id', 'name'])
                 ->map(function (User $user) use ($assigned, $replies) {
@@ -350,7 +354,7 @@ class DashboardService
     public function setup(): array
     {
         try {
-            $config = WhatsappConfig::query()->latest('id')->first(['status', 'phone_number_id', 'registered_at', 'last_registration_error']);
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first(['status', 'phone_number_id', 'registered_at', 'last_registration_error']);
             $counts = DB::query()
                 ->selectSub(MessageTemplate::query()->selectRaw('COUNT(*)'), 'templates')
                 ->selectSub(QuickReply::query()->selectRaw('COUNT(*)'), 'quick_replies')
@@ -471,7 +475,7 @@ class DashboardService
     private function replyTargetMinutes(): int
     {
         try {
-            $value = DB::table('crm_settings')->where('key', 'reply_target_minutes')->value('value');
+            $value = DB::table('crm_settings')->where('owner_id', AccountContext::currentOwnerId())->where('key', 'reply_target_minutes')->value('value');
 
             if (!is_string($value)) {
                 return 15;

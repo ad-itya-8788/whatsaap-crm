@@ -1,6 +1,10 @@
 <?php
 
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\EnquiryTestProxyController;
 use App\Http\Controllers\SeoController;
+use App\Models\Role;
+use App\Support\BackendExceptionLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -13,9 +17,9 @@ Route::get('/', function (Request $request) {
         $user = $request->user();
         $module = $user?->allowedModules()[0] ?? null;
 
-        return redirect($user?->is_active ? (\App\Models\Role::MODULES[$module]['path'] ?? '/dashboard') : '/login');
-    } catch (\Throwable $unexpectedError) {
-        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+        return redirect($user?->is_active ? (Role::MODULES[$module]['path'] ?? '/dashboard') : '/login');
+    } catch (Throwable $unexpectedError) {
+        BackendExceptionLog::write($unexpectedError, __METHOD__);
         throw $unexpectedError;
     }
 });
@@ -27,8 +31,8 @@ Route::get('/login', function (Request $request) {
         }
 
         return Inertia::render('LoginPage');
-    } catch (\Throwable $unexpectedError) {
-        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+    } catch (Throwable $unexpectedError) {
+        BackendExceptionLog::write($unexpectedError, __METHOD__);
         throw $unexpectedError;
     }
 })->name('login');
@@ -38,10 +42,22 @@ Route::inertia('/privacy-policy', 'PrivacyPolicyPage');
 Route::inertia('/terms-and-conditions', 'TermsAndConditionsPage');
 Route::inertia('/contact-us', 'ContactUsPage');
 
-Route::get('/session/user', [\App\Http\Controllers\Api\AuthController::class, 'user'])
-    ->middleware(['auth', 'active']);
+Route::get('/session/user', [AuthController::class, 'user'])
+    ->middleware(['auth', 'active', 'account']);
 
-Route::inertia('/register', 'RegisterPage');
+Route::get('/register', function (Request $request) {
+    try {
+        if ($request->user()?->is_active) {
+            return redirect('/');
+        }
+
+        return Inertia::render('RegisterPage');
+    } catch (Throwable $unexpectedError) {
+        BackendExceptionLog::write($unexpectedError, __METHOD__);
+        throw $unexpectedError;
+    }
+})->name('register');
+
 Route::inertia('/forgot-password', 'ForgotPasswordPage');
 Route::inertia('/reset-password', 'ResetPasswordPage')->name('password.reset');
 
@@ -51,9 +67,9 @@ Route::get('/signup', function (Request $request) {
 
         return is_string($token) && $token !== ''
             ? Inertia::render('InviteJoinPage', ['inviteToken' => $token])
-            : redirect()->route('login');
-    } catch (\Throwable $unexpectedError) {
-        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            : redirect()->route('register');
+    } catch (Throwable $unexpectedError) {
+        BackendExceptionLog::write($unexpectedError, __METHOD__);
         throw $unexpectedError;
     }
 });
@@ -65,15 +81,15 @@ Route::get('/join/{token}', fn (string $token) => Inertia::render('InviteJoinPag
 Route::prefix('settings/enquiry-test')->group(function () {
     try {
         Route::view('/', 'enquiry-test')->middleware('throttle:school-enquiry-read');
-        Route::get('/types', [\App\Http\Controllers\EnquiryTestProxyController::class, 'types'])->middleware('throttle:school-enquiry-read');
-        Route::post('/submit', [\App\Http\Controllers\EnquiryTestProxyController::class, 'submit'])->middleware('throttle:school-enquiry-submit');
-    } catch (\Throwable $unexpectedError) {
-        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+        Route::get('/types', [EnquiryTestProxyController::class, 'types'])->middleware('throttle:school-enquiry-read');
+        Route::post('/submit', [EnquiryTestProxyController::class, 'submit'])->middleware('throttle:school-enquiry-submit');
+    } catch (Throwable $unexpectedError) {
+        BackendExceptionLog::write($unexpectedError, __METHOD__);
         throw $unexpectedError;
     }
 });
 
-Route::middleware(['auth', 'active'])->group(function () {
+Route::middleware(['auth', 'active', 'account'])->group(function () {
     try {
         Route::inertia('/dashboard', 'DashboardPage')->name('dashboard')->middleware('module:dashboard');
         Route::inertia('/inbox', 'ChatsPage')->middleware('module:inbox');
@@ -85,8 +101,8 @@ Route::middleware(['auth', 'active'])->group(function () {
                 ], fn ($value) => is_string($value) && $value !== '');
 
                 return redirect()->to('/inbox'.($query ? '?'.http_build_query($query, '', '&', PHP_QUERY_RFC3986) : ''));
-            } catch (\Throwable $unexpectedError) {
-                \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            } catch (Throwable $unexpectedError) {
+                BackendExceptionLog::write($unexpectedError, __METHOD__);
                 throw $unexpectedError;
             }
         })->middleware('module:inbox');
@@ -105,8 +121,8 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::inertia('/reports', 'ReportsPage')->middleware('module:reports');
         Route::inertia('/team', 'TeamPage')->middleware('module:team');
         Route::inertia('/settings', 'SettingsPage')->middleware('module:settings');
-    } catch (\Throwable $unexpectedError) {
-        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+    } catch (Throwable $unexpectedError) {
+        BackendExceptionLog::write($unexpectedError, __METHOD__);
         throw $unexpectedError;
     }
 });

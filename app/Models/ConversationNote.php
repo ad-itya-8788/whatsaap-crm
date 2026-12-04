@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ConversationNote extends Model
 {
-    protected $fillable = ['conversation_id', 'user_id', 'body'];
+    use BelongsToAccount;
+
+    protected $fillable = ['owner_id', 'conversation_id', 'user_id', 'body'];
 
     public function conversation(): BelongsTo
     {

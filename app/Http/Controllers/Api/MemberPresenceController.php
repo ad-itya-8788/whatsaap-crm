@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\AccountContext;
+use App\Support\BackendExceptionLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -13,13 +15,16 @@ class MemberPresenceController extends Controller
     public function index(): JsonResponse
     {
         try {
+            $ownerId = AccountContext::currentOwnerId();
+
             return response()->json(
                 User::query()->where('is_active', true)->whereNotNull('last_seen_at')
+                    ->where(fn ($account) => $account->whereKey($ownerId)->orWhere('owner_id', $ownerId))
                     ->get(['id', 'presence_status', 'last_seen_at'])
                     ->keyBy('id')
             );
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -35,7 +40,7 @@ class MemberPresenceController extends Controller
 
             return response()->noContent();
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }

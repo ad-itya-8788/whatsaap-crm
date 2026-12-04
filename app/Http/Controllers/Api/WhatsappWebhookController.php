@@ -13,6 +13,7 @@ use App\Services\InboundMediaMirror;
 use App\Services\MessageStatusService;
 use App\Services\RealtimeBroadcaster;
 use App\Services\TemplateLifecycleService;
+use App\Support\AccountContext;
 use App\Support\Phone;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
@@ -41,11 +42,23 @@ class WhatsappWebhookController extends Controller
             $mode = $request->query('hub_mode') ?? $request->query('hub.mode');
             $token = $request->query('hub_verify_token') ?? $request->query('hub.verify_token');
             $challenge = $request->query('hub_challenge') ?? $request->query('hub.challenge');
-            $config = WhatsappConfig::query()->latest('id')->first();
-            $expected = $config?->verify_token;
+            $expected = (string) config('services.whatsapp.verify_token');
 
-            if ($mode === 'subscribe' && $expected && hash_equals((string) $expected, (string) $token)) {
+            if ($mode === 'subscribe' && $expected !== '' && hash_equals($expected, (string) $token)) {
                 return response($challenge, 200)->header('Content-Type', 'text/plain');
+            }
+
+            if ($mode === 'subscribe' && $token) {
+                $configs = WhatsappConfig::query()->withoutGlobalScope('account')->get(['verify_token']);
+                foreach ($configs as $config) {
+                    try {
+                        if ($config->verify_token && hash_equals((string) $config->verify_token, (string) $token)) {
+                            return response($challenge, 200)->header('Content-Type', 'text/plain');
+                        }
+                    } catch (\Illuminate\Contracts\Encryption\DecryptException) {
+                        continue;
+                    }
+                }
             }
 
             return response()->json(['error' => 'Verification failed'], 403);
@@ -69,27 +82,44 @@ class WhatsappWebhookController extends Controller
                 return response()->json(['error' => 'Invalid webhook signature'], 403);
             }
 
-            $config = WhatsappConfig::query()->latest('id')->first();
-            if (! $config || $config->status !== 'connected') {
-                return response()->json(['ok' => true]);
-            }
-
             try {
                 foreach (($request->input('entry') ?? []) as $entry) {
                     foreach (($entry['changes'] ?? []) as $change) {
                         $value = $change['value'] ?? [];
                         $field = $change['field'] ?? '';
+                        $wabaId = (string) ($entry['id'] ?? '');
+
                         if (in_array($field, TemplateLifecycleService::WEBHOOK_FIELDS, true)) {
-                            if ($config->waba_id && (string) ($entry['id'] ?? '') === (string) $config->waba_id) {
+                            $config = $wabaId === '' ? null : WhatsappConfig::query()
+                                ->withoutGlobalScope('account')
+                                ->where('waba_id', $wabaId)
+                                ->where('status', 'connected')
+                                ->first();
+
+                            if ($config) {
+                                AccountContext::setOwnerId((int) $config->owner_id, $request);
                                 $this->templates->syncFromWebhook($config, $field, $value);
                             }
 
                             continue;
                         }
 
-                        if ((string) data_get($value, 'metadata.phone_number_id') !== (string) $config->phone_number_id) {
+                        $phoneNumberId = (string) data_get($value, 'metadata.phone_number_id', '');
+                        if ($phoneNumberId === '') {
                             continue;
                         }
+
+                        $config = WhatsappConfig::query()
+                            ->withoutGlobalScope('account')
+                            ->where('phone_number_id', $phoneNumberId)
+                            ->where('status', 'connected')
+                            ->first();
+
+                        if (! $config) {
+                            continue;
+                        }
+
+                        AccountContext::setOwnerId((int) $config->owner_id, $request);
 
                         foreach (($value['statuses'] ?? []) as $statusData) {
                             $wamid = $statusData['id'] ?? null;
@@ -232,8 +262,9 @@ class WhatsappWebhookController extends Controller
                 $message = DB::transaction(function () use ($wamid, $from, $normalized, $name, $data, $type, $text, $media, $replyId, $config, $inboundAt): ?Message {
                     $contact = $this->findInboundContact($from, $normalized, lock: true)
                         ?? Contact::query()->lockForUpdate()->createOrFirst(
-                            $normalized ? ['phone_normalized' => $normalized] : ['wa_user_id' => $from],
+                            $normalized ? ['owner_id' => $config->owner_id, 'phone_normalized' => $normalized] : ['owner_id' => $config->owner_id, 'wa_user_id' => $from],
                             [
+                                'owner_id' => $config->owner_id,
                                 'phone' => $from,
                                 'name' => Contact::providedName($name, $from),
                                 'wa_user_id' => $from,
@@ -244,10 +275,14 @@ class WhatsappWebhookController extends Controller
                         $contact->fillMissingName($name);
                     }
 
-                    $conversation = Conversation::firstOrCreate(['contact_id' => $contact->id], ['status' => 'open']);
+                    $conversation = Conversation::firstOrCreate(
+                        ['owner_id' => $config->owner_id, 'contact_id' => $contact->id],
+                        ['owner_id' => $config->owner_id, 'status' => 'open'],
+                    );
                     $conversation = Conversation::query()->lockForUpdate()->findOrFail($conversation->id);
 
                     $message = Message::create([
+                        'owner_id' => $config->owner_id,
                         'conversation_id' => $conversation->id,
                         'sender_type' => 'customer',
                         'content_type' => $type,

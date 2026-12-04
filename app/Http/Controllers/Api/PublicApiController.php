@@ -89,6 +89,7 @@ class PublicApiController extends Controller
 
             $contact = DB::transaction(function () use ($request, $attributes, $digits) {
                 $contact = Contact::firstOrCreate(['phone_normalized' => $digits], [
+                    'owner_id' => $this->key($request)->owner_id,
                     'user_id' => $this->key($request)->created_by,
                     'phone' => '+'.$digits,
                     'name' => $attributes['name'] ?? null,
@@ -214,6 +215,7 @@ class PublicApiController extends Controller
 
             [$contact, $conversation] = DB::transaction(function () use ($digits, $key, $data, $log) {
                 $contact = Contact::firstOrCreate(['phone_normalized' => $digits], [
+                    'owner_id' => $key->owner_id,
                     'phone' => '+'.$digits, 'user_id' => $key->created_by,
                     'name' => Contact::providedName($data['name'] ?? null, $digits),
                 ]);
@@ -221,7 +223,7 @@ class PublicApiController extends Controller
                     $log->update(['phone' => '+'.$digits, 'recipient_name' => $data['name'] ?? $contact->name]);
                 }
 
-                $conversation = Conversation::firstOrCreate(['contact_id' => $contact->id], ['user_id' => $key->created_by]);
+                $conversation = Conversation::firstOrCreate(['contact_id' => $contact->id], ['owner_id' => $key->owner_id, 'user_id' => $key->created_by]);
 
                 return [$contact, $conversation];
             });
@@ -411,7 +413,7 @@ class PublicApiController extends Controller
                 'recipients.*.params' => ['nullable', 'array', 'list', 'max:20'],
                 'recipients.*.params.*' => ['nullable', 'string', 'max:1024'],
             ]);
-            $template = MessageTemplate::query()->where('name', $data['template_name'])
+            $template = MessageTemplate::query()->where('owner_id', $this->key($request)->owner_id)->where('name', $data['template_name'])
                 ->where('language', $data['template_language'] ?? 'en_US')
                 ->approved()
                 ->first();
@@ -591,7 +593,7 @@ class PublicApiController extends Controller
     private function syncTags(Contact $contact, array $names): void
     {
         try {
-            $contact->tags()->sync(array_map(fn (string $name) => Tag::firstOrCreate(['name' => $name])->id, $names));
+            $contact->tags()->sync(array_map(fn (string $name) => Tag::firstOrCreate(['owner_id' => $contact->owner_id, 'name' => $name])->id, $names));
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

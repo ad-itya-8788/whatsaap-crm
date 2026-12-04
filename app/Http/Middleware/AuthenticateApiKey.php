@@ -3,6 +3,8 @@
 namespace App\Http\Middleware;
 
 use App\Models\ApiKey;
+use App\Models\User;
+use App\Support\AccountContext;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -25,6 +27,13 @@ class AuthenticateApiKey
             if ($scope && ! in_array($scope, $key->scopes ?? [], true)) {
                 return response()->json(['error' => ['code' => 'forbidden', 'message' => "This API key is missing the '$scope' scope."]], 403);
             }
+
+            $owner = $key->owner_id ? User::query()->find($key->owner_id) : null;
+            if (! $owner?->is_active || ! $owner->isOwner()) {
+                return response()->json(['error' => ['code' => 'unauthorized', 'message' => 'The account for this API key is inactive.']], 401);
+            }
+
+            AccountContext::setOwnerId((int) $owner->id, $request);
 
             if (! $request->attributes->get('crm.internal_public_api')) {
                 $limitKey = 'crm-api:'.$key->id;

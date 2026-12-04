@@ -7,6 +7,7 @@ use App\Http\Requests\SaveWhatsappConfigRequest;
 use App\Exceptions\MetaApiException;
 use App\Models\WhatsappConfig;
 use App\Services\MetaCloudApiService;
+use App\Support\AccountContext;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,7 +23,7 @@ class WhatsappController extends Controller
             $validated = $request->validate([
                 'refresh' => ['sometimes', 'boolean'],
             ]);
-            $config = WhatsappConfig::query()->latest('id')->first();
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
 
             if (! $config) {
                 return response()->json([
@@ -84,7 +85,7 @@ class WhatsappController extends Controller
     public function status(): JsonResponse
     {
         try {
-            $config = WhatsappConfig::query()->latest('id')->first();
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
             if (! $config) {
                 return response()->json(['configured' => false, 'status' => 'disconnected']);
             }
@@ -103,7 +104,7 @@ class WhatsappController extends Controller
     public function getConfig(): JsonResponse
     {
         try {
-            $config = WhatsappConfig::query()->latest('id')->first();
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
 
             if (! $config) {
                 return response()->json([
@@ -142,7 +143,7 @@ class WhatsappController extends Controller
     {
         try {
             $data = $request->validated();
-            $config = WhatsappConfig::query()->latest('id')->first() ?: new WhatsappConfig;
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first() ?: new WhatsappConfig;
 
             $sameNumber = $config->phone_number_id === $data['phone_number_id'];
 
@@ -159,6 +160,7 @@ class WhatsappController extends Controller
                 return response()->json(['message' => 'Enter a new access token to replace the unreadable saved token.'], 422);
             }
 
+            $config->owner_id = AccountContext::currentOwnerId();
             $config->user_id = $request->user()->id;
             $config->phone_number_id = $data['phone_number_id'];
             $config->waba_id = array_key_exists('waba_id', $data) ? $data['waba_id'] : $config->waba_id;
@@ -211,7 +213,7 @@ class WhatsappController extends Controller
     public function verifyRegistration(): JsonResponse
     {
         try {
-            $config = WhatsappConfig::query()->latest('id')->first();
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
             if (! $config) {
                 return response()->json([
                     'live' => false,
@@ -263,7 +265,7 @@ class WhatsappController extends Controller
     {
         try {
             $data = $request->validate(['mirror_inbound_media' => ['required', 'boolean']]);
-            $config = WhatsappConfig::query()->latest('id')->firstOrFail();
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->firstOrFail();
             $config->update($data);
 
             return response()->json(['mirror_inbound_media' => $config->mirror_inbound_media]);
@@ -276,7 +278,7 @@ class WhatsappController extends Controller
     public function disconnect(): JsonResponse
     {
         try {
-            $config = WhatsappConfig::query()->latest('id')->first();
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
             if ($config) {
                 $config->update(['status' => 'disconnected', 'connected_at' => null]);
             }
@@ -291,7 +293,7 @@ class WhatsappController extends Controller
     public function health(): JsonResponse
     {
         try {
-            $config = WhatsappConfig::query()->latest('id')->first();
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
             $error = $config?->last_registration_error;
 
             if ($config?->status === 'connected') {

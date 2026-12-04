@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Role extends Model
@@ -21,7 +23,27 @@ class Role extends Model
         'settings' => ['label' => 'Settings', 'path' => '/settings'],
     ];
 
-    protected $fillable = ['name', 'slug', 'module_access'];
+    protected $fillable = ['owner_id', 'name', 'slug', 'module_access'];
+
+    public function scopeVisibleTo(Builder $query, int $ownerId): Builder
+    {
+        try {
+            return $query->where(fn (Builder $inner) => $inner->whereNull('owner_id')->orWhere('owner_id', $ownerId));
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    public function owner(): BelongsTo
+    {
+        try {
+            return $this->belongsTo(User::class, 'owner_id');
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
 
     protected function casts(): array
     {

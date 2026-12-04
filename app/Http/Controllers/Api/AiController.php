@@ -12,6 +12,7 @@ use App\Services\AiKnowledgeService;
 use App\Services\AiProviderService;
 use App\Services\AiService;
 use App\Services\ConversationAssignmentService;
+use App\Support\AccountContext;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -56,7 +57,8 @@ class AiController extends Controller
                 'auto_reply_enabled' => ['sometimes', 'boolean'],
                 'auto_reply_max_per_conversation' => ['sometimes', 'integer', 'min:1', 'max:50'],
                 'handoff_agent_id' => ['sometimes', 'nullable', 'integer', Rule::exists('users', 'id')->where(fn ($query) => $query
-                    ->where('is_active', true))],
+                    ->where('is_active', true)
+                    ->where(fn ($account) => $account->where('id', AccountContext::currentOwnerId())->orWhere('owner_id', AccountContext::currentOwnerId())))],
             ]);
 
             if ($data['api_key'] === AiConfigService::MASK && ! $this->configs->current()?->api_key) {
@@ -141,7 +143,7 @@ class AiController extends Controller
     {
         try {
             $data = $request->validate([
-                'conversation_id' => ['required', 'exists:conversations,id'],
+                'conversation_id' => ['required', Rule::exists('conversations', 'id')->where('owner_id', AccountContext::currentOwnerId())],
             ]);
 
             $conversation = Conversation::findOrFail($data['conversation_id']);

@@ -1,9 +1,11 @@
 <?php
 namespace App\Models;
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 class WhatsappConfig extends Model {
+    use BelongsToAccount;
     protected $fillable = [
-        'user_id','phone_number_id','waba_id','access_token','verify_token','status','connected_at',
+        'owner_id','user_id','phone_number_id','waba_id','access_token','verify_token','status','connected_at',
         'registered_at','subscribed_apps_at','last_registration_error','mirror_inbound_media'
     ];
     protected $casts = [

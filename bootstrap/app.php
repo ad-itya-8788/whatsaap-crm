@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureAccountAccess;
 use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\EnsureConversationAccess;
 use App\Http\Middleware\EnsureModuleAccess;
@@ -47,12 +48,17 @@ return Application::configure(basePath: dirname(__DIR__))
             );
             $middleware->prependToPriorityList(
                 \Illuminate\Routing\Middleware\SubstituteBindings::class,
+                EnsureAccountAccess::class,
+            );
+            $middleware->prependToPriorityList(
+                \Illuminate\Routing\Middleware\SubstituteBindings::class,
                 EnsureRole::class,
             );
             $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, EnsureModuleAccess::class);
             $middleware->alias([
                 'module' => EnsureModuleAccess::class,
                 'active' => EnsureActiveUser::class,
+                'account' => EnsureAccountAccess::class,
                 'role' => EnsureRole::class,
                 'conversation.access' => EnsureConversationAccess::class,
             ]);

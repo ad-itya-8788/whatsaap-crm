@@ -12,6 +12,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 
 class TemplateHeaderMediaTest extends TestCase
@@ -36,6 +37,10 @@ class TemplateHeaderMediaTest extends TestCase
             'database/migrations/2026_11_30_000100_add_header_preview_path_to_message_templates.php',
             'database/migrations/2026_11_30_000200_add_reusable_header_media_to_message_templates.php',
         ]])->assertSuccessful();
+
+        foreach (['users', 'message_templates'] as $table) {
+            Schema::table($table, fn ($blueprint) => $blueprint->unsignedBigInteger('owner_id')->nullable());
+        }
 
         Http::preventStrayRequests();
     }
@@ -166,7 +171,7 @@ class TemplateHeaderMediaTest extends TestCase
 
     private function documentTemplate(): MessageTemplate
     {
-        return MessageTemplate::create(['name' => 'guide', 'header_type' => 'DOCUMENT', 'status' => 'APPROVED']);
+        return MessageTemplate::create(['owner_id' => 1, 'name' => 'guide', 'header_type' => 'DOCUMENT', 'status' => 'APPROVED']);
     }
 
     private function previewContent(TestResponse $response): string

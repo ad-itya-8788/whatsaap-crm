@@ -16,7 +16,9 @@ class ConversationAssignmentService
     {
         try {
             if ($assigneeId !== null) {
-                $assignee = User::query()->findOrFail($assigneeId);
+                $assignee = User::query()
+                    ->where(fn ($account) => $account->where('id', $conversation->owner_id)->orWhere('owner_id', $conversation->owner_id))
+                    ->findOrFail($assigneeId);
                 abort_unless($assignee->is_active && $assignee->hasModuleAccess('inbox'), 422, 'Select an active member with Inbox access.');
             }
 
@@ -49,6 +51,7 @@ class ConversationAssignmentService
                         $label = $contact?->name ?: $contact?->phone ?: 'a contact';
                         $actorName = $actor->name;
                         $notification = Notification::create([
+                            'owner_id' => $locked->owner_id,
                             'user_id' => $assigneeId,
                             'type' => 'conversation_assigned',
                             'title' => 'New chat assigned to you',

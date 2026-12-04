@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
 use App\Models\WhatsappConfig;
+use App\Support\AccountContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -26,13 +27,14 @@ class AiAutoReplyService
     public function dispatch(Message $inbound): void
     {
         try {
+            AccountContext::runFor((int) $inbound->owner_id, function () use ($inbound) {
             $config = $this->configs->current();
             $conversation = Conversation::find($inbound->conversation_id);
             if (! $config || ! $conversation || ! $this->eligible($config, $conversation, $inbound)) {
                 return;
             }
 
-            $text = RateLimiter::attempt('ai-auto-reply', 30, function () use ($conversation, $config) {
+            $text = RateLimiter::attempt('ai-auto-reply:'.$conversation->owner_id, 30, function () use ($conversation, $config) {
                 try {
                     $key = 'ai:'.Str::uuid();
                     $this->realtime->conversationActivity($conversation, 'thinking', $key, true);
@@ -77,6 +79,7 @@ class AiAutoReplyService
                     'idempotency_key' => 'ai-reply:'.$inbound->id,
                 ], $config->updated_by);
             }
+            });
         } catch (Throwable $error) {
             \App\Support\BackendExceptionLog::write($error, __METHOD__);
             Log::warning('ai.auto_reply.failed', ['inbound_id' => $inbound->id, 'error_type' => get_class($error)]);
@@ -93,7 +96,7 @@ class AiAutoReplyService
                 return false;
             }
 
-            $phone = WhatsappConfig::query()->latest('id')->first();
+            $phone = WhatsappConfig::query()->where('owner_id', $conversation->owner_id)->latest('id')->first();
             if (! $phone || $phone->status !== 'connected' || $phone->phone_number_id !== data_get($inbound->meta, 'phone_number_id')) {
                 return false;
             }
@@ -108,7 +111,10 @@ class AiAutoReplyService
     private function handoff(AiConfig $config, Conversation $conversation, Message $inbound): void
     {
         try {
-            $agent = User::query()->where('is_active', true)->whereHas('assignedRole', fn ($role) => $role->where('slug', 'owner')->orWhereJsonContains('module_access', 'inbox'))->find($config->handoff_agent_id);
+            $agent = User::query()->where('is_active', true)
+                ->where(fn ($account) => $account->whereKey($conversation->owner_id)->orWhere('owner_id', $conversation->owner_id))
+                ->whereHas('assignedRole', fn ($role) => $role->where('slug', 'owner')->orWhereJsonContains('module_access', 'inbox'))
+                ->find($config->handoff_agent_id);
             $summary = 'The AI assistant requested human follow-up.';
             if ($inbound->content_text) {
                 $summary .= ' Latest customer message: '.Str::limit($inbound->content_text, 200);
@@ -124,6 +130,7 @@ class AiAutoReplyService
             }
 
             $owner = User::query()->where('is_active', true)
+                ->whereKey($conversation->owner_id)
                 ->whereHas('assignedRole', fn ($role) => $role->where('slug', 'owner'))
                 ->first();
 

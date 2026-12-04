@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AiUsageLog extends Model
 {
+    use BelongsToAccount;
+
     protected $fillable = [
+        'owner_id',
         'user_id',
         'mode',
         'provider',

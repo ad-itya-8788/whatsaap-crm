@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class AiConfig extends Model
 {
+    use BelongsToAccount;
+
     protected $fillable = [
+        'owner_id',
         'updated_by',
         'provider',
         'model',

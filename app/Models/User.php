@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -14,6 +16,7 @@ class User extends Authenticatable
     protected $attributes = ['is_active' => true];
 
     protected $fillable = [
+        'owner_id',
         'name',
         'email',
         'password',
@@ -46,6 +49,36 @@ class User extends Authenticatable
     {
         try {
             return $this->belongsTo(Role::class, 'role_id');
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    public function owner(): BelongsTo
+    {
+        try {
+            return $this->belongsTo(self::class, 'owner_id');
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    public function teamMembers(): HasMany
+    {
+        try {
+            return $this->hasMany(self::class, 'owner_id');
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    public function accountOwnerId(): ?int
+    {
+        try {
+            return $this->isOwner() ? (int) $this->id : ($this->owner_id ? (int) $this->owner_id : null);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

@@ -64,8 +64,9 @@ class TemplateLifecycleService
             $headerSample = data_get($header, 'example.header_handle.0');
 
             return MessageTemplate::updateOrCreate(
-                ['name' => $name, 'language' => $language],
+                ['owner_id' => $config->owner_id, 'name' => $name, 'language' => $language],
                 [
+                    'owner_id' => $config->owner_id,
                     'user_id' => $config->user_id,
                     'category' => $item['category'] ?? 'UTILITY',
                     'status' => self::status($item['status'] ?? '') ?? 'PENDING',
@@ -107,7 +108,7 @@ class TemplateLifecycleService
 
             $name = $value['message_template_name'] ?? null;
             $language = $value['message_template_language'] ?? null;
-            $template = MessageTemplate::where('meta_template_id', $id)->first();
+            $template = MessageTemplate::where('owner_id', $config->owner_id)->where('meta_template_id', $id)->first();
             if ($componentsChanged || (($updates['status'] ?? null) === 'APPROVED' && ! $template?->body_text)) {
                 $remote = $this->meta->fetchTemplate($config, $id);
                 if ((string) ($remote['id'] ?? '') !== $id || ! is_array($remote['components'] ?? null)) {
@@ -122,8 +123,8 @@ class TemplateLifecycleService
 
             if (! $template && is_string($name) && preg_match('/\A[a-z0-9_]{1,255}\z/', $name)) {
                 $template = MessageTemplate::firstOrCreate(
-                    ['name' => $name, 'language' => $language ?: 'en_US'],
-                    ['meta_template_id' => $id, 'user_id' => $config->user_id, 'body_text' => '', ...$updates],
+                    ['owner_id' => $config->owner_id, 'name' => $name, 'language' => $language ?: 'en_US'],
+                    ['owner_id' => $config->owner_id, 'meta_template_id' => $id, 'user_id' => $config->user_id, 'body_text' => '', ...$updates],
                 );
             }
 

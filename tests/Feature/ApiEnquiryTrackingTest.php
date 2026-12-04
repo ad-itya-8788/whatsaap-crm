@@ -9,6 +9,7 @@ use App\Models\Message;
 use App\Services\ApiMessageTracking;
 use App\Services\MessageStatusService;
 use Illuminate\Foundation\Testing\TestCase;
+use Illuminate\Support\Facades\Schema;
 
 class ApiEnquiryTrackingTest extends TestCase
 {
@@ -31,7 +32,13 @@ class ApiEnquiryTrackingTest extends TestCase
             'database/migrations/2026_11_30_000500_create_enquiry_api_logs_table.php',
             'database/migrations/2026_11_30_000800_add_request_details_to_enquiry_api_logs.php',
         ]])->assertSuccessful();
+
+        foreach (['api_keys', 'contacts', 'conversations', 'messages', 'enquiry_api_logs'] as $table) {
+            Schema::table($table, fn ($blueprint) => $blueprint->unsignedBigInteger('owner_id')->nullable());
+        }
+
         $this->key = ApiKey::create([
+            'owner_id' => 1,
             'name' => 'External application',
             'key_prefix' => 'sample',
             'key_hash' => hash('sha256', 'sample-key'),
@@ -94,9 +101,9 @@ class ApiEnquiryTrackingTest extends TestCase
 
     private function message(array $attributes): Message
     {
-        $contact = Contact::create([]);
-        $conversation = Conversation::create(['contact_id' => $contact->id]);
+        $contact = Contact::create(['owner_id' => 1]);
+        $conversation = Conversation::create(['owner_id' => 1, 'contact_id' => $contact->id]);
 
-        return Message::create($attributes + ['conversation_id' => $conversation->id, 'sender_type' => 'bot']);
+        return Message::create($attributes + ['owner_id' => 1, 'conversation_id' => $conversation->id, 'sender_type' => 'bot']);
     }
 }

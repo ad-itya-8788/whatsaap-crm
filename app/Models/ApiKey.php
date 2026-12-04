@@ -2,17 +2,20 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ApiKey extends Model
 {
+    use BelongsToAccount;
+
     public const SCOPES = [
         'messages:send', 'messages:read', 'contacts:read', 'contacts:write',
         'conversations:read', 'broadcasts:send', 'webhooks:manage', 'enquiries:send',
     ];
 
-    protected $fillable = ['created_by', 'name', 'key_prefix', 'key_hash', 'scopes', 'expires_at', 'is_active'];
+    protected $fillable = ['owner_id', 'created_by', 'name', 'key_prefix', 'key_hash', 'scopes', 'expires_at', 'is_active'];
 
     protected $hidden = ['key_hash'];
 

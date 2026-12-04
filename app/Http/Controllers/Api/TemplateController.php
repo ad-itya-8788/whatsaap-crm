@@ -17,6 +17,7 @@ use App\Services\MessagingService;
 use App\Services\MetaCloudApiService;
 use App\Services\TemplateHeaderMediaService;
 use App\Services\TemplateLifecycleService;
+use App\Support\AccountContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -63,7 +64,7 @@ class TemplateController extends Controller
     public function uploadMedia(UploadTemplateMediaRequest $request): JsonResponse
     {
         try {
-            $config = WhatsappConfig::query()->latest('id')->first();
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
             if (! $config || ! $config->access_token || $config->status !== 'connected') {
                 return response()->json(['message' => 'Connect WhatsApp before uploading template media.'], 422);
             }
@@ -237,7 +238,7 @@ class TemplateController extends Controller
     public function submit(MessageTemplate $message_template): JsonResponse
     {
         try {
-            $config = WhatsappConfig::query()->latest('id')->first();
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
             if (! $config || ! $config->waba_id || ! $config->access_token || $config->status !== 'connected') {
                 return response()->json(['message' => 'Connect WhatsApp with a WABA ID before submitting templates.'], 422);
             }
@@ -274,7 +275,7 @@ class TemplateController extends Controller
     public function sync(): JsonResponse
     {
         try {
-            $config = WhatsappConfig::query()->latest('id')->first();
+            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
             if (! $config || ! $config->waba_id || ! $config->access_token) {
                 return response()->json(['message' => 'WhatsApp is not configured with a WABA ID.'], 422);
             }
@@ -315,7 +316,7 @@ class TemplateController extends Controller
 
             $conversation = Conversation::firstOrCreate(
                 ['contact_id' => $request->integer('contact_id')],
-                ['user_id' => $request->user()->id, 'assigned_agent_id' => $request->user()->isOwner() ? null : $request->user()->id, 'status' => 'open'],
+                ['owner_id' => AccountContext::currentOwnerId(), 'user_id' => $request->user()->id, 'assigned_agent_id' => $request->user()->isOwner() ? null : $request->user()->id, 'status' => 'open'],
             );
             abort_unless($request->user()->isOwner() || (int) $conversation->assigned_agent_id === $request->user()->id, 404);
 

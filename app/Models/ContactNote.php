@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ContactNote extends Model
 {
-    protected $fillable = ['user_id', 'body'];
+    use BelongsToAccount;
+
+    protected $fillable = ['owner_id', 'user_id', 'body'];
 
     public function user(): BelongsTo
     {

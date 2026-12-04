@@ -2,13 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;
 
 class WebhookEndpoint extends Model
 {
+    use BelongsToAccount;
+
     public const EVENTS = ['message.received', 'message.status_updated', 'conversation.created'];
 
-    protected $fillable = ['created_by', 'url', 'secret', 'events', 'is_active'];
+    protected $fillable = ['owner_id', 'created_by', 'url', 'secret', 'events', 'is_active'];
 
     protected $hidden = ['secret'];
 

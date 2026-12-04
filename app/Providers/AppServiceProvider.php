@@ -4,7 +4,9 @@ namespace App\Providers;
 
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Services\EnquiryMessagingService;
 use App\Services\OutboundWebhookEvents;
+use App\Support\BackendExceptionLog;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -21,7 +23,7 @@ class AppServiceProvider extends ServiceProvider
         try {
             //
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -41,7 +43,7 @@ class AppServiceProvider extends ServiceProvider
                 try {
                     return rtrim(config('app.url'), '/').route('password.reset', ['token' => $token, 'email' => $user->email], absolute: false);
                 } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;
                 }
             });
@@ -52,7 +54,16 @@ class AppServiceProvider extends ServiceProvider
                         $request->ip().'|'.strtolower((string) $request->input('email'))
                     );
                 } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    throw $unexpectedError;
+                }
+            });
+
+            RateLimiter::for('register', function (Request $request) {
+                try {
+                    return Limit::perMinute(5)->by($request->ip());
+                } catch (\Throwable $unexpectedError) {
+                    BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;
                 }
             });
@@ -61,7 +72,7 @@ class AppServiceProvider extends ServiceProvider
                 try {
                     return Limit::perMinute(3)->by($request->ip());
                 } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;
                 }
             });
@@ -72,7 +83,7 @@ class AppServiceProvider extends ServiceProvider
                         $request->user()?->id ?: $request->ip()
                     );
                 } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;
                 }
             });
@@ -86,7 +97,7 @@ class AppServiceProvider extends ServiceProvider
                         Limit::perMinute(self::limit($rateLimits['read_global_per_minute']))->by('school-enquiry-read'),
                     ];
                 } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;
                 }
             });
@@ -100,7 +111,7 @@ class AppServiceProvider extends ServiceProvider
                     ];
                     $phone = $request->input('phone');
                     if (is_string($phone) && strlen($phone) <= 50) {
-                        $digits = \App\Services\EnquiryMessagingService::phoneDigits($phone);
+                        $digits = EnquiryMessagingService::phoneDigits($phone);
                         if ($digits !== null) {
                             $limits[] = Limit::perHour(self::limit($rateLimits['per_phone_hour']))->by('phone:'.hash('sha256', $digits));
                         }
@@ -108,7 +119,7 @@ class AppServiceProvider extends ServiceProvider
 
                     return $limits;
                 } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;
                 }
             });
@@ -117,7 +128,7 @@ class AppServiceProvider extends ServiceProvider
                 try {
                     return Limit::perMinute(120)->by($request->ip());
                 } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;
                 }
             });
@@ -128,12 +139,12 @@ class AppServiceProvider extends ServiceProvider
                         $request->user()?->id ?: $request->ip()
                     );
                 } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;
                 }
             });
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -143,7 +154,7 @@ class AppServiceProvider extends ServiceProvider
         try {
             return max(1, (int) $value);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }

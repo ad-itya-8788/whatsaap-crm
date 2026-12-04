@@ -7,6 +7,7 @@ use App\Http\Requests\ContactRequest;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Tag;
+use App\Support\AccountContext;
 use App\Support\ContactImportRows;
 use App\Support\CsvExport;
 use App\Support\Phone;
@@ -15,6 +16,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use PhpOffice\PhpSpreadsheet\Exception as SpreadsheetException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -214,7 +216,7 @@ class ContactController extends Controller
         try {
             $data = $request->validate([
                 'tags' => ['present', 'array'],
-                'tags.*' => ['integer', 'exists:tags,id'],
+                'tags.*' => ['integer', Rule::exists('tags', 'id')->where('owner_id', AccountContext::currentOwnerId())],
             ]);
 
             DB::transaction(fn () => $contact->tags()->sync($data['tags']));

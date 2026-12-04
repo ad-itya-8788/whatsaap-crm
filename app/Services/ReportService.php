@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
+use App\Support\AccountContext;
+use App\Support\BackendExceptionLog;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -44,7 +46,7 @@ class ReportService
                 'activity' => $this->activity($from, $to, $user),
             ] + $current;
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -72,8 +74,11 @@ class ReportService
                 ->get()
                 ->keyBy('user_id');
 
+            $ownerId = AccountContext::currentOwnerId();
+
             return User::query()
                 ->where('is_active', true)
+                ->where(fn ($account) => $account->whereKey($ownerId)->orWhere('owner_id', $ownerId))
                 ->when($user && ! $user->isOwner(), fn (Builder $query) => $query->whereKey($user->id))
                 ->orderBy('name')
                 ->get(['id', 'name', 'avatar_url'])
@@ -92,13 +97,13 @@ class ReportService
                             'replies' => (int) ($replyRow->replies ?? 0),
                         ];
                     } catch (\Throwable $unexpectedError) {
-                        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                        BackendExceptionLog::write($unexpectedError, __METHOD__);
                         throw $unexpectedError;
                     }
                 })
                 ->all();
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -136,7 +141,7 @@ class ReportService
 
             return $trend;
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -165,13 +170,13 @@ class ReportService
                             'at' => $message->created_at?->toIso8601String(),
                         ];
                     } catch (\Throwable $unexpectedError) {
-                        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                        BackendExceptionLog::write($unexpectedError, __METHOD__);
                         throw $unexpectedError;
                     }
                 })
                 ->all();
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -217,7 +222,7 @@ class ReportService
                 'failure_rate' => $eligible > 0 ? round($failed / $eligible * 100, 1) : null,
             ];
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -241,12 +246,12 @@ class ReportService
                         'percent' => $total > 0 ? round($count / $total * 100, 1) : 0,
                     ];
                 } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;
                 }
             })->all();
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -267,7 +272,7 @@ class ReportService
                 'direction' => $percent > 0 ? 'up' : ($percent < 0 ? 'down' : 'flat'),
             ];
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -281,7 +286,7 @@ class ReportService
 
             return [$previousFrom, $previousTo];
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -297,7 +302,7 @@ class ReportService
 
             return $query;
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -316,7 +321,7 @@ class ReportService
 
             return $query;
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }

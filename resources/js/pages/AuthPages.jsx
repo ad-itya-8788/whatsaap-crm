@@ -38,7 +38,7 @@ export function LoginPage() {
     <LoginExperience
       title="Welcome back to Ping 👋"
       subtitle="Sign in to your Aayojan AI Ping workspace."
-      footer={<>Need access? Ask your workspace administrator for an invitation.</>}
+      footer={<>Joining a team? Ask your workspace administrator for an invitation.</>}
     >
       <form className="auth-form ping-login-form" onSubmit={submit}>
         {error && <div className="alert alert-error" role="alert">{error}</div>}
@@ -57,17 +57,61 @@ export function LoginPage() {
         </div>
         <button className="button button-primary button-block" disabled={saving}>{saving ? 'Signing in...' : 'Sign in'}</button>
       </form>
+      <Link className="button button-secondary button-block ping-login-register" href="/register">Create an account</Link>
     </LoginExperience>
   )
 }
 
 export function RegisterPage() {
+  const { register } = useAuth()
+  const [values, setValues] = useState({ name: '', email: '', password: '', password_confirmation: '' })
+  const [showPassword, setShowPassword] = useState(false)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const submit = async (event) => {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    try {
+      await register(values)
+      window.location.replace('/')
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'Unable to create your account.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <AuthShell
-      title="Join by invitation"
-      subtitle="Ask your workspace administrator for an invitation."
+      title="Create your account"
+      subtitle="Start a new WhatsApp CRM workspace for your business."
+      footer={<>Already have an account? <Link href="/login">Sign in</Link></>}
     >
-      <Link className="button button-primary button-block" href="/login">Back to sign in</Link>
+      <form className="auth-form" onSubmit={submit}>
+        {error && <div className="alert alert-error" role="alert">{error}</div>}
+        <div className="field">
+          <label className="field-label" htmlFor="register-name">Your name</label>
+          <input id="register-name" className="input" type="text" autoComplete="name" maxLength={120} required value={values.name} onChange={(event) => setValues({ ...values, name: event.target.value })} />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="register-email">Email address</label>
+          <input id="register-email" className="input" type="email" autoComplete="email" required value={values.email} onChange={(event) => setValues({ ...values, email: event.target.value })} />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="register-password">Password</label>
+          <div className="password-field">
+            <input id="register-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required value={values.password} onChange={(event) => setValues({ ...values, password: event.target.value })} />
+            <button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? 'Hide' : 'Show'}</button>
+          </div>
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="register-password-confirmation">Confirm password</label>
+          <input id="register-password-confirmation" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required value={values.password_confirmation} onChange={(event) => setValues({ ...values, password_confirmation: event.target.value })} />
+        </div>
+        <button className="button button-primary button-block" disabled={saving}>{saving ? 'Creating account...' : 'Create account'}</button>
+      </form>
     </AuthShell>
   )
 }

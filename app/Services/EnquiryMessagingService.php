@@ -96,6 +96,7 @@ class EnquiryMessagingService
             $name = ApiMessageTracking::text($this->requestValue($data, 'name'), 255);
             $conversation = DB::transaction(function () use ($digits, $apiKey, $name) {
                 $contact = Contact::query()->firstOrCreate(['phone_normalized' => $digits], [
+                    'owner_id' => $apiKey->owner_id,
                     'user_id' => $apiKey->created_by,
                     'phone' => '+'.$digits,
                     'name' => Contact::providedName($name, $digits),
@@ -103,6 +104,7 @@ class EnquiryMessagingService
                 $contact->fillMissingName($name);
 
                 return Conversation::query()->firstOrCreate(['contact_id' => $contact->id], [
+                    'owner_id' => $apiKey->owner_id,
                     'user_id' => $apiKey->created_by,
                     'status' => 'open',
                 ]);

@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Services\RealtimePayload;
+use App\Support\AccountContext;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class RealtimeSyncController extends Controller
 {
@@ -18,7 +20,7 @@ class RealtimeSyncController extends Controller
     {
         try {
             $data = $request->validate([
-                'conversation_id' => ['sometimes', 'integer', 'exists:conversations,id'],
+                'conversation_id' => ['sometimes', 'integer', Rule::exists('conversations', 'id')->where('owner_id', AccountContext::currentOwnerId())],
                 'after_id' => ['sometimes', 'integer', 'min:0'],
                 'since' => ['sometimes', 'date'],
                 'through' => ['sometimes', 'date'],
