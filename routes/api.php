@@ -164,7 +164,6 @@ Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
                 Route::prefix('dashboard')->group(function () {
                     try {
                         Route::get('/overview', [DashboardController::class, 'overview'])->middleware('module:dashboard');
-                        Route::get('/activity', [DashboardController::class, 'activity'])->middleware('module:dashboard');
                         Route::get('/hourly-volume', [DashboardController::class, 'hourlyVolume'])->middleware('module:dashboard');
                     } catch (Throwable $unexpectedError) {
                         BackendExceptionLog::write($unexpectedError, __METHOD__);

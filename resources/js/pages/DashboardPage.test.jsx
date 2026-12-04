@@ -29,8 +29,9 @@ it('loads only the remaining dashboard widgets on mount and range changes', asyn
     '/api/app/dashboard/overview': {
       queue: [{ conversationId: 1 }],
       replies: { team: [{ id: 1, name: 'Example Agent' }] },
+      attention: { waiting: 3, unassigned: 2, failed: 1 },
+      volume: { series: [{ date: '2026-01-01', inbound: 9, outbound: 12, failed: 1 }] },
     },
-    '/api/app/dashboard/activity': [],
   }
   api.get.mockImplementation(async (url) => ({ data: responses[url] }))
   const { unmount } = render(<DashboardPage />)
@@ -38,7 +39,6 @@ it('loads only the remaining dashboard widgets on mount and range changes', asyn
   await waitFor(() => expect(api.get.mock.calls.map(([url]) => url)).toEqual([
     '/api/app/whatsapp/account-information',
     '/api/app/dashboard/overview',
-    '/api/app/dashboard/activity',
   ]))
 
   fireEvent.click(screen.getByRole('button', { name: '30 Days' }))
@@ -46,14 +46,22 @@ it('loads only the remaining dashboard widgets on mount and range changes', asyn
     '/api/app/dashboard/overview',
     expect.objectContaining({ params: { days: 30 } }),
   ))
-  expect(api.get).toHaveBeenCalledTimes(4)
+  expect(api.get).toHaveBeenCalledTimes(3)
   expect(getCachedApiResponse.mock.calls.map(([url]) => url)).not.toContain('/api/app/dashboard/campaigns')
+  expect(screen.queryByRole('heading', { name: 'Recent activity' })).toBeNull()
   expect(screen.queryByText('Campaigns and automations')).toBeNull()
   expect(screen.queryByText('Broadcast read rate')).toBeNull()
   expect(screen.queryByText('Resolved conversations')).toBeNull()
   expect(screen.queryByRole('heading', { name: 'Team' })).toBeNull()
   expect(screen.queryByRole('heading', { name: 'Reply queue' })).toBeNull()
   expect(screen.queryByRole('heading', { name: 'WhatsApp messaging limit' })).toBeNull()
+  const summary = screen.getByRole('region', { name: 'Dashboard summary' })
+  expect(summary.children).toHaveLength(4)
+  expect(within(summary).getByRole('link', { name: /3 waiting/i })).toBeTruthy()
+  expect(within(summary).getByRole('link', { name: /2 unassigned/i })).toBeTruthy()
+  expect(within(summary).getByRole('button', { name: /1 failed messages/i })).toBeTruthy()
+  expect(summary.textContent).toContain('12 messages sent')
+  expect(screen.getAllByText(/failed messages/i)).toHaveLength(1)
   const account = screen.getByRole('region', { name: 'Account Overview' })
   expect(within(account).getByText(new Intl.NumberFormat().format(2000))).toBeTruthy()
   unmount()

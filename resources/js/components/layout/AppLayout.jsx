@@ -202,7 +202,7 @@ export default function AppLayout({ children }) {
           className={`sidebar-link${isActive ? ' is-active' : ''}`}
           title={item.label} aria-label={item.label}
         >
-          <Icon name={item.icon} size={16} />
+          <Icon name={item.icon} size={16} className={`sidebar-link-icon is-${item.icon}`} />
           <span className="sidebar-link-label">{item.label}</span>
           {item.unread && unread > 0 && !isActive ? (
             <span className="nav-count" aria-label={`${unread} unread conversations`}>

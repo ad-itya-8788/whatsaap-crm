@@ -1,5 +1,5 @@
 import { hasModuleAccess, moduleForPath } from '../lib/moduleAccess.js'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link as InertiaLink } from '@inertiajs/react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from '../lib/navigation.js'
@@ -22,7 +22,6 @@ const RANGES = [
   { days: 90, label: '90 Days' },
 ]
 
-const KPI_TONES = ['green', 'blue', 'purple', 'red']
 const MESSAGE_COST_RATES = [
   { id: 'marketing', label: 'Marketing', rate: 0.9, icon: 'megaphone' },
   { id: 'utility', label: 'Utility', rate: 0.12, icon: 'bolt' },
@@ -52,21 +51,6 @@ function duration(minutes) {
   const hours = Math.floor(minutes / 60)
   if (hours < 24) return `${hours}h ${Math.round(minutes % 60)}m`
   return `${Math.floor(hours / 24)}d ${hours % 24}h`
-}
-
-function relative(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
-  const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000))
-  if (seconds < 60) return 'just now'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d ago`
-  return date.toLocaleDateString()
 }
 
 function metaLabel(value, fallback = 'Not returned by Meta') {
@@ -331,87 +315,8 @@ function ratio(numerator, denominator) {
   return Number(denominator) > 0 ? Number(numerator) / Number(denominator) : null
 }
 
-function change(current, previous) {
-  if (current === null || current === undefined || previous === null || previous === undefined) return null
-  if (Number(previous) === 0) return Number(current) > 0 ? 1 : 0
-  return (Number(current) - Number(previous)) / Number(previous)
-}
-
 function sum(values) {
   return (values || []).reduce((total, value) => total + (Number(value) || 0), 0)
-}
-
-function AnimatedNumber({ value }) {
-  const target = Number(value)
-  const [shown, setShown] = useState(0)
-
-  useEffect(() => {
-    if (!Number.isFinite(target)) return undefined
-    let frame
-    const started = performance.now()
-    const initial = 0
-    const animate = (now) => {
-      const progress = Math.min((now - started) / 650, 1)
-      setShown(Math.round(initial + (target - initial) * (1 - (1 - progress) ** 3)))
-      if (progress < 1) frame = requestAnimationFrame(animate)
-    }
-    frame = requestAnimationFrame(animate)
-    return () => cancelAnimationFrame(frame)
-  }, [target])
-
-  return number(shown)
-}
-
-function Sparkline({ values, tone }) {
-  const points = useMemo(() => {
-    const source = Array.isArray(values) ? values : []
-    if (!source.length) return ''
-    const max = Math.max(...source, 1)
-    return source
-      .map((value, index) => `${(index / Math.max(source.length - 1, 1)) * 100},${28 - (Math.max(0, value) / max) * 24}`)
-      .join(' ')
-  }, [values])
-
-  if (!points) return <div className="dash-chart-unavailable">History unavailable</div>
-
-  return (
-    <svg className={`dash-spark dash-spark-${tone}`} viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
-      <polygon points={`0,30 ${points} 100,30`} fill="currentColor" opacity=".14" />
-      <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-    </svg>
-  )
-}
-
-function KpiCard({ title, value, icon, tone, detail, delta, comparison, values, loading = false, error = false }) {
-  const direction = delta === null || delta === undefined ? 'flat' : delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat'
-
-  return (
-    <article className={`dash-card dash-kpi dash-kpi-card-${tone}`}>
-      <div className="dash-kpi-top">
-        <span className={`dash-kpi-icon dash-kpi-${tone}`}><Icon name={icon} size={17} /></span>
-        <span className="dash-kpi-title" title={detail}>{title}</span>
-      </div>
-      <strong className="dash-kpi-value">
-        <span className="count-value">{loading ? countLoader(tone) : error ? '—' : <AnimatedNumber value={value || 0} />}</span>
-      </strong>
-      <div className="dash-kpi-foot">
-        {loading ? (
-          <span className="dash-delta dash-delta-flat">Loading comparison…</span>
-        ) : error || delta === null || delta === undefined ? (
-          <span className="dash-delta dash-delta-flat">Comparison unavailable</span>
-        ) : (
-          <span className={`dash-delta dash-delta-${direction}`}>
-            {direction === 'flat'
-              ? <span aria-hidden="true">—</span>
-              : <Icon name={direction === 'down' ? 'trendingDown' : 'trendingUp'} size={13} />}
-            {Math.abs(Math.round(delta * 100))}%
-          </span>
-        )}
-        {comparison ? <span className="dash-compare">{comparison}</span> : null}
-      </div>
-      <div className="dash-kpi-visual"><Sparkline values={values} tone={tone} /></div>
-    </article>
-  )
 }
 
 function AttentionTile({ icon, tone, value, label, meta, to, onClick, loading = false, error = false }) {
@@ -422,13 +327,15 @@ function AttentionTile({ icon, tone, value, label, meta, to, onClick, loading = 
         <span><strong className="dash-attention-value"><span className="count-value">{loading ? countLoader(tone) : error ? '—' : number(value)}</span></strong> {label}</span>
         <small>{meta}</small>
       </span>
-      <Icon name="arrowRight" size={15} className="dash-attention-chevron" />
+      {(to || onClick) && <Icon name="arrowRight" size={15} className="dash-attention-chevron" />}
     </>
   )
 
   if (onClick) {
     return <button type="button" className="dash-attention-tile" onClick={onClick} disabled={loading || error}>{body}</button>
   }
+
+  if (!to) return <div className="dash-attention-tile">{body}</div>
 
   return <Link preserveContent className="dash-attention-tile" href={to}>{body}</Link>
 }
@@ -481,16 +388,15 @@ function FailedMessagesDialog({ open, messages, total, onClose }) {
   )
 }
 
-function AttentionRow({ data, loading = false, error = false }) {
+function DashboardSummary({ attention = {}, sent, loading = false, error = false }) {
   const [failedOpen, setFailedOpen] = useState(false)
-  const attention = data?.attention || {}
   const oldest = attention.oldestWaitingSince
     ? duration((Date.now() - new Date(attention.oldestWaitingSince).getTime()) / 60000)
     : null
 
   return (
     <>
-      <div className="dash-attention-grid">
+      <section className="dash-attention-grid" aria-label="Dashboard summary" aria-busy={loading}>
         <AttentionTile
           icon="chat"
           tone={loading || error ? 'amber' : attention.waitingOverTarget > 0 ? 'red' : attention.waiting > 0 ? 'amber' : 'green'}
@@ -512,16 +418,6 @@ function AttentionRow({ data, loading = false, error = false }) {
           error={error}
         />
         <AttentionTile
-          icon="clock"
-          tone={loading || error ? 'purple' : attention.windowsClosing > 0 ? 'purple' : 'green'}
-          value={attention.windowsClosing}
-          label="windows closing"
-          meta="24-hour reply window closes soon"
-          to="/inbox?filter=expiring"
-          loading={loading}
-          error={error}
-        />
-        <AttentionTile
           icon="alert"
           tone={loading || error ? 'red' : attention.failed > 0 ? 'red' : 'green'}
           value={attention.failed}
@@ -531,7 +427,16 @@ function AttentionRow({ data, loading = false, error = false }) {
           loading={loading}
           error={error}
         />
-      </div>
+        <AttentionTile
+          icon="send"
+          tone="blue"
+          value={sent}
+          label="messages sent"
+          meta="Selected date range"
+          loading={loading}
+          error={error}
+        />
+      </section>
       <FailedMessagesDialog
         open={failedOpen}
         messages={attention.failedMessages || []}
@@ -711,26 +616,6 @@ function ConversationStatus({ statuses, loading, error }) {
   )
 }
 
-function messageTone(item) {
-  if (item.type === 'customer') return 'incoming'
-  const status = String(item.status || '').toLowerCase()
-  if (status === 'failed') return 'failed'
-  if (status === 'pending') return 'pending'
-  if (status === 'read') return 'read'
-  if (status === 'delivered') return 'delivered'
-  if (status === 'sent') return 'sent'
-  return 'neutral'
-}
-
-function messageIcon(item) {
-  const tone = messageTone(item)
-  if (tone === 'incoming') return 'inbox'
-  if (tone === 'failed') return 'alert'
-  if (tone === 'pending') return 'clock'
-  if (tone === 'read' || tone === 'delivered') return 'checks'
-  return 'send'
-}
-
 function CostCalculator() {
   const [quantity, setQuantity] = useState('1000')
   const [category, setCategory] = useState('marketing')
@@ -799,57 +684,6 @@ function CostCalculator() {
         <div className="dash-calc-total"><span>Estimated total</span><strong>{formatCurrency(total)}</strong></div>
       </div>
       <small className="dash-calc-disclaimer">Predefined rounded estimates, not exact official Meta billing rates.</small>
-    </section>
-  )
-}
-
-function RecentActivity({ items, loading, error, onRetry }) {
-  return (
-    <section className="dash-card dash-activity-card">
-      <div className="dash-card-head">
-        <div>
-          <h2>Recent activity</h2>
-          <p>Latest 5 messages across all conversations</p>
-        </div>
-        <Link className="dash-link" href="/inbox">View all</Link>
-      </div>
-      {loading ? (
-        <div className="loading-state loading-state--compact" role="status" aria-label="Loading recent activity">
-          <span className="dash-loading-spinner" aria-hidden="true" />
-          <span className="loading-state__title">Loading recent activity</span>
-        </div>
-      ) : error ? (
-        <div className="dash-chart-message is-error" role="alert">
-          {error} <button type="button" className="button button-sm button-secondary" onClick={onRetry}>Retry</button>
-        </div>
-      ) : items?.length ? (
-        <ul className="dash-activity">
-          {items.slice(0, 5).map((item) => {
-            const tone = messageTone(item)
-            const friendly = friendlyProviderMessage(item.errorCode, item.errorTitle)
-              || item.failureReason
-              || (tone === 'failed' ? 'Delivery failed' : null)
-            const preview = friendly || item.preview || String(item.status || '').replace(/_/g, ' ') || 'Message'
-            const technical = [item.errorTitle, item.errorCode ? `Code ${item.errorCode}` : null].filter(Boolean).join(' · ')
-            return (
-              <li key={item.id}>
-                <Link preserveContent href={`/inbox?c=${item.conversationId}`} title={technical || preview}>
-                  <span className={`dash-activity-icon dash-activity-${tone}`}><Icon name={messageIcon(item)} size={14} /></span>
-                  <span className="dash-activity-avatar">{String(item.title || '?').charAt(0).toUpperCase()}</span>
-                  <span className="dash-activity-text">
-                    <strong>{item.title}</strong>
-                    <span>{preview}</span>
-                  </span>
-                  <span className={`dash-activity-status dash-status-${tone}`}>{tone === 'incoming' ? 'Incoming' : String(item.status || tone).replace(/_/g, ' ')}</span>
-                  <time dateTime={item.timestamp}>{relative(item.timestamp)}</time>
-                </Link>
-              </li>
-            )
-          })}
-        </ul>
-      ) : (
-        <div className="dash-empty">No messages in this period.</div>
-      )}
     </section>
   )
 }
@@ -938,13 +772,9 @@ export default function DashboardPage() {
   const [metaAccountRefreshing, setMetaAccountRefreshing] = useState(false)
   const [metaAccountError, setMetaAccountError] = useState('')
   const cachedOverview = getCachedApiResponse('/api/app/dashboard/overview', { params: { days: range } })
-  const cachedActivity = getCachedApiResponse('/api/app/dashboard/activity', { params: { limit: 5 } })
   const [overview, setOverview] = useState(() => cachedOverview?.data ?? null)
   const [overviewRange, setOverviewRange] = useState(() => cachedOverview ? range : null)
-  const [activity, setActivity] = useState(() => Array.isArray(cachedActivity?.data) ? cachedActivity.data.slice(0, 5) : [])
-  const [activityLoading, setActivityLoading] = useState(() => !cachedActivity)
   const [overviewError, setOverviewError] = useState('')
-  const [activityError, setActivityError] = useState('')
   const [volumeView, setVolumeView] = useState('days')
   const [hourlyVolume, setHourlyVolume] = useState([])
   const [hourlyLoading, setHourlyLoading] = useState(false)
@@ -1006,28 +836,6 @@ export default function DashboardPage() {
     }
   }, [range])
 
-  const loadActivity = useCallback(async (signal, showLoading = false) => {
-    if (showLoading) {
-      setActivityLoading(true)
-      setActivityError('')
-    }
-    try {
-      const { data } = await api.get('/api/app/dashboard/activity', {
-        signal, timeout: 30_000, params: { limit: 5 },
-      })
-      if (!signal?.aborted) {
-        setActivity(Array.isArray(data) ? data.slice(0, 5) : [])
-        setActivityError('')
-      }
-    } catch (requestError) {
-      if (!signal?.aborted && requestError.code !== 'ERR_CANCELED') {
-        setActivityError(errorMessage(requestError, 'Unable to load recent activity.'))
-      }
-    } finally {
-      if (!signal?.aborted) setActivityLoading(false)
-    }
-  }, [])
-
   useEffect(() => {
     if (volumeView !== 'hours') return undefined
 
@@ -1069,19 +877,6 @@ export default function DashboardPage() {
     }
   }, [loadOverview])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    const refresh = () => { void loadActivity(controller.signal) }
-    refresh()
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') refresh()
-    }, 60_000)
-    return () => {
-      controller.abort()
-      window.clearInterval(timer)
-    }
-  }, [loadActivity])
-
   const setRange = (next) => {
     if (next === range) return
     const updated = new URLSearchParams(params)
@@ -1089,15 +884,10 @@ export default function DashboardPage() {
     setParams(updated, { replace: true })
   }
 
-  const kpis = overview?.kpis || {}
   const volume = Array.isArray(overview?.volume?.series) ? overview.volume.series : []
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const firstName = user?.name?.split(' ')[0] || 'there'
-  const waiting = overview?.attention?.waiting || 0
-  const oldest = overview?.attention?.oldestWaitingSince
-    ? duration((Date.now() - new Date(overview.attention.oldestWaitingSince).getTime()) / 60000)
-    : null
   const overviewLoading = !overviewError && overviewRange !== range
   const rangeLoading = overviewLoading || (volumeView === 'hours' && hourlyLoading)
 
@@ -1142,57 +932,12 @@ export default function DashboardPage() {
       )}
       <div className="dash-layout">
         <main className="dash-main">
-          <AttentionRow data={overview} loading={overviewLoading} error={Boolean(overviewError)} />
-          <div className="dash-kpis" aria-busy={overviewLoading}>
-            <KpiCard
-              title="Total conversations"
-              value={kpis.newConversations}
-              icon="chat"
-              tone={KPI_TONES[0]}
-              detail="Conversations created in this period"
-              delta={change(kpis.newConversations, kpis.newConversationsPrevious)}
-              comparison={`vs previous ${range}d`}
-              values={volume.map((row) => row.newConversations)}
-              loading={overviewLoading}
-              error={Boolean(overviewError)}
-            />
-            <KpiCard
-              title="Messages sent"
-              value={sum(volume.map((row) => row.outbound))}
-              icon="send"
-              tone={KPI_TONES[1]}
-              detail="Agent and bot messages sent in this period"
-              delta={change(sum(volume.map((row) => row.outbound)), kpis.messagesSentPrevious)}
-              comparison={`vs previous ${range}d`}
-              values={volume.map((row) => row.outbound)}
-              loading={overviewLoading}
-              error={Boolean(overviewError)}
-            />
-            <KpiCard
-              title="Messages received"
-              value={sum(volume.map((row) => row.inbound))}
-              icon="inbox"
-              tone={KPI_TONES[2]}
-              detail="Customer messages received in this period"
-              delta={change(sum(volume.map((row) => row.inbound)), kpis.messagesReceivedPrevious)}
-              comparison={`vs previous ${range}d`}
-              values={volume.map((row) => row.inbound)}
-              loading={overviewLoading}
-              error={Boolean(overviewError)}
-            />
-            <KpiCard
-              title="Failed messages"
-              value={sum(volume.map((row) => row.failed))}
-              icon="alert"
-              tone={KPI_TONES[3]}
-              detail="Messages that failed to send in this period"
-              delta={change(sum(volume.map((row) => row.failed)), kpis.failedMessagesPrevious)}
-              comparison={`vs previous ${range}d`}
-              values={volume.map((row) => row.failed)}
-              loading={overviewLoading}
-              error={Boolean(overviewError)}
-            />
-          </div>
+          <DashboardSummary
+            attention={overview?.attention}
+            sent={sum(volume.map((row) => row.outbound))}
+            loading={overviewLoading}
+            error={Boolean(overviewError)}
+          />
 
           <div className="dash-split dash-volume-row">
             <MessageVolume
@@ -1206,15 +951,6 @@ export default function DashboardPage() {
               error={Boolean(overviewError)}
             />
             <ConversationStatus statuses={overview?.conversationStatuses} loading={overviewLoading} error={Boolean(overviewError)} />
-          </div>
-
-          <div className="dash-split dash-single">
-            <RecentActivity
-              items={activity}
-              loading={activityLoading}
-              error={activityError}
-              onRetry={() => { void loadActivity(undefined, true) }}
-            />
           </div>
 
           <QuickActions />

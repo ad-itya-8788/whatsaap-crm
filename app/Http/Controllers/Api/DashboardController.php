@@ -1,6 +1,6 @@
 <?php
 
-// Ye Dashboard ke overview numbers, recent activity aur hourly message volume deta hai.
+// Ye Dashboard ke overview numbers aur hourly message volume deta hai.
 
 namespace App\Http\Controllers\Api;
 
@@ -27,18 +27,6 @@ class DashboardController extends Controller
             $data['attention']['failedMessages'] = $this->visibleThreads($user, $data['attention']['failedMessages']);
 
             return response()->json($data);
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
-
-    public function activity(Request $request): JsonResponse
-    {
-        try {
-            $limit = min(max($request->integer('limit', 5), 1), 5);
-
-            return response()->json($this->visibleThreads($request->user(), $this->dashboard->activity($limit)));
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
