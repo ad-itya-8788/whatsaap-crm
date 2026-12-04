@@ -26,7 +26,8 @@ class RealtimeBroadcaster
     public function messageCreated(Message $message, ?float $webhookReceivedAt = null): bool
     {
         try {
-            $conversation = $this->conversationFor($message);
+            // The message-created observer may have loaded the conversation before the inbox update.
+            $conversation = $message->conversation()->firstOrFail();
             return $this->dispatch(new MessageCreated(
                 (int) $conversation->owner_id,
                 (int) $message->conversation_id,

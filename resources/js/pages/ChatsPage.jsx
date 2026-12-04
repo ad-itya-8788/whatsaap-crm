@@ -31,6 +31,7 @@ import {
   mergeConversations,
   mergeMessageList,
   messagePreview,
+  reconcileConversationList,
   removeConversations,
   removeMessages,
   sortConversations,
@@ -184,6 +185,7 @@ export default function ChatsPage() {
   const threadMoreRef = useRef(null)
   const listAbortRef = useRef(null)
   const listRequestSeqRef = useRef(0)
+  const listRealtimeChangesRef = useRef(null)
   const threadAbortRef = useRef(null)
   const sendAttemptRef = useRef(null)
   const richSendAttemptRef = useRef(null)
@@ -287,6 +289,8 @@ export default function ChatsPage() {
       return true
     }
 
+    const realtimeChanges = new Map()
+    listRealtimeChangesRef.current = realtimeChanges
     const refreshInBackground = background || hasCached
     try {
       const { data } = await api.get('/api/app/conversations', {
@@ -310,6 +314,9 @@ export default function ChatsPage() {
         nextRows = mergeConversations(current, rows, statusFilterRef.current)
           .filter((item) => visibleIds.has(String(item.id)))
       }
+      nextRows = reconcileConversationList(nextRows, realtimeChanges, {
+        query: debouncedQuery, status: statusFilter, assignee: assigneeFilter, userId: user?.id,
+      })
       conversationsRef.current = nextRows
       setConversations(nextRows)
       setPagination(nextPagination)
@@ -326,6 +333,7 @@ export default function ChatsPage() {
       if (!refreshInBackground && !controller.signal.aborted && requestError.code !== 'ERR_CANCELED') setListError(errorMessage(requestError, 'Unable to load conversations.'))
       return false
     } finally {
+      if (listRealtimeChangesRef.current === realtimeChanges) listRealtimeChangesRef.current = null
       if (listAbortRef.current === controller && requestId === listRequestSeqRef.current) {
         listAbortRef.current = null
         setLoadingList(false)
@@ -561,6 +569,12 @@ export default function ChatsPage() {
     const rows = Array.isArray(incoming) ? incoming : [incoming]
     if (!rows.length) return
 
+    rows.forEach((row) => {
+      if (!row?.id) return
+      const id = String(row.id)
+      const changes = listRealtimeChangesRef.current
+      changes?.set(id, { ...changes.get(id), ...row })
+    })
     setConversations((current) => {
       let next = current
       rows.forEach((row) => {
@@ -597,6 +611,7 @@ export default function ChatsPage() {
 
   const removeConversationItems = useCallback((ids) => {
     const removed = Array.isArray(ids) ? ids : [ids]
+    removed.forEach((id) => listRealtimeChangesRef.current?.set(String(id), null))
     setConversations((current) => removeConversations(current, removed))
     removed.forEach((id) => applyInboxRealtimeEvent(inboxScope, 'conversation.deleted', { conversation_id: id }, user))
     if (removed.some((id) => String(id) === String(selectedIdRef.current))) {
@@ -922,7 +937,9 @@ export default function ChatsPage() {
       if (payload?.message) applyMessages(payload.message, false, isActiveConversation && isNearBottom)
       if (payload?.conversation) {
         applyConversations(payload.conversation)
-        if (payload.message?.sender_type === 'customer') markIncomingRead(payload.conversation)
+        if (payload.message.sender_type === 'customer') markIncomingRead(payload.conversation)
+      } else {
+        void recoverRealtime()
       }
     },
     onMessageUpdated: (payload) => {
@@ -1585,7 +1602,7 @@ export default function ChatsPage() {
   return (
     <div className={`chats-shell inbox-workspace${selected ? ' has-contact' : ''}${mobileView === 'thread' ? ' is-thread' : ''}`}>
       <ConversationList
-        total={pagination.total}
+        total={Math.max(pagination.total, conversations.length)}
         conversations={conversations}
         agents={agents}
         selectedId={selectedId}

@@ -18,6 +18,7 @@ use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 
 class AccountIsolationTest extends TestCase
 {
@@ -186,7 +187,8 @@ class AccountIsolationTest extends TestCase
             ]);
         }
 
-        $deliver = function (User $wabaOwner, User $phoneOwner) use ($secret) {
+        $providerTimestamp = (string) now()->timestamp;
+        $deliver = function (User $wabaOwner, User $phoneOwner, string $wamid = 'wamid.workspace-test', string $text = 'First message') use ($secret, $providerTimestamp) {
             $body = json_encode(['entry' => [[
                 'id' => (string) (2000 + $wabaOwner->id),
                 'changes' => [[
@@ -194,11 +196,11 @@ class AccountIsolationTest extends TestCase
                     'value' => [
                         'metadata' => ['phone_number_id' => (string) (1000 + $phoneOwner->id)],
                         'messages' => [[
-                            'id' => 'wamid.workspace-test',
+                            'id' => $wamid,
                             'from' => '919876543219',
-                            'timestamp' => (string) now()->timestamp,
+                            'timestamp' => $providerTimestamp,
                             'type' => 'text',
-                            'text' => ['body' => 'Workspace message'],
+                            'text' => ['body' => $text],
                         ]],
                     ],
                 ]],
@@ -224,12 +226,45 @@ class AccountIsolationTest extends TestCase
         Event::assertDispatchedTimes(MessageCreated::class, 1);
         Event::assertDispatched(MessageCreated::class, fn ($event) =>
             $event->broadcastOn()[0]->name === 'private-inbox-activity.'.$this->ownerA->id.'.'.$this->ownerA->id
+            && $event->conversation['unread_count'] === 1
+            && $event->conversation['last_message_text'] === 'First message'
+            && $event->conversation['last_message_at'] !== null
         );
         Bus::assertDispatchedTimes(ProcessInboundMessage::class, 1);
         $this->assertDatabaseCount('messages', 1);
         $this->assertDatabaseHas('conversations', ['owner_id' => $this->ownerA->id, 'unread_count' => 1]);
         $this->assertDatabaseHas('messages', ['message_id' => 'wamid.workspace-test', 'owner_id' => $this->ownerA->id]);
         $this->assertDatabaseMissing('messages', ['message_id' => 'wamid.workspace-test', 'owner_id' => $this->ownerB->id]);
+
+        $deliver($this->ownerA, $this->ownerA, 'wamid.next-message', 'Latest preview')->assertOk();
+        $this->assertDatabaseHas('conversations', [
+            'owner_id' => $this->ownerA->id, 'unread_count' => 2, 'last_message_text' => 'Latest preview',
+        ]);
+    }
+
+    public function test_inbox_send_uses_workspace_connection_and_retries_without_sending_twice(): void
+    {
+        $ownership = ['owner_id' => $this->ownerA->id];
+        WhatsappConfig::create($ownership + [
+            'phone_number_id' => '123456', 'waba_id' => '234567',
+            'access_token' => 'inbox-send-test-token', 'status' => 'connected',
+        ]);
+        $contact = Contact::create($ownership + ['phone' => '+15550001234', 'phone_normalized' => '+15550001234']);
+        $chat = Conversation::create($ownership + ['contact_id' => $contact->id, 'last_inbound_at' => now()]);
+        config(['services.whatsapp.host' => 'graph.facebook.com']);
+        Http::preventStrayRequests();
+        Http::fake(['*/*/123456/messages' => Http::response(['messages' => [['id' => 'wamid.inbox-send']]])]);
+
+        $this->actingAs($this->ownerA, 'sanctum');
+        $path = '/api/app/conversations/'.$chat->id.'/messages';
+        $payload = ['content_type' => 'text', 'content_text' => 'Inbox reply', 'idempotency_key' => 'test-inbox-reply'];
+        $id = $this->postJson($path, $payload)->assertSuccessful()
+            ->assertJsonPath('status', 'sent')->assertJsonPath('meta.phone_number_id', '123456')->json('id');
+        $this->postJson($path, $payload)->assertOk()->assertJsonPath('id', $id);
+
+        Http::assertSentCount(1);
+        $this->assertDatabaseCount('messages', 1);
+        $this->assertDatabaseHas('conversations', ['id' => $chat->id, 'last_message_text' => 'Inbox reply']);
     }
 
     public function test_status_webhook_updates_only_the_matching_connections_message(): void

@@ -12,6 +12,7 @@ import {
   mergeConversations,
   mergeMessageList,
   messagePreview,
+  reconcileConversationList,
   removeConversations,
   removeMessages,
   sortConversations,
@@ -21,6 +22,24 @@ import {
 
 describe('realtimeChat', () => {
   beforeEach(() => clearInboxCache())
+
+  it('keeps conversation events that arrive while an older list request is in flight', () => {
+    const stale = [
+      { id: 3, status: 'open', unread_count: 1, last_message_at: '2026-01-01T10:00:00Z' },
+      { id: 2, status: 'open', unread_count: 0 },
+      { id: 1, status: 'open', unread_count: 1 },
+    ]
+    const changes = new Map([
+      ['4', { id: 4, status: 'open', unread_count: 1, last_message_at: '2026-01-01T10:01:00Z' }],
+      ['3', { id: 3, unread_count: 2, last_message_text: 'New preview' }],
+      ['2', null],
+      ['1', { id: 1, unread_count: 0 }],
+    ])
+    const rows = reconcileConversationList(stale, changes, { status: 'unread' })
+
+    expect(rows.map((row) => row.id)).toEqual([4, 3])
+    expect(rows[1]).toMatchObject({ unread_count: 2, last_message_text: 'New preview' })
+  })
 
   it('replaces an optimistic message with the saved message using the idempotency key', () => {
     const optimistic = {

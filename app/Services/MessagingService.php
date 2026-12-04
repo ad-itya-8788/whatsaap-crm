@@ -127,7 +127,7 @@ class MessagingService
             }
 
             try {
-                $message = DB::transaction(function () use ($conversation, $senderId, $senderType, $type, $data, $idempotencyKey, $idempotencyHash, $replyTo) {
+                $message = DB::transaction(function () use ($conversation, $senderId, $senderType, $type, $data, $idempotencyKey, $idempotencyHash, $replyTo, $config) {
                     $message = Message::create([
                         'owner_id' => $conversation->owner_id,
                         'conversation_id' => $conversation->id,

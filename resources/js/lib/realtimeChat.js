@@ -115,6 +115,19 @@ export function mergeConversations(current, incoming, filter = 'all') {
   return changed ? sortConversations([...byId.values()], filter) : current
 }
 
+export function reconcileConversationList(rows, updates, filters) {
+  const { status, assignee, query, userId } = filters
+  const surviving = rows.filter((row) => updates.get(String(row.id)) !== null)
+  const previous = new Map(surviving.map((row) => [String(row.id), row]))
+  const changed = [...updates.values()].filter(Boolean)
+    .map((row) => ({ ...previous.get(String(row.id)), ...row }))
+  const visible = changed.filter((row) => conversationMatchesFilters(row, status, assignee, query, userId))
+  const visibleIds = new Set(visible.map((row) => String(row.id)))
+  const matching = surviving.filter((row) => !updates.has(String(row.id)) || visibleIds.has(String(row.id)))
+
+  return mergeConversations(matching, visible, status)
+}
+
 export function removeMessages(current, ids) {
   const removed = new Set(normalizeList(ids).map((id) => String(id)))
   if (!removed.size) return current

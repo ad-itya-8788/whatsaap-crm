@@ -162,14 +162,14 @@ export default function ConversationList({
         ref={listRef}
         onScroll={(event) => onListScroll?.(event.currentTarget.scrollTop)}
       >
-        {loading && (
+        {loading && conversations.length === 0 && (
           <div className="loading-state loading-state--emerald inbox-list-loader" role="status" aria-label="Loading conversations">
             <span className="inbox-list-loader__spinner" aria-hidden="true" />
             <span className="loading-state__title">Loading Conversations</span>
             <span className="loading-state__message">Fetching your WhatsApp chats.</span>
           </div>
         )}
-        {!loading && conversations.map((conversation) => {
+        {conversations.map((conversation) => {
           const hasAssignee = Object.prototype.hasOwnProperty.call(conversation, 'assigned_agent')
           const assignee = hasAssignee ? conversation.assigned_agent : conversation.assignedAgent
           const assignedName = assignee?.name || 'Unassigned'
