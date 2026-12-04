@@ -128,7 +128,10 @@ class AppServiceProvider extends ServiceProvider
 
             RateLimiter::for('webhook', function (Request $request) {
                 try {
-                    return Limit::perMinute(120)->by($request->ip());
+                    // Meta sends bursts from a small set of IPs; a 429 here makes Meta
+                    // retry with exponential backoff, delaying messages by tens of
+                    // seconds. The X-Hub-Signature-256 check remains the real guard.
+                    return Limit::perMinute(3000)->by($request->ip());
                 } catch (\Throwable $unexpectedError) {
                     BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;
