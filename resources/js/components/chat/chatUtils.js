@@ -31,8 +31,10 @@ export function messageText(message) {
 
 export function messageMediaType(message) {
   const raw = String(message?.content_type || '').toLowerCase()
+  const mime = String(message?.media_type || '').toLowerCase().split(';')[0].trim()
+  if (raw === 'sticker' || mime === 'image/gif') return 'image'
+  if (raw === 'gif') return mime.startsWith('video/') ? 'video' : 'image'
   if (raw !== 'template') return raw
-  const mime = String(message?.media_type || '')
   if (mime.startsWith('image/')) return 'image'
   if (mime.startsWith('video/')) return 'video'
   if (mime.startsWith('audio/')) return 'audio'
@@ -48,10 +50,10 @@ export function mediaItem(message) {
   const type = messageMediaType(message)
   const externalUrl = message?.meta?.external_media_url
   const externalMedia = typeof externalUrl === 'string' && /^https:\/\//i.test(externalUrl)
-  if ((!message?.media_url && !externalMedia) || !['image', 'video', 'audio', 'document', 'sticker'].includes(type)) return null
+  if ((!message?.media_url && !externalMedia) || !['image', 'video', 'audio', 'document'].includes(type)) return null
   return {
     id: String(message.id),
-    type: type === 'sticker' ? 'image' : type,
+    type,
     src: externalMedia ? externalUrl : messageMediaUrl(message),
     name: message.filename || `${type}-${message.id}`,
     mime: message.media_type || '',

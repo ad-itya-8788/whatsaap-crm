@@ -1,19 +1,52 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { Link2 } from 'lucide-react'
 import Icon from '../common/Icon.jsx'
 import { useToast } from '../common/ToastProvider.jsx'
 import { formatDuration, formatTime, friendlyProviderMessage } from '../../lib/utils.js'
-import { fileSize, isIncoming, locationFromMessage, mediaItem, messageMediaType, messageText } from './chatUtils.js'
+import { fileSize, isIncoming, locationFromMessage, mediaItem, messageText } from './chatUtils.js'
 import InteractivePreview from './InteractivePreview.jsx'
 import MessageReactions from './MessageReactions.jsx'
 
-function LinkifiedText({ text }) {
+function MessageLinkPreview({ url }) {
+  const [imageFailed, setImageFailed] = useState(false)
+  const isImage = url.protocol === 'https:' && /\.(?:gif|png|jpe?g|webp|avif)$/i.test(url.pathname)
+
+  return (
+    <a className="message-link-preview" href={url.href} target="_blank" rel="noopener noreferrer">
+      {isImage && !imageFailed && (
+        <img className="message-media" src={url.href} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} />
+      )}
+      <span className="message-link-preview-label">
+        <Link2 size={15} aria-hidden="true" />
+        <span>{url.hostname}</span>
+        <span className="message-link-preview-path">{url.pathname === '/' ? '' : url.pathname}</span>
+      </span>
+    </a>
+  )
+}
+
+function LinkifiedText({ text, showPreview }) {
+  const parts = String(text).split(/(https?:\/\/[^\s<>"']+)/gi)
+  let previewUrl
+
   return (
     <div className="message-text">
-      {String(text).split(/(https?:\/\/[^\s]+)/g).map((part, index) => (
-        /^https?:\/\//.test(part)
-          ? <a key={index} href={part} target="_blank" rel="noreferrer">{part}</a>
-          : <Fragment key={index}>{part}</Fragment>
-      ))}
+      {parts.map((part, index) => {
+        if (index % 2 === 0) return <Fragment key={index}>{part}</Fragment>
+        const label = part.replace(/[.,!?;]+$/, '')
+        let url
+        try { url = new URL(label) } catch { return <Fragment key={index}>{part}</Fragment> }
+        if (url.username || url.password) return <Fragment key={index}>{part}</Fragment>
+        previewUrl ??= url
+
+        return (
+          <Fragment key={index}>
+            <a href={url.href} target="_blank" rel="noopener noreferrer">{label}</a>
+            {part.slice(label.length)}
+          </Fragment>
+        )
+      })}
+      {showPreview && previewUrl && <MessageLinkPreview key={previewUrl.href} url={previewUrl} />}
     </div>
   )
 }
@@ -104,8 +137,8 @@ export default function MessageBubble({ message, incoming, mediaItems = [], onOp
   const interactive = message?.interactive_payload
   const replyTitle = interactive?.button_reply?.title || interactive?.list_reply?.title || ''
   const text = messageText(message) || replyTitle
-  const mediaType = messageMediaType(message)
   const item = mediaItem(message)
+  const mediaType = item?.type
   const mediaIndex = item ? mediaItems.findIndex((entry) => entry.id === item.id) : -1
   const openMedia = () => { if (mediaIndex >= 0) onOpenMedia(mediaIndex) }
   const location = message?.content_type === 'location' ? locationFromMessage(message) : null
@@ -199,7 +232,7 @@ export default function MessageBubble({ message, incoming, mediaItems = [], onOp
       {message?.template_name && <div className="message-template-badge">Template · {message.template_name}</div>}
       {message?.interactive_reply_id && <div className="message-button-reply"><Icon name="reply" size={12} /> Button reply · {message.interactive_reply_id}</div>}
       {outgoingInteractive ? <InteractivePreview payload={interactive} /> : null}
-      {text && message?.content_type !== 'reaction' && !location && !outgoingInteractive && <LinkifiedText text={text} />}
+      {text && message?.content_type !== 'reaction' && !location && !outgoingInteractive && <LinkifiedText text={text} showPreview={!item} />}
       {reactions.length > 0 && <MessageReactions message={message} reactions={reactions} onReact={onReact} canReact={Boolean(onReact)} />}
       {hasFailureReason && (
         <div className="message-error-reason">
