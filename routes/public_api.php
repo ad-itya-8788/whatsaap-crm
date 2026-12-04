@@ -1,5 +1,7 @@
 <?php
 
+// Ye file API key-protected integration endpoints ke liye hai.
+
 use App\Http\Controllers\Api\PublicApiController;
 use App\Http\Controllers\Api\WebhookEndpointController;
 use App\Http\Middleware\AuthenticateApiKey;

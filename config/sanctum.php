@@ -1,5 +1,7 @@
 <?php
 
+// Ye file sanctum ki Laravel configuration ke liye hai.
+
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye Inbox mein reuse karne ke liye saved reply hai. Agent ise chat composer se jaldi insert kar sakta hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

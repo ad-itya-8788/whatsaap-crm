@@ -1,4 +1,7 @@
 <?php
+
+// Ye Inbox ki ek chat ka record hai. Contact, assigned agent, unread count, status aur message history ko jodta hai.
+
 namespace App\Models;
 use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;

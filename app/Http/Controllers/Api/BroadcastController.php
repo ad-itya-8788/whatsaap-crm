@@ -1,5 +1,7 @@
 <?php
 
+// Ye broadcast banana, audience preview dekhna, send ya resume karna, failed recipients retry karna aur report export karna handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Exceptions\MessagingException;

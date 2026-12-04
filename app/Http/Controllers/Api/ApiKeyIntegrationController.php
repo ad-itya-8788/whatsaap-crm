@@ -1,5 +1,7 @@
 <?php
 
+// Ye API key ke liye enquiry templates map karta hai aur integration options, test requests aur logs handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Exceptions\EnquiryApiException;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye file message delivery aur read status ka realtime update ke liye hai.
+
 namespace App\Events;
 
 use Illuminate\Broadcasting\PrivateChannel;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye file outbound webhook URL validate karna ke liye hai.
+
 namespace App\Services;
 
 class OutboundWebhookTarget

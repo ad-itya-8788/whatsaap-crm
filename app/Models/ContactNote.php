@@ -1,5 +1,7 @@
 <?php
 
+// Ye contact par likha gaya internal note hai. Team isse contact ke baare mein context save karti hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

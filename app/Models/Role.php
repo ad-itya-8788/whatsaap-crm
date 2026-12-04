@@ -1,5 +1,7 @@
 <?php
 
+// Ye team member ka role aur module permissions define karta hai. Isse pata chalta hai user app ke kaunse sections access kar sakta hai.
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;

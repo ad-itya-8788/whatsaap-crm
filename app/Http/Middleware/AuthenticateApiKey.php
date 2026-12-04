@@ -1,5 +1,7 @@
 <?php
 
+// Ye file API key, workspace aur scopes verify karna ke liye hai.
+
 namespace App\Http\Middleware;
 
 use App\Models\ApiKey;

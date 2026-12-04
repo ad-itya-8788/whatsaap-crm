@@ -1,5 +1,7 @@
 <?php
 
+// Ye file WhatsApp button aur list messages validate aur format karna ke liye hai.
+
 namespace App\Support;
 
 use Illuminate\Support\Facades\Validator;

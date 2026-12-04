@@ -1,5 +1,7 @@
 <?php
 
+// Ye file due WhatsApp broadcasts dispatch karna ke liye hai.
+
 namespace App\Console\Commands;
 
 use App\Services\BroadcastService;

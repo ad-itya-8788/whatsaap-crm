@@ -1,5 +1,7 @@
 <?php
 
+// Ye file AI provider ko model aur embedding requests bhejna ke liye hai.
+
 namespace App\Services;
 
 use App\Exceptions\AiException;

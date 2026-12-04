@@ -1,5 +1,7 @@
 <?php
 
+// Ye chat ke ek incoming ya outgoing message ka record hai. Content, attachments, reply, reactions aur delivery status save karta hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

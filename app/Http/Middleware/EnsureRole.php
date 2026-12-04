@@ -1,5 +1,7 @@
 <?php
 
+// Ye file owner jaise required roles check karna ke liye hai.
+
 namespace App\Http\Middleware;
 
 use Closure;

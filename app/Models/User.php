@@ -1,5 +1,7 @@
 <?php
 
+// Ye workspace owner ya team member ka account hai. Login, profile, role aur workspace access ke liye use hota hai.
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -104,11 +106,6 @@ class User extends Authenticatable
     public function isOwner(): bool
     {
         try {
-            // Before the role migration, only an existing exact Owner assignment is trusted.
-            if (! array_key_exists('role_id', $this->getAttributes())) {
-                return $this->getRawOriginal('role') === 'owner';
-            }
-
             return $this->assignedRole?->slug === 'owner';
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);

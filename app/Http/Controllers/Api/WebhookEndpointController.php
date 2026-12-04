@@ -1,5 +1,7 @@
 <?php
 
+// Ye external URLs manage karta hai jahan CRM apne outbound webhook events bhejta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

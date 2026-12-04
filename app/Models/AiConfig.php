@@ -1,5 +1,7 @@
 <?php
 
+// Ye workspace ki AI settings ka record hai. AI provider, model aur auto-reply rules set karne ke kaam aata hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

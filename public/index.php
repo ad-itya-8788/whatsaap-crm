@@ -1,5 +1,7 @@
 <?php
 
+// Ye file Laravel web requests ka entry point ke liye hai.
+
 use Illuminate\Http\Request;
 
 define('LARAVEL_START', microtime(true));

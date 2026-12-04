@@ -1,5 +1,7 @@
 <?php
 
+// Ye file branding ki Laravel configuration ke liye hai.
+
 return [
     'name' => 'Aayojan AI Ping',
     'product' => 'Ping',

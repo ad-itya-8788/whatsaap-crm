@@ -1,5 +1,7 @@
 <?php
 
+// Ye CRM user ka alert record hai. Assignment jaise alerts aur unka read ya unread status track karta hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

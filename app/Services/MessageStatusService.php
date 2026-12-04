@@ -1,5 +1,7 @@
 <?php
 
+// Ye file Meta delivery updates apply aur buffer karna ke liye hai.
+
 namespace App\Services;
 
 use App\Models\BroadcastRecipient;
@@ -59,7 +61,21 @@ class MessageStatusService
                 $currentRank = $rank[$current->status] ?? 0;
                 $newRank = $rank[$status];
                 $older = $statusAt && $current->provider_timestamp && $statusAt->lt($current->provider_timestamp);
+                if ($statusAt && in_array($status, ['sent', 'delivered', 'read'], true)) {
+                    $meta = $current->meta ?? [];
+                    $key = $status.'_at';
+                    if (empty($meta[$key]) || $statusAt->lt(Carbon::parse($meta[$key]))) {
+                        $meta[$key] = $statusAt->toISOString();
+                        $current->meta = $meta;
+                    }
+                }
                 if ($newRank < $currentRank || ($older && $newRank <= $currentRank)) {
+                    if ($current->isDirty('meta')) {
+                        $current->save();
+
+                        return $current;
+                    }
+
                     return null;
                 }
 

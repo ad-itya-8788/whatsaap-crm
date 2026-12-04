@@ -1,5 +1,7 @@
 <?php
 
+// Ye file reverb ki Laravel configuration ke liye hai.
+
 return [
     'default' => env('REVERB_SERVER', 'reverb'),
 

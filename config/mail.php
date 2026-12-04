@@ -1,5 +1,7 @@
 <?php
 
+// Ye file mail ki Laravel configuration ke liye hai.
+
 return [
 
     /*

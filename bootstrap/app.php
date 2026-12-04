@@ -1,5 +1,7 @@
 <?php
 
+// Ye file Laravel startup, routes aur middleware ke liye hai.
+
 use App\Http\Middleware\EnsureAccountAccess;
 use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\EnsureConversationAccess;

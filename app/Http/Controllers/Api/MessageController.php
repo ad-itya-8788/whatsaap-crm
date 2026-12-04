@@ -1,5 +1,7 @@
 <?php
 
+// Ye chat history load karna, message send ya delete karna, reactions aur attachments kholna handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Exceptions\MetaApiException;
@@ -16,6 +18,7 @@ use App\Services\MessagingService;
 use App\Services\MetaCloudApiService;
 use App\Services\RealtimeBroadcaster;
 use App\Support\AccountContext;
+use App\Support\InboxResponseCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -57,7 +60,14 @@ class MessageController extends Controller
                 });
             }
 
-            return response()->json($query->cursorPaginate($perPage));
+            $ownerId = AccountContext::currentOwnerId();
+            if ($ownerId === null || app()->runningUnitTests() || $search !== '' || $request->filled('cursor') || $perPage !== 50) {
+                return response()->json($query->cursorPaginate($perPage));
+            }
+
+            $payload = InboxResponseCache::remember($ownerId, 'thread:'.$conversation->id, fn () => $query->cursorPaginate($perPage)->toArray());
+
+            return response()->json($payload);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye file external endpoint par CRM webhook deliver karna ke liye hai.
+
 namespace App\Jobs;
 
 use App\Models\WebhookEndpoint;

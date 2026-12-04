@@ -1,5 +1,7 @@
 <?php
 
+// Ye file signed-in user ki profile aur permissions format karna ke liye hai.
+
 namespace App\Support;
 
 use App\Models\User;

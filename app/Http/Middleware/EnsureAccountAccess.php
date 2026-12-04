@@ -1,5 +1,7 @@
 <?php
 
+// Ye file signed-in user ka workspace aur session verify karna ke liye hai.
+
 namespace App\Http\Middleware;
 
 use App\Support\AccountContext;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye file chat aur message permissions check karna ke liye hai.
+
 namespace App\Http\Middleware;
 
 use App\Models\Conversation;

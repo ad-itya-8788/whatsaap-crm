@@ -1,24 +1,35 @@
 <?php
 
+// Ye Inbox ki chat list, chat shuru karna, assignment, status, typing aur read receipts handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
+use App\Models\Message;
 use App\Models\User;
+use App\Models\WhatsappConfig;
 use App\Services\ConversationAssignmentService;
 use App\Services\InboundMediaMirror;
+use App\Services\MetaCloudApiService;
 use App\Services\RealtimeBroadcaster;
 use App\Support\AccountContext;
+use App\Support\InboxResponseCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
+
+use function Illuminate\Support\defer;
 
 class ConversationController extends Controller
 {
     public function __construct(
         private RealtimeBroadcaster $realtime,
         private ConversationAssignmentService $assignments,
+        private MetaCloudApiService $meta,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -102,8 +113,18 @@ class ConversationController extends Controller
             $query = $waitingFirst
                 ? $query->orderBy('last_inbound_at')->orderByDesc('updated_at')
                 : $query->orderByDesc('last_message_at')->orderByDesc('updated_at');
+            $query->orderByDesc('id');
 
-            return response()->json($query->orderByDesc('id')->paginate($perPage));
+            $ownerId = AccountContext::currentOwnerId();
+            if ($ownerId === null || app()->runningUnitTests() || ! $request->user()->isOwner()
+                || ! empty($search) || $status !== 'all' || $assigned !== 'all'
+                || $perPage !== 30 || $request->integer('page', 1) !== 1) {
+                return response()->json($query->paginate($perPage));
+            }
+
+            $payload = InboxResponseCache::remember($ownerId, 'owner-list', fn () => $query->paginate($perPage)->toArray());
+
+            return response()->json($payload);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -178,19 +199,116 @@ class ConversationController extends Controller
         }
     }
 
-    public function markRead(Conversation $conversation): JsonResponse
+    public function markRead(Request $request, Conversation $conversation): JsonResponse
     {
         try {
-            $changed = Conversation::query()->whereKey($conversation->id)
-                ->where('unread_count', '>', 0)->update(['unread_count' => 0]);
+            $throughId = $request->validate(['through_message_id' => ['sometimes', 'integer', 'min:1']])['through_message_id'] ?? null;
+            $user = $request->user();
+            [$message, $unread, $changed] = DB::transaction(function () use ($conversation, $throughId, $user) {
+                $locked = Conversation::query()->lockForUpdate()->findOrFail($conversation->id);
+                abort_unless($user->isOwner() || (int) $locked->assigned_agent_id === (int) $user->id, 404);
+                $incoming = Message::query()->where('conversation_id', $locked->id)->where('sender_type', 'customer');
+                if ($throughId) {
+                    abort_unless((clone $incoming)->whereKey($throughId)->exists(), 404);
+                }
+                $message = (clone $incoming)->whereNotNull('message_id')
+                    ->when($throughId, fn ($query) => $query->where('id', '<=', $throughId))
+                    ->latest('id')->first();
+                $unread = $throughId && $locked->unread_count
+                    ? min((int) $locked->unread_count, $incoming->where('id', '>', $throughId)->count())
+                    : 0;
+                $changed = (int) $locked->unread_count !== $unread;
+                if ($changed) {
+                    $locked->update(['unread_count' => $unread]);
+                }
+
+                return [$message, $unread, $changed];
+            });
             if ($changed) {
                 $this->realtime->conversationUpdated($conversation->fresh());
             }
 
-            return response()->json(['ok' => true]);
+            // Local read state is always cleared immediately; the Meta receipt is
+            // attempted after the response is flushed so a provider outage never
+            // blocks the inbox for the agent.
+            if ($message) {
+                defer(fn () => $this->syncCustomerReadReceipt($conversation, $message));
+            }
+
+            return response()->json(['ok' => true, 'unread_count' => $unread]);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
+        }
+    }
+
+    /**
+     * Send the customer-side blue-tick receipt for the latest inbound message.
+     *
+     * Meta only needs the most recent inbound wamid; sending it also marks all
+     * earlier messages as read. We store local and provider state in the
+     * message meta so repeated opens never produce duplicate requests.
+     */
+    private function syncCustomerReadReceipt(Conversation $conversation, Message $message): void
+    {
+        try {
+            $meta = is_array($message->meta) ? $message->meta : [];
+            if (! empty($meta['read_receipt_sent_at'])) {
+                return;
+            }
+            $readAt = $meta['read_at'] ?? now()->toIso8601String();
+
+            $phoneNumberId = (string) ($meta['phone_number_id'] ?? '');
+            $config = WhatsappConfig::query()
+                ->where('owner_id', $conversation->owner_id)
+                ->when($phoneNumberId !== '', fn ($query) => $query->where('phone_number_id', $phoneNumberId))
+                ->latest('id')
+                ->first();
+
+            if (! $config || $config->status !== 'connected' || ! $config->access_token || ! $config->phone_number_id) {
+                if (empty($meta['read_at'])) {
+                    $message->forceFill(['meta' => $meta + ['read_at' => $readAt]])->save();
+                }
+
+                return;
+            }
+
+            $lock = Cache::store('file')->lock(
+                'whatsapp:read-receipt:'.$conversation->owner_id.':'.$message->message_id,
+                10,
+            );
+
+            if (! $lock->get()) {
+                return;
+            }
+
+            try {
+                $fresh = Message::query()->where('owner_id', $conversation->owner_id)->whereKey($message->id)->first();
+                if (! $fresh || ! empty($fresh->meta['read_receipt_sent_at'])) {
+                    return;
+                }
+                $sent = $this->meta->markMessageRead($config, (string) $message->message_id);
+
+                $freshMeta = is_array($fresh->meta) ? $fresh->meta : [];
+                $freshMeta['read_at'] ??= $readAt;
+                if ($sent) {
+                    $freshMeta['read_receipt_sent_at'] = now()->toIso8601String();
+                    unset($freshMeta['read_receipt_error']);
+                } else {
+                    $freshMeta['read_receipt_attempted_at'] = now()->toIso8601String();
+                    $freshMeta['read_receipt_error'] = 'Meta did not confirm the read receipt.';
+                }
+                $fresh->forceFill(['meta' => $freshMeta])->save();
+            } finally {
+                $lock->release();
+            }
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            Log::warning('whatsapp.read_receipt.sync_failed', [
+                'conversation_id' => $conversation->id,
+                'owner_id' => $conversation->owner_id,
+                'exception_type' => $unexpectedError::class,
+            ]);
         }
     }
 

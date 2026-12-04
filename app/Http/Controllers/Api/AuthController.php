@@ -1,5 +1,7 @@
 <?php
 
+// Ye login, registration, logout, signed-in user ki details aur password reset handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

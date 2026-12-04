@@ -1,5 +1,7 @@
 <?php
 
+// Ye file AI knowledge chunks, embeddings aur context search ke liye hai.
+
 namespace App\Services;
 
 use App\Models\AiKnowledgeChunk;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye Settings ke enquiry test form ko existing API se connect karta hai. Yahan enquiry types load aur test enquiry submit hoti hai.
+
 namespace App\Http\Controllers;
 
 use App\Services\EnquiryMessagingService;

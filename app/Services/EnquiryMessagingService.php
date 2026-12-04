@@ -1,5 +1,7 @@
 <?php
 
+// Ye file enquiry se mapped WhatsApp message bhejna ke liye hai.
+
 namespace App\Services;
 
 use App\Exceptions\EnquiryApiException;

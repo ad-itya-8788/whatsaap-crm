@@ -1,5 +1,7 @@
 <?php
 
+// Ye file broadcast message recipient ko bhejna ke liye hai.
+
 namespace App\Jobs;
 
 use App\Exceptions\MessagingException;

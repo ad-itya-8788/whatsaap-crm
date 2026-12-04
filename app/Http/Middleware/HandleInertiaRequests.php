@@ -1,5 +1,7 @@
 <?php
 
+// Ye file React pages ke saath auth, branding aur realtime settings share karna ke liye hai.
+
 namespace App\Http\Middleware;
 
 use App\Support\SessionUser;

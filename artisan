@@ -1,6 +1,8 @@
 #!/usr/bin/env php
 <?php
 
+// Ye file Laravel commands chalane ka CLI entry point ke liye hai.
+
 use Symfony\Component\Console\Input\ArgvInput;
 
 define('LARAVEL_START', microtime(true));

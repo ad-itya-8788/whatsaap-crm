@@ -1,5 +1,7 @@
 <?php
 
+// Ye file Meta API ki error details ke liye hai.
+
 namespace App\Exceptions;
 
 use RuntimeException;

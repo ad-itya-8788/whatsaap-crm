@@ -1,5 +1,7 @@
 <?php
 
+// Ye AI knowledge base ka document hai. Iske content ko chunks mein baantkar AI ko jawab dene ke liye context milta hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

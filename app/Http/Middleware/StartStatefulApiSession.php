@@ -1,5 +1,7 @@
 <?php
 
+// Ye file browser API requests ke liye session start karna ke liye hai.
+
 namespace App\Http\Middleware;
 
 use Illuminate\Support\Facades\Auth;

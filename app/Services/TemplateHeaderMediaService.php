@@ -1,5 +1,7 @@
 <?php
 
+// Ye file reusable template header media store, preview aur upload karna ke liye hai.
+
 namespace App\Services;
 
 use App\Exceptions\MessagingException;

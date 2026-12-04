@@ -1,5 +1,7 @@
 <?php
 
+// Ye workspace ka team invite record hai. Invite link ka token, role, expiry aur acceptance track karne ke kaam aata hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

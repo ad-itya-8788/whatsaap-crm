@@ -1,5 +1,7 @@
 <?php
 
+// Ye kisi chat ke internal notes dekhna, add karna aur delete karna handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

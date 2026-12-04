@@ -1,5 +1,7 @@
 <?php
 
+// Ye file API requests ko WhatsApp messages aur statuses se link karna ke liye hai.
+
 namespace App\Services;
 
 use App\Models\ApiKey;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye file message reactions validate karna ke liye hai.
+
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;

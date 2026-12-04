@@ -1,5 +1,7 @@
 <?php
 
+// Ye file template media upload validate karna ke liye hai.
+
 namespace App\Http\Requests;
 
 use App\Support\WhatsappMedia;

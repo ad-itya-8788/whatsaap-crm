@@ -1,5 +1,7 @@
 <?php
 
+// Ye file authorized users ko live chat aur notification events bhejna ke liye hai.
+
 namespace App\Services;
 
 use App\Events\ConversationActivity;
@@ -15,6 +17,7 @@ use App\Models\Message;
 use App\Models\Notification;
 use App\Models\User;
 use App\Support\BackendExceptionLog;
+use App\Support\InboxResponseCache;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -211,9 +214,37 @@ class RealtimeBroadcaster
         }
     }
 
+    /**
+     * Invalidate the short-lived inbox response cache for this workspace.
+     *
+     * Every realtime event is a durable signal that the inbox changed, so a
+     * per-workspace version segment is enough to invalidate list and thread
+     * caches without tracking every filter combination.
+     */
+    private function bumpInboxCacheVersion(ShouldBroadcastNow $event): void
+    {
+        try {
+            // Typing/presence and notification events do not change persisted
+            // inbox data, so they must not evict list/thread response caches.
+            if ($event instanceof ConversationActivity || $event instanceof NotificationCreated) {
+                return;
+            }
+
+            $ownerId = property_exists($event, 'ownerId') ? (int) $event->ownerId : 0;
+            if ($ownerId <= 0 || app()->runningUnitTests()) {
+                return;
+            }
+
+            InboxResponseCache::invalidate($ownerId);
+        } catch (Throwable $error) {
+            BackendExceptionLog::write($error, __METHOD__);
+        }
+    }
+
     private function dispatch(ShouldBroadcastNow $event): bool
     {
         try {
+            $this->bumpInboxCacheVersion($event);
             event($event);
 
             return true;

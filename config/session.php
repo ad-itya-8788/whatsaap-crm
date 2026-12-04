@@ -1,5 +1,7 @@
 <?php
 
+// Ye file session ki Laravel configuration ke liye hai.
+
 use Illuminate\Support\Str;
 
 return [

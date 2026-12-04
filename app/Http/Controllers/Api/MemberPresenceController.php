@@ -1,5 +1,7 @@
 <?php
 
+// Ye team members ka online status dikhata hai aur unki recent activity update karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

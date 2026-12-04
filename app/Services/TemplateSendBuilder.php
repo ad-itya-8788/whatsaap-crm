@@ -1,5 +1,7 @@
 <?php
 
+// Ye file template variables se Meta send payload banana ke liye hai.
+
 namespace App\Services;
 
 use App\Models\MessageTemplate;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye file configured owner account setup ke liye hai.
+
 namespace Database\Seeders;
 
 use App\Models\Role;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye file CRM API endpoints, permissions aur webhook routes ke liye hai.
+
 use App\Http\Controllers\Api\AiController;
 use App\Http\Controllers\Api\ApiKeyController;
 use App\Http\Controllers\Api\ApiKeyIntegrationController;

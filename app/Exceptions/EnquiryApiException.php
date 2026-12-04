@@ -1,5 +1,7 @@
 <?php
 
+// Ye file enquiry API ki error details ke liye hai.
+
 namespace App\Exceptions;
 
 use RuntimeException;

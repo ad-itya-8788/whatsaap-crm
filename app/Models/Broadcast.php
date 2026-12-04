@@ -1,5 +1,7 @@
 <?php
 
+// Ye WhatsApp broadcast campaign ka record hai. Audience, template, schedule aur delivery counts manage karne ke kaam aata hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

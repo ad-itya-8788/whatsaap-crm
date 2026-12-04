@@ -1,4 +1,7 @@
 <?php
+
+// Ye Meta ka delivery update temporarily rakhta hai jab matching message abhi save nahi hua. Message milne par update apply hota hai.
+
 namespace App\Models;
 use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;

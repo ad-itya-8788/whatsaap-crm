@@ -1,5 +1,7 @@
 <?php
 
+// Ye external URL ka record hai jahan CRM ke selected events bheje jaate hain. Delivery attempts ka status bhi track karta hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

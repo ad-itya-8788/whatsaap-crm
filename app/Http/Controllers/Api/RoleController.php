@@ -1,5 +1,7 @@
 <?php
 
+// Ye workspace ke roles aur unke module permissions dekhna, banana, edit karna aur delete karna handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

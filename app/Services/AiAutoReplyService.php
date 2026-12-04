@@ -1,5 +1,7 @@
 <?php
 
+// Ye file AI auto-reply aur human handoff ke liye hai.
+
 namespace App\Services;
 
 use App\Models\AiConfig;

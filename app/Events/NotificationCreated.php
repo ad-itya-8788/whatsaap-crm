@@ -1,5 +1,7 @@
 <?php
 
+// Ye file naye CRM notification ka realtime update ke liye hai.
+
 namespace App\Events;
 
 use Illuminate\Broadcasting\PrivateChannel;

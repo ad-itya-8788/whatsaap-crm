@@ -1,5 +1,7 @@
 <?php
 
+// Ye Dashboard ke overview numbers, recent activity, campaign stats aur hourly message volume deta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

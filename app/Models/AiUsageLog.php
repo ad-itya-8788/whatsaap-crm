@@ -1,5 +1,7 @@
 <?php
 
+// Ye AI request ka usage record hai. Token count, provider aur success ya error AI usage reports mein dikhane ke kaam aate hain.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

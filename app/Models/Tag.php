@@ -1,5 +1,7 @@
 <?php
 
+// Ye contacts ko group ya filter karne ke liye lagaya gaya label hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

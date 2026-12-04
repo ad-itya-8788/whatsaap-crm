@@ -1,5 +1,7 @@
 <?php
 
+// Ye file broadcasting ki Laravel configuration ke liye hai.
+
 $publicHost = env('REVERB_HOST', 'localhost');
 $publicPort = env('REVERB_PORT', 8080);
 $publicScheme = env('REVERB_SCHEME', 'http');

@@ -1,5 +1,7 @@
 <?php
 
+// Ye file incoming attachments ki local copy save aur read karna ke liye hai.
+
 namespace App\Services;
 
 use App\Models\Message;

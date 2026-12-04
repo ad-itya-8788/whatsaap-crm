@@ -1,5 +1,7 @@
 <?php
 
+// Ye file CRM module permissions check karna ke liye hai.
+
 namespace App\Http\Middleware;
 
 use Closure;

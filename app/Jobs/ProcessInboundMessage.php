@@ -1,5 +1,7 @@
 <?php
 
+// Ye file incoming media, AI reply aur realtime retry process karna ke liye hai.
+
 namespace App\Jobs;
 
 use App\Models\Message;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye file cors ki Laravel configuration ke liye hai.
+
 return [
     'paths' => ['api/*', 'sanctum/csrf-cookie'],
     'allowed_methods' => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

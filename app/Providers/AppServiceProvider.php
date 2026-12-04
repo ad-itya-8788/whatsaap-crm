@@ -1,5 +1,7 @@
 <?php
 
+// Ye file app startup par model listeners aur rate limits register karna ke liye hai.
+
 namespace App\Providers;
 
 use App\Models\Conversation;

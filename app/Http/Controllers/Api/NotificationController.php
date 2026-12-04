@@ -1,5 +1,7 @@
 <?php
 
+// Ye notification list, unread count, popup aur browser alerts, aur mark-as-read actions handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

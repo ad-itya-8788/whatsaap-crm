@@ -10,6 +10,10 @@ services:
         value: stderr
       - key: LOG_LEVEL
         value: info
+      - key: CACHE_STORE
+        value: file
+      - key: QUEUE_CONNECTION
+        value: database
       - key: API_KEY_RATE_LIMIT_PER_MINUTE
         value: "600"
       - key: ENQUIRY_TEST_PER_PHONE_PER_HOUR

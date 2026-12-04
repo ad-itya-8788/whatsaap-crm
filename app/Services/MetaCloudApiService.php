@@ -1,5 +1,7 @@
 <?php
 
+// Ye file messages, media, templates aur read receipts ke liye Meta API calls ke liye hai.
+
 namespace App\Services;
 
 use App\Exceptions\MetaApiException;
@@ -1052,6 +1054,59 @@ class MetaCloudApiService
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
+        }
+    }
+
+    /**
+     * Tell Meta that the business has read the customer's latest inbound message.
+     *
+     * This is the only way to produce the customer-side blue ticks. It must be
+     * called only when an agent actually views the conversation, never on
+     * webhook receipt or inbox list loads.
+     */
+    public function markMessageRead(WhatsappConfig $config, string $wamid): bool
+    {
+        try {
+            if ($wamid === '' || ! $config->access_token || ! $config->phone_number_id) {
+                return false;
+            }
+
+            try {
+                $response = Http::withToken($config->access_token)
+                    ->connectTimeout(2)
+                    ->timeout(6)
+                    ->post($this->url($config->phone_number_id.'/messages'), [
+                        'messaging_product' => 'whatsapp',
+                        'status' => 'read',
+                        'message_id' => $wamid,
+                    ]);
+            } catch (ConnectionException $caughtException) {
+                BackendExceptionLog::write($caughtException, __METHOD__);
+                Log::warning('whatsapp.read_receipt.connection_failed', [
+                    'config_id' => $config->getKey(),
+                    'owner_id' => $config->owner_id,
+                ]);
+
+                return false;
+            }
+
+            if (! $response->successful()) {
+                Log::warning('whatsapp.read_receipt.rejected', [
+                    'config_id' => $config->getKey(),
+                    'owner_id' => $config->owner_id,
+                    'http_status' => $response->status(),
+                    'meta_code' => $response->json('error.code'),
+                    'fbtrace_id' => $response->json('error.fbtrace_id'),
+                ]);
+
+                return false;
+            }
+
+            return $response->json('success') !== false;
+        } catch (\Throwable $unexpectedError) {
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
+
+            return false;
         }
     }
 

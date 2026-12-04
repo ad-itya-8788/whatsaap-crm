@@ -1,4 +1,7 @@
 <?php
+
+// Ye workspace ke WhatsApp connection ka record hai. Phone Number ID aur credentials se Meta API requests sahi connection par jaati hain.
+
 namespace App\Models;
 use App\Models\Concerns\BelongsToAccount;
 use Illuminate\Database\Eloquent\Model;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye file services ki Laravel configuration ke liye hai.
+
 return [
 
     /*

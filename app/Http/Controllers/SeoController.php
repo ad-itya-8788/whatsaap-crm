@@ -1,5 +1,7 @@
 <?php
 
+// Ye public pages ke liye robots.txt aur sitemap banata hai, jisse search engines ko pata chalta hai kaunse pages index karne hain.
+
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Response;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye profile, avatar, password, sessions aur Inbox preferences handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

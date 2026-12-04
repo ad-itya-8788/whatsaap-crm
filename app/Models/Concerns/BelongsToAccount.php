@@ -1,5 +1,7 @@
 <?php
 
+// Ye shared trait owner_id ke through workspace data scope karta hai. Isse ek workspace ka data doosre workspace ki queries mein nahi aata.
+
 namespace App\Models\Concerns;
 
 use App\Models\User;

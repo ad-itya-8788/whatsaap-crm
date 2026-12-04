@@ -1,5 +1,7 @@
 <?php
 
+// Ye external integrations ke liye API key se contacts, chats, messages, enquiries aur broadcasts access karwata hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Exceptions\EnquiryApiException;

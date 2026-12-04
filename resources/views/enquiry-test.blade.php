@@ -1,4 +1,4 @@
-<!doctype html>
+{{-- Ye file Settings enquiry test form load karne wala Blade view ke liye hai. --}}<!doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8">

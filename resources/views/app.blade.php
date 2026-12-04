@@ -1,4 +1,4 @@
-<!doctype html>
+{{-- Ye file React app, assets aur metadata load karne wala main Blade layout ke liye hai. --}}<!doctype html>
 <html lang="en" data-mode="dark" data-theme="emerald">
   <head>
     @php

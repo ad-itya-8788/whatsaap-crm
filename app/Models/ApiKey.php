@@ -1,5 +1,7 @@
 <?php
 
+// Ye workspace ki external API key ka record hai. Key hash, scopes aur expiry se API access check hota hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

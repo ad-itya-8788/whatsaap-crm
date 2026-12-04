@@ -1,5 +1,7 @@
 <?php
 
+// Ye file message operation ki error details ke liye hai.
+
 namespace App\Exceptions;
 
 use App\Models\Message;

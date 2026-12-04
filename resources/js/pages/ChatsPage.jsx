@@ -48,6 +48,16 @@ function messageDate(message) {
   return date && !Number.isNaN(date.getTime()) ? date.toDateString() : ''
 }
 
+function newestViewedInboundId(messages, conversationId) {
+  let newest = 0
+  for (const message of messages) {
+    if (message.sender_type === 'customer' && String(message.conversation_id) === String(conversationId)) {
+      newest = Math.max(newest, Number(message.id) || 0)
+    }
+  }
+  return newest
+}
+
 function chronological(messages) {
   return [...messages].sort((left, right) => Number(left.id) - Number(right.id))
 }
@@ -430,12 +440,14 @@ export default function ChatsPage() {
       scrollToBottomRef.current = Boolean(node && node.scrollHeight - node.scrollTop - node.clientHeight < 120)
     }
 
-    const markConversationRead = async () => {
-      if (!markRead) return
+    const markConversationRead = async (viewedMessages) => {
+      if (!markRead || document.visibilityState !== 'visible' || selectedIdRef.current !== id) return
+      const throughMessageId = newestViewedInboundId(viewedMessages, id)
+      if (!throughMessageId) return
       try {
-        await api.post(`/api/app/conversations/${id}/read`, null, { signal: controller.signal })
+        const { data } = await api.post(`/api/app/conversations/${id}/read`, { through_message_id: throughMessageId }, { signal: controller.signal })
         dispatchInboxChanged({ conversationId: id })
-        setConversations((items) => items.map((item) => String(item.id) === String(id) ? { ...item, unread_count: 0 } : item))
+        setConversations((items) => items.map((item) => String(item.id) === String(id) ? { ...item, unread_count: data.unread_count } : item))
       } catch (requestError) {
         if (requestError.code !== 'ERR_CANCELED') toast.error(errorMessage(requestError, 'Unable to mark the conversation as read.'))
       }
@@ -444,7 +456,7 @@ export default function ChatsPage() {
     try {
       if (!cursor && !search && cachedSnapshot) {
         if (!background && isInboxCacheFresh(cachedSnapshot, MESSAGE_CACHE_TTL)) {
-          await markConversationRead()
+          await markConversationRead(cachedSnapshot.messages)
           return true
         }
 
@@ -480,7 +492,7 @@ export default function ChatsPage() {
         hasLoadedMessagesRef.current = true
         messagesCacheTrustedRef.current = true
         loadedMessageSearchRef.current = ''
-        await markConversationRead()
+        await markConversationRead(nextMessages)
         return true
       }
 
@@ -490,7 +502,7 @@ export default function ChatsPage() {
           messages: extractList(cached.data),
           cursor: { next: cached.data?.next_cursor || null, hasMore: Boolean(cached.data?.next_cursor) },
         })
-        await markConversationRead()
+        await markConversationRead(extractList(cached.data))
         return true
       }
 
@@ -530,7 +542,7 @@ export default function ChatsPage() {
         })
       }
 
-      await markConversationRead()
+      await markConversationRead(nextMessages)
       return true
     } catch (requestError) {
       if (requestError?.name === 'CanceledError' || requestError?.code === 'ERR_CANCELED') return false
@@ -629,13 +641,17 @@ export default function ChatsPage() {
 
   const markIncomingRead = useCallback((conversation) => {
     if (!conversation?.unread_count || String(conversation.id) !== selectedIdRef.current
-      || document.visibilityState !== 'visible' || readOnly || readRequestRef.current) return
+      || document.visibilityState !== 'visible' || readOnly) return
+    // Coalesce a burst and acknowledge only messages loaded in this thread.
+    window.clearTimeout(readRequestRef.current)
     readRequestRef.current = window.setTimeout(() => {
       readRequestRef.current = null
       if (String(conversation.id) !== selectedIdRef.current || document.visibilityState !== 'visible') return
       const id = conversation.id
-      api.post(`/api/app/conversations/${id}/read`).then(() => {
-        setConversations((items) => items.map((item) => String(item.id) === String(id) ? { ...item, unread_count: 0 } : item))
+      const throughMessageId = newestViewedInboundId(messagesRef.current, id)
+      if (!throughMessageId || messageSearchRef.current) return
+      api.post(`/api/app/conversations/${id}/read`, { through_message_id: throughMessageId }).then(({ data }) => {
+        setConversations((items) => items.map((item) => String(item.id) === String(id) ? { ...item, unread_count: data.unread_count } : item))
       }).catch(() => {})
     }, 150)
   }, [readOnly])
@@ -888,7 +904,9 @@ export default function ChatsPage() {
     if (!selectedId) return
     const timer = window.setTimeout(() => {
       loadMessages(selectedId, {
-        markRead: !readOnly && !debouncedMessageSearch && selectedUnreadRef.current > 0,
+        // Always confirm the read state when a thread is opened. The backend
+        // deduplicates Meta read receipts by wamid, so repeated opens are safe.
+        markRead: !readOnly && !debouncedMessageSearch,
       })
     }, 0)
     return () => {
@@ -897,6 +915,13 @@ export default function ChatsPage() {
       threadAbortRef.current = null
     }
   }, [debouncedMessageSearch, loadMessages, readOnly, selectedId])
+
+  useEffect(() => {
+    // A conversation opened from a URL or a filtered list may arrive before
+    // the thread load runs; mark it read as soon as its unread state is known.
+    if (!selected || !selectedUnreadCount) return
+    markIncomingRead(selected)
+  }, [selected?.id, selectedUnreadCount, markIncomingRead])
 
   useEffect(() => {
     if (!selectedId || (sidePanel !== 'notes' && sidePanel !== 'info')) return
@@ -1390,7 +1415,9 @@ export default function ChatsPage() {
       const failed = requestError.response?.data?.data
       if (failed?.id) applyMessages([failed])
       else failOptimisticMessage(optimistic.id)
-      sendAttemptRef.current = null
+      // If the network outcome is unknown, keep the idempotency key so the
+      // next retry replays the same attempt instead of sending twice.
+      if (requestError.response || failed) sendAttemptRef.current = null
       const message = errorMessage(requestError, 'Unable to send message. Please try again.')
       setThreadError(message)
       toast.error(message)

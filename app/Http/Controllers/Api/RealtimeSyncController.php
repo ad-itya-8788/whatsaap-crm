@@ -1,5 +1,7 @@
 <?php
 
+// Ye reconnect ya fallback sync ke waqt Inbox ko naye ya updated chats aur messages deta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

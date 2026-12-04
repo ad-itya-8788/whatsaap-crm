@@ -1,5 +1,7 @@
 <?php
 
+// Ye file browser pages aur web routes ke liye hai.
+
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\EnquiryTestProxyController;
 use App\Http\Controllers\SeoController;

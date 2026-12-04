@@ -1,5 +1,7 @@
 <?php
 
+// Ye Workspace page ko tags aur quick replies ka summary data deta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

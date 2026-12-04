@@ -1,5 +1,7 @@
 <?php
 
+// Ye file tests ke liye sample user records banana ke liye hai.
+
 namespace Database\Factories;
 
 use Illuminate\Database\Eloquent\Factories\Factory;

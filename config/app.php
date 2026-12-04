@@ -1,5 +1,7 @@
 <?php
 
+// Ye file app ki Laravel configuration ke liye hai.
+
 return [
 
     /*

@@ -1,5 +1,7 @@
 <?php
 
+// Ye WhatsApp message template ka record hai. Template content, header media aur Meta approval status save karta hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

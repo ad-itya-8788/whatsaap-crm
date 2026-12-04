@@ -1,5 +1,7 @@
 <?php
 
+// Ye file auth ki Laravel configuration ke liye hai.
+
 return [
 
     /*

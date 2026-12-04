@@ -1,5 +1,7 @@
 <?php
 
+// Ye file realtime events aur sync responses ka data format karna ke liye hai.
+
 namespace App\Services;
 
 use App\Models\Conversation;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye enquiry type ko WhatsApp template se jodta hai. API request ki fields ko template variables mein bharne ke kaam aata hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

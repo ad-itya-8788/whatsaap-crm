@@ -1,5 +1,7 @@
 <?php
 
+// Ye file user account active hai ya nahi check karna ke liye hai.
+
 namespace App\Http\Middleware;
 
 use Closure;

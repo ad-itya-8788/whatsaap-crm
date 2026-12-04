@@ -1,5 +1,7 @@
 <?php
 
+// Ye file AI replies aur drafts banana ke liye hai.
+
 namespace App\Services;
 
 use App\Exceptions\AiException;

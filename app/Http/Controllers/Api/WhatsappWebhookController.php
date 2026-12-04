@@ -1,5 +1,7 @@
 <?php
 
+// Ye Meta ke incoming webhooks verify karta hai aur messages, reactions, delivery updates aur template events handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
@@ -103,88 +105,22 @@ class WhatsappWebhookController extends Controller
                 return response()->json(['error' => 'Invalid webhook signature'], 403);
             }
 
-            try {
-                $connections = [];
-                foreach (($request->input('entry') ?? []) as $entry) {
-                    foreach (($entry['changes'] ?? []) as $change) {
-                        $value = $change['value'] ?? [];
-                        $field = $change['field'] ?? '';
-                        $wabaId = (string) ($entry['id'] ?? '');
-
-                        if (in_array($field, TemplateLifecycleService::WEBHOOK_FIELDS, true)) {
-                            $key = $wabaId.':';
-                            if (! array_key_exists($key, $connections)) {
-                                $connections[$key] = $this->resolveConnection($wabaId);
-                            }
-                            $config = $connections[$key];
-
-                            if ($config) {
-                                AccountContext::setOwnerId((int) $config->owner_id, $request);
-                                $this->templates->syncFromWebhook($config, $field, $value);
-                            }
-
-                            continue;
-                        }
-
-                        $phoneNumberId = (string) data_get($value, 'metadata.phone_number_id', '');
-                        if ($phoneNumberId === '') {
-                            continue;
-                        }
-
-                        $key = $wabaId.':'.$phoneNumberId;
-                        if (! array_key_exists($key, $connections)) {
-                            $connections[$key] = $this->resolveConnection($wabaId, $phoneNumberId);
-                        }
-                        $config = $connections[$key];
-
-                        if (! $config) {
-                            continue;
-                        }
-
-                        AccountContext::setOwnerId((int) $config->owner_id, $request);
-
-                        $resolvedAt = microtime(true);
-                        $contacts = collect($value['contacts'] ?? [])->keyBy('wa_id');
-                        foreach (($value['messages'] ?? []) as $messageData) {
-                            $this->ingestInbound(
-                                $messageData,
-                                $contacts->get($messageData['from'] ?? ''),
-                                $config,
-                                $receivedAt,
-                                $resolvedAt,
-                            );
-                        }
-
-                        foreach (($value['statuses'] ?? []) as $statusData) {
-                            $wamid = $statusData['id'] ?? null;
-                            if (! $wamid) {
-                                continue;
-                            }
-                            $matchingMessage = fn () => Message::where('message_id', $wamid)
-                                ->where('sender_type', '!=', 'customer')
-                                ->where(fn ($query) => $query->whereNull('meta->phone_number_id')
-                                    ->orWhere('meta->phone_number_id', $phoneNumberId))
-                                ->first();
-                            $message = $matchingMessage();
-                            if ($message) {
-                                $this->statuses->apply($message, $statusData);
-                            } else {
-                                $this->statuses->buffer($wamid, $statusData, $phoneNumberId);
-
-                                // The send request may have saved the provider ID while we buffered the event.
-                                $message = $matchingMessage();
-                                if ($message) {
-                                    $this->statuses->flushPending($message);
-                                }
-                            }
-                        }
+            $connections = [];
+            foreach (($request->input('entry') ?? []) as $entry) {
+                foreach (($entry['changes'] ?? []) as $change) {
+                    // One bad change must never fail the whole payload: Meta retries
+                    // failed webhook deliveries with exponential backoff, which is a
+                    // root cause of incoming messages appearing 40-50s late.
+                    try {
+                        $this->processChange($change, (string) ($entry['id'] ?? ''), $request, $connections, $receivedAt);
+                    } catch (\Throwable $changeError) {
+                        \App\Support\BackendExceptionLog::write($changeError, __METHOD__.'::change');
+                        Log::error('whatsapp.webhook.change_failed', [
+                            'field' => $change['field'] ?? null,
+                            'exception_type' => $changeError::class,
+                        ]);
                     }
                 }
-            } catch (\Throwable $e) {
-                \App\Support\BackendExceptionLog::write($e, __METHOD__);
-                Log::error('whatsapp.webhook.error', ['exception_type' => $e::class]);
-
-                return response()->json(['error' => 'Webhook processing failed'], 500);
             }
 
             return response()->json(['ok' => true]);
@@ -207,6 +143,7 @@ class WhatsappWebhookController extends Controller
             }
 
             $message = Message::query()
+                ->where('owner_id', $contact->owner_id)
                 ->where('message_id', $targetId)
                 ->whereHas('conversation', fn ($query) => $query->where('contact_id', $contact->id))
                 ->first();
@@ -263,7 +200,8 @@ class WhatsappWebhookController extends Controller
     {
         try {
             $wamid = $data['id'] ?? null;
-            if (! is_string($wamid) || $wamid === '' || Message::where('message_id', $wamid)->exists()) {
+            if (! is_string($wamid) || $wamid === ''
+                || Message::query()->where('owner_id', $config->owner_id)->where('message_id', $wamid)->exists()) {
                 return;
             }
 
@@ -352,7 +290,7 @@ class WhatsappWebhookController extends Controller
                 }, 3);
             } catch (QueryException $e) {
                 \App\Support\BackendExceptionLog::write($e, __METHOD__);
-                if (! $wamid || ! Message::where('message_id', $wamid)->exists()) {
+                if (! $wamid || ! Message::query()->where('owner_id', $config->owner_id)->where('message_id', $wamid)->exists()) {
                     throw $e;
                 }
 
@@ -361,54 +299,59 @@ class WhatsappWebhookController extends Controller
 
             DB::afterCommit(function () use ($message, $config, $text, $media, $providerAt, $receivedAt, $resolvedAt): void {
                 $committedAt = microtime(true);
-                try {
-                    $published = $this->realtime->messageCreated($message, $receivedAt, $message->getRelation('conversation'));
-                } catch (\Throwable $error) {
-                    Log::warning('whatsapp.inbound.publish_failed', [
-                        'message_id' => $message->id, 'owner_id' => $config->owner_id, 'exception_type' => $error::class,
-                    ]);
-                    $published = false;
-                }
-                Log::info('whatsapp.inbound.timeline', [
-                    'message_id' => $message->id,
-                    'owner_id' => $config->owner_id,
-                    'connection_id' => $config->id,
-                    'provider_at' => $providerAt?->toISOString(),
-                    'received_at' => $receivedAt,
-                    'provider_to_receipt_ms' => $providerAt ? (int) round(($receivedAt - $providerAt->getTimestamp()) * 1000) : null,
-                    'connection_resolved_at' => $resolvedAt,
-                    'committed_at' => $committedAt,
-                    'publish_finished_at' => microtime(true),
-                    'publish_succeeded' => $published,
-                ]);
-
-                $mirror = (bool) $media && $config->mirror_inbound_media !== false;
-                if (! $text && ! $mirror && $published) {
-                    return;
-                }
-
-                try {
-                    $newJob = fn (bool $autoReply, bool $mirrorMedia, bool $retryRealtime) => new ProcessInboundMessage(
-                        (int) $message->id, (int) $config->owner_id, (int) $config->id,
-                        (string) $config->phone_number_id, $autoReply, $mirrorMedia, $retryRealtime,
-                    );
-
-                    if (config('queue.default') === 'sync') {
-                        $job = $newJob((bool) $text, $mirror, ! $published);
-                        defer(fn () => dispatch_sync($job));
-                    } else {
-                        if ($text || ! $published) {
-                            dispatch($newJob((bool) $text, false, ! $published)->onQueue(config('queue.inbound_queue')));
-                        }
-                        if ($mirror) {
-                            dispatch($newJob(false, true, false));
-                        }
+                // Persist first, answer Meta immediately, then broadcast and
+                // run follow-up jobs after the response is flushed. This keeps
+                // the webhook inside Meta's timeout even when the database or
+                // Reverb is momentarily slow.
+                defer(fn () => AccountContext::runFor((int) $config->owner_id, function () use ($message, $config, $text, $media, $providerAt, $receivedAt, $resolvedAt, $committedAt): void {
+                    try {
+                        $published = $this->realtime->messageCreated($message, $receivedAt, $message->getRelation('conversation'));
+                    } catch (\Throwable $error) {
+                        Log::warning('whatsapp.inbound.publish_failed', [
+                            'message_id' => $message->id, 'owner_id' => $config->owner_id, 'exception_type' => $error::class,
+                        ]);
+                        $published = false;
                     }
-                } catch (\Throwable $error) {
-                    Log::warning('whatsapp.inbound.enqueue_failed', [
-                        'message_id' => $message->id, 'owner_id' => $config->owner_id, 'exception_type' => $error::class,
+                    Log::info('whatsapp.inbound.timeline', [
+                        'message_id' => $message->id,
+                        'owner_id' => $config->owner_id,
+                        'connection_id' => $config->id,
+                        'provider_at' => $providerAt?->toISOString(),
+                        'received_at' => $receivedAt,
+                        'provider_to_receipt_ms' => $providerAt ? (int) round(($receivedAt - $providerAt->getTimestamp()) * 1000) : null,
+                        'connection_resolved_at' => $resolvedAt,
+                        'committed_at' => $committedAt,
+                        'publish_finished_at' => microtime(true),
+                        'publish_succeeded' => $published,
                     ]);
-                }
+
+                    $mirror = (bool) $media && $config->mirror_inbound_media !== false;
+                    if (! $text && ! $mirror && $published) {
+                        return;
+                    }
+
+                    try {
+                        $newJob = fn (bool $autoReply, bool $mirrorMedia, bool $retryRealtime) => new ProcessInboundMessage(
+                            (int) $message->id, (int) $config->owner_id, (int) $config->id,
+                            (string) $config->phone_number_id, $autoReply, $mirrorMedia, $retryRealtime,
+                        );
+
+                        if (config('queue.default') === 'sync') {
+                            dispatch_sync($newJob((bool) $text, $mirror, ! $published));
+                        } else {
+                            if ($text || ! $published) {
+                                dispatch($newJob((bool) $text, false, ! $published)->onQueue(config('queue.inbound_queue')));
+                            }
+                            if ($mirror) {
+                                dispatch($newJob(false, true, false));
+                            }
+                        }
+                    } catch (\Throwable $error) {
+                        Log::warning('whatsapp.inbound.enqueue_failed', [
+                            'message_id' => $message->id, 'owner_id' => $config->owner_id, 'exception_type' => $error::class,
+                        ]);
+                    }
+                }));
             });
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);

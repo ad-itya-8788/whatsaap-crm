@@ -1,5 +1,7 @@
 <?php
 
+// Ye file WhatsApp messages bhejna aur local record manage karna ke liye hai.
+
 namespace App\Services;
 
 use App\Exceptions\MessagingException;

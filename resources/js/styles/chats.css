@@ -170,7 +170,8 @@
 .message-location > div { display: flex; flex: 1; flex-direction: column; min-width: 0; font-size: var(--fs-sm); }
 .message-location span { overflow: hidden; color: var(--muted); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
 .message-meta { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 3px; color: var(--muted); font-size: var(--fs-xs); }
-.status-label { display: inline-flex; color: var(--accent-ink); }
+.status-label { display: inline-flex; color: var(--muted); }
+.status-sent { color: var(--muted); }
 .status-delivered { color: var(--muted); }
 .status-failed { color: var(--danger); }
 .status-read { color: var(--info); }

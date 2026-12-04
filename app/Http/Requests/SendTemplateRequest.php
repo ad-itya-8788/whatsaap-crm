@@ -1,5 +1,7 @@
 <?php
 
+// Ye file template recipient aur send inputs validate karna ke liye hai.
+
 namespace App\Http\Requests;
 
 use App\Support\AccountContext;

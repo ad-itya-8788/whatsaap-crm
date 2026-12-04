@@ -1,5 +1,7 @@
 <?php
 
+// Ye file team invite endpoints ke liye hai.
+
 use App\Http\Controllers\Api\InvitationController;
 use Illuminate\Support\Facades\Route;
 

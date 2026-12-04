@@ -1,5 +1,7 @@
 <?php
 
+// Ye AI setup, playground, reply drafts, auto-reply controls, knowledge base aur usage reports handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Exceptions\AiException;

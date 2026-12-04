@@ -1,5 +1,7 @@
 <?php
 
+// Ye contacts ki list, search, create, edit, delete, tags, notes aur import/export handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

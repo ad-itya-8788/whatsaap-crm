@@ -1,5 +1,7 @@
 <?php
 
+// Ye kisi message par diya gaya emoji reaction hai. Isse pata chalta hai kisne message par react kiya.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

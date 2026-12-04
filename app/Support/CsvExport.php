@@ -1,5 +1,7 @@
 <?php
 
+// Ye file CRM records ko CSV mein format karna ke liye hai.
+
 namespace App\Support;
 
 class CsvExport

@@ -1,5 +1,7 @@
 <?php
 
+// Ye AI knowledge document ka chhota hissa hai. Iske text aur embedding se AI relevant information dhoondhta hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

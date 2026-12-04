@@ -1,5 +1,7 @@
 <?php
 
+// Ye file logging ki Laravel configuration ke liye hai.
+
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;

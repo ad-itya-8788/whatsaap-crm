@@ -1,5 +1,7 @@
 <?php
 
+// Ye saved quick replies ki list, create, edit aur delete actions handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

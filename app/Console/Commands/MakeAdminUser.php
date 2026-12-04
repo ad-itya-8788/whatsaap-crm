@@ -1,5 +1,7 @@
 <?php
 
+// Ye file admin ya owner account setup ke liye hai.
+
 namespace App\Console\Commands;
 
 use App\Models\User;

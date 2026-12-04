@@ -1,5 +1,7 @@
 <?php
 
+// Ye WhatsApp templates, header media, previews, Meta approval aur sync, aur contacts ko template bhejna handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Exceptions\MessagingException;

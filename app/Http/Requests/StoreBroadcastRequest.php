@@ -1,5 +1,7 @@
 <?php
 
+// Ye file broadcast template, audience aur schedule validate karna ke liye hai.
+
 namespace App\Http\Requests;
 
 use App\Support\AccountContext;

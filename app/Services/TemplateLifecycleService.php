@@ -1,5 +1,7 @@
 <?php
 
+// Ye file Meta template status updates sync karna ke liye hai.
+
 namespace App\Services;
 
 use App\Models\MessageTemplate;

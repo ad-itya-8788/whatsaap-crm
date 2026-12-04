@@ -1,5 +1,7 @@
 <?php
 
+// Ye file WhatsApp attachment type aur format rules ke liye hai.
+
 namespace App\Support;
 
 use Illuminate\Http\UploadedFile;

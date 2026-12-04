@@ -1,5 +1,7 @@
 <?php
 
+// Ye API se bheje gaye messages ki reports, filters aur CSV export handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

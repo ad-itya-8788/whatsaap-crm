@@ -1,5 +1,7 @@
 <?php
 
+// Ye file backend exceptions ko context ke saath log karna ke liye hai.
+
 namespace App\Support;
 
 use App\Exceptions\AiException;

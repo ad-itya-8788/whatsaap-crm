@@ -1,5 +1,7 @@
 <?php
 
+// Ye file Dashboard metrics, activity aur chart data ke liye hai.
+
 namespace App\Services;
 
 use App\Models\Contact;

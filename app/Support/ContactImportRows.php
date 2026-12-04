@@ -1,5 +1,7 @@
 <?php
 
+// Ye file contact import rows read aur prepare karna ke liye hai.
+
 namespace App\Support;
 
 use Generator;

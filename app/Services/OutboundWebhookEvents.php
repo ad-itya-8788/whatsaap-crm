@@ -1,5 +1,7 @@
 <?php
 
+// Ye file CRM changes se outbound webhook deliveries taiyar karna ke liye hai.
+
 namespace App\Services;
 
 use App\Jobs\DeliverOutboundWebhook;

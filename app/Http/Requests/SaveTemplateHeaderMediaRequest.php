@@ -1,5 +1,7 @@
 <?php
 
+// Ye file reusable template header media validate karna ke liye hai.
+
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;

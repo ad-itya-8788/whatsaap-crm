@@ -1,5 +1,7 @@
 <?php
 
+// Ye broadcast mein ek contact ka record hai. Uska message, template variables aur delivery status track karta hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

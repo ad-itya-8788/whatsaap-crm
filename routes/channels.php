@@ -1,5 +1,7 @@
 <?php
 
+// Ye file realtime private channels aur access rules ke liye hai.
+
 use Illuminate\Support\Facades\Broadcast;
 
 Broadcast::channel('inbox-activity.{ownerId}.{userId}', function ($user, $ownerId, $userId) {

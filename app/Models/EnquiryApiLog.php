@@ -1,5 +1,7 @@
 <?php
 
+// Ye API se aayi enquiry ya message request ka log hai. Request details, message status aur errors API Reports mein dikhte hain.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;

@@ -1,5 +1,7 @@
 <?php
 
+// Ye file campaign audience, recipients, scheduling aur retries ke liye hai.
+
 namespace App\Services;
 
 use App\Exceptions\MessagingException;

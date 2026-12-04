@@ -1,5 +1,7 @@
 <?php
 
+// Ye team invites banana, verify karna, accept karna aur revoke karna handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

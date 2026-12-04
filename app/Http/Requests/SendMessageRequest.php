@@ -1,5 +1,7 @@
 <?php
 
+// Ye file outgoing message aur attachments validate karna ke liye hai.
+
 namespace App\Http\Requests;
 
 use App\Support\AccountContext;

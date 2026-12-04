@@ -1,5 +1,7 @@
 <?php
 
+// Ye WhatsApp connection setup, status, health, registration verification aur inbound media settings handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;

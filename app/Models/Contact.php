@@ -1,5 +1,7 @@
 <?php
 
+// Ye CRM contact ka record hai. Naam, phone, WhatsApp details, tags aur uski chats dhoondhne ke kaam aata hai.
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToAccount;
