@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import BrandLogo from '../common/BrandLogo.jsx'
 import DeveloperAttribution from '../common/DeveloperAttribution.jsx'
 import BrowserNotificationsListener from '../common/BrowserNotificationsListener.jsx'
+import BrowserNotificationToggle from '../common/BrowserNotificationToggle.jsx'
 import NotificationPopupListener from '../common/NotificationPopupListener.jsx'
 import { PresenceHeartbeat } from '../common/MemberPresence.jsx'
 import Icon from '../common/Icon.jsx'
@@ -312,6 +313,7 @@ export default function AppLayout({ children }) {
               <span className="topbar-whatsapp-dot" aria-hidden="true" />
               <span className="text-truncate">{whatsapp?.configured || whatsapp ? accountLabel : 'WhatsApp status'}</span>
             </Link>}
+            {allowed('notifications') && allowed('inbox') && <BrowserNotificationToggle />}
             {allowed('notifications') && <Link className="topbar-control topbar-notifications" href="/notifications" title="Notifications" aria-current={location.pathname === '/notifications' ? 'page' : undefined} aria-label={`Notifications${notificationUnread ? `, ${notificationUnread} unread` : ''}`}>
               <Icon name="bell" size={17} />
               {notificationUnread > 0 && <span className="topbar-notification-count" aria-hidden="true">{notificationUnread > 99 ? '99+' : notificationUnread}</span>}

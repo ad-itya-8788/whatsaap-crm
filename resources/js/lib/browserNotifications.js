@@ -28,7 +28,7 @@ export function permission() {
 
 let workerRegistration
 
-function notificationWorker() {
+export function notificationWorker() {
   if (!window.isSecureContext || !navigator.serviceWorker) return null
   workerRegistration ??= navigator.serviceWorker.register('/notification-worker.js')
     .then(() => navigator.serviceWorker.ready)

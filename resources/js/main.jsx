@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from './context/AuthContext.jsx'
 import * as authPages from './pages/AuthPages.jsx'
 import { configurePageComponentPrefetcher, installWorkspaceNavigation, prefetchPageComponent } from './lib/navigation.js'
 import { hasModuleAccess } from './lib/moduleAccess.js'
+import { initializeAppInstall } from './lib/appInstall.js'
 import './styles/index.css'
 
 const workspacePages = import.meta.glob('./pages/*Page.jsx')
@@ -17,6 +18,7 @@ configurePageComponentPrefetcher((name) => {
   return loadPage()
 })
 installWorkspaceNavigation()
+initializeAppInstall()
 let workspaceLayout
 
 async function loadWorkspaceLayout() {

@@ -1113,59 +1113,6 @@ function TeamCard({ team, loading, error }) {
   )
 }
 
-function CampaignsCard({ campaigns, loading, error, onRetry }) {
-  if (!campaigns && !loading && !error) return null
-  if (loading || error || !campaigns) {
-    return (
-      <section className="dash-card">
-        <div className="dash-card-head">
-          <div><h2>Campaigns and automations</h2><p>In this period</p></div>
-          <Link className="dash-link" href="/broadcasts">Broadcasts</Link>
-        </div>
-        {error ? (
-          <div className="dash-chart-message is-error" role="alert">
-            {error} <button type="button" className="button button-sm button-secondary" onClick={onRetry}>Retry</button>
-          </div>
-        ) : (
-          <div className="loading-state loading-state--compact" role="status" aria-label="Loading campaign statistics">
-            <span className="dash-loading-spinner" aria-hidden="true" />
-            <span className="loading-state__title">Loading campaign statistics</span>
-          </div>
-        )}
-      </section>
-    )
-  }
-  const stats = [
-    ['Sent', campaigns.sent],
-    ['Delivered', campaigns.delivered],
-    ['Read', campaigns.read],
-    ['Failed', campaigns.failed],
-    ['Opted out', campaigns.optedOut],
-    ['Templates', campaigns.templates],
-  ]
-
-  return (
-    <section className="dash-card">
-      <div className="dash-card-head">
-        <div>
-          <h2>Campaigns and automations</h2>
-          <p>In this period</p>
-        </div>
-        <Link className="dash-link" href="/broadcasts">Broadcasts</Link>
-      </div>
-      <div className="dash-campaign-stats">
-        {stats.map(([label, value]) => (
-          <div key={label}><span>{label}</span><strong>{number(value)}</strong></div>
-        ))}
-      </div>
-      <ul className="dash-health-list">
-        <li><span>Automations</span><span className="is-unavailable">Not configured</span></li>
-        <li><span>Flows</span><span className="is-unavailable">Not configured</span></li>
-      </ul>
-    </section>
-  )
-}
-
 const QUICK_ACTIONS = [
   { href: '/contacts', icon: 'user', tone: 'green', label: 'New contact', detail: 'Add someone to your workspace' },
   { href: '/broadcasts/new', icon: 'radio', tone: 'blue', label: 'New broadcast', detail: 'Reach customers with a campaign' },
@@ -1210,16 +1157,12 @@ export default function DashboardPage() {
   const [metaAccountRefreshing, setMetaAccountRefreshing] = useState(false)
   const [metaAccountError, setMetaAccountError] = useState('')
   const cachedOverview = getCachedApiResponse('/api/app/dashboard/overview', { params: { days: range } })
-  const cachedCampaigns = getCachedApiResponse('/api/app/dashboard/campaigns', { params: { days: range } })
   const cachedActivity = getCachedApiResponse('/api/app/dashboard/activity', { params: { limit: 5 } })
   const [overview, setOverview] = useState(() => cachedOverview?.data ?? null)
   const [overviewRange, setOverviewRange] = useState(() => cachedOverview ? range : null)
-  const [campaigns, setCampaigns] = useState(() => cachedCampaigns?.data ?? null)
-  const [campaignsRange, setCampaignsRange] = useState(() => cachedCampaigns ? range : null)
   const [activity, setActivity] = useState(() => Array.isArray(cachedActivity?.data) ? cachedActivity.data.slice(0, 5) : [])
   const [activityLoading, setActivityLoading] = useState(() => !cachedActivity)
   const [overviewError, setOverviewError] = useState('')
-  const [campaignError, setCampaignError] = useState('')
   const [activityError, setActivityError] = useState('')
   const [volumeView, setVolumeView] = useState('days')
   const [hourlyVolume, setHourlyVolume] = useState([])
@@ -1282,23 +1225,6 @@ export default function DashboardPage() {
     }
   }, [range])
 
-  const loadCampaigns = useCallback(async (signal) => {
-    setCampaignError('')
-    try {
-      const { data } = await api.get('/api/app/dashboard/campaigns', {
-        signal, timeout: 30_000, params: { days: range },
-      })
-      if (!signal?.aborted) {
-        setCampaigns(data)
-        setCampaignsRange(range)
-      }
-    } catch (requestError) {
-      if (!signal?.aborted && requestError.code !== 'ERR_CANCELED') {
-        setCampaignError(errorMessage(requestError, 'Unable to load campaign statistics.'))
-      }
-    }
-  }, [range])
-
   const loadActivity = useCallback(async (signal, showLoading = false) => {
     if (showLoading) {
       setActivityLoading(true)
@@ -1349,10 +1275,7 @@ export default function DashboardPage() {
     const refresh = async () => {
       if (refreshing) return
       refreshing = true
-      await Promise.all([
-        loadOverview(controller.signal),
-        loadCampaigns(controller.signal),
-      ])
+      await loadOverview(controller.signal)
       refreshing = false
     }
     void refresh()
@@ -1363,7 +1286,7 @@ export default function DashboardPage() {
       controller.abort()
       window.clearInterval(timer)
     }
-  }, [loadCampaigns, loadOverview])
+  }, [loadOverview])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1388,9 +1311,6 @@ export default function DashboardPage() {
   const kpis = overview?.kpis || {}
   const volume = Array.isArray(overview?.volume?.series) ? overview.volume.series : []
   const onlineCount = (overview?.replies?.team || []).filter((member) => member.presence === 'online').length
-  const hasBroadcasts = Number(kpis.broadcastDelivered) > 0
-  const readRate = ratio(kpis.broadcastRead, kpis.broadcastDelivered)
-  const previousReadRate = ratio(kpis.broadcastReadPrevious, kpis.broadcastDeliveredPrevious)
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const firstName = user?.name?.split(' ')[0] || 'there'
@@ -1399,8 +1319,7 @@ export default function DashboardPage() {
     ? duration((Date.now() - new Date(overview.attention.oldestWaitingSince).getTime()) / 60000)
     : null
   const overviewLoading = !overviewError && overviewRange !== range
-  const campaignsLoading = !campaignError && campaignsRange !== range
-  const rangeLoading = overviewLoading || campaignsLoading || (volumeView === 'hours' && hourlyLoading)
+  const rangeLoading = overviewLoading || (volumeView === 'hours' && hourlyLoading)
 
   return (
     <div className="dash-page">
@@ -1529,32 +1448,6 @@ export default function DashboardPage() {
             <TeamCard team={overview?.replies?.team} loading={overviewLoading} error={Boolean(overviewError)} />
           </div>
 
-          <CampaignsCard
-            campaigns={campaigns}
-            loading={campaignsLoading}
-            error={campaignError}
-            onRetry={() => { void loadCampaigns() }}
-          />
-
-          {overview && hasBroadcasts && readRate !== null && (
-            <div className="dash-card dash-broadcast-summary">
-              <div>
-                <span>Broadcast read rate</span>
-                <strong>{percent(readRate)}</strong>
-                <small>{number(kpis.broadcastRead)} of {number(kpis.broadcastDelivered)} delivered messages read</small>
-              </div>
-              <div>
-                <span>Previous period</span>
-                <strong>{percent(previousReadRate)}</strong>
-                <small>{previousReadRate === null ? 'Comparison unavailable' : `vs previous ${range}d`}</small>
-              </div>
-              <div>
-                <span>Resolved conversations</span>
-                <strong>{number(kpis.resolved)}</strong>
-                <small>Closed in this period</small>
-              </div>
-            </div>
-          )}
           <QuickActions />
         </main>
         <aside className="dash-side">

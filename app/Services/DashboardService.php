@@ -34,35 +34,16 @@ class DashboardService
                     SUM(CASE WHEN status = 'closed' THEN 1 ELSE 0 END) as closed")
                 ->first();
 
-            $previous = DB::query()
-                ->selectSub(Conversation::query()->whereBetween('created_at', [$previousFrom, $previousTo])->selectRaw('COUNT(*)'), 'conversations')
-                ->selectSub(Conversation::query()->whereBetween('closed_at', [$previousFrom, $previousTo])->selectRaw('COUNT(*)'), 'resolved')
-                ->first();
-
-            $outbound = Message::query()
-                ->where('sender_type', 'agent')
-                ->whereBetween('created_at', [$previousFrom, $to])
-                ->selectRaw("SUM(CASE WHEN created_at >= ? AND status IN ('delivered', 'read') THEN 1 ELSE 0 END) as delivered,
-                    SUM(CASE WHEN created_at >= ? AND status = 'read' THEN 1 ELSE 0 END) as read_count,
-                    SUM(CASE WHEN created_at >= ? AND status = 'failed' THEN 1 ELSE 0 END) as failed,
-                    SUM(CASE WHEN created_at <= ? AND status IN ('delivered', 'read') THEN 1 ELSE 0 END) as previous_delivered,
-                    SUM(CASE WHEN created_at <= ? AND status = 'read' THEN 1 ELSE 0 END) as previous_read_count",
-                    [$from, $from, $from, $previousTo, $previousTo])
-                ->first();
+            $previousConversations = Conversation::query()
+                ->whereBetween('created_at', [$previousFrom, $previousTo])
+                ->count();
 
             return [
                 'days' => $days,
                 'generated_at' => now()->toIso8601String(),
                 'kpis' => [
                     'newConversations' => array_sum(array_column($volume, 'newConversations')),
-                    'newConversationsPrevious' => (int) $previous->conversations,
-                    'resolved' => array_sum(array_column($volume, 'resolved')),
-                    'resolvedPrevious' => (int) $previous->resolved,
-                    'broadcastDelivered' => (int) $outbound->delivered,
-                    'broadcastRead' => (int) $outbound->read_count,
-                    'broadcastDeliveredPrevious' => (int) $outbound->previous_delivered,
-                    'broadcastReadPrevious' => (int) $outbound->previous_read_count,
-                    'failedMessages' => (int) $outbound->failed,
+                    'newConversationsPrevious' => $previousConversations,
                     'messagesSentPrevious' => (int) $previousVolume->sum('outbound'),
                     'messagesReceivedPrevious' => (int) $previousVolume->sum('inbound'),
                     'failedMessagesPrevious' => (int) $previousVolume->sum('failed'),
@@ -244,58 +225,6 @@ class DashboardService
         }
     }
 
-    public function campaigns(int $days = 7): array
-    {
-        try {
-            [$from, $to] = $this->range($days);
-
-            $summary = Message::query()
-                ->where('sender_type', 'agent')
-                ->whereBetween('created_at', [$from, $to])
-                ->selectRaw("COUNT(*) as sent,
-                    COALESCE(SUM(CASE WHEN status IN ('delivered', 'read') THEN 1 ELSE 0 END), 0) as delivered,
-                    COALESCE(SUM(CASE WHEN status = 'read' THEN 1 ELSE 0 END), 0) as read_count,
-                    COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) as failed")
-                ->first();
-
-            $failures = Message::query()
-                ->with(['conversation:id,contact_id', 'conversation.contact:id,name,phone'])
-                ->where('status', 'failed')
-                ->latest()
-                ->limit(10)
-                ->get(['id', 'conversation_id', 'error_code', 'error_title', 'created_at'])
-                ->map(function (Message $message) {
-                    try {
-                        return [
-                            'id' => $message->id,
-                            'conversationId' => $message->conversation_id,
-                            'contact' => $message->conversation?->contact?->name
-                                ?: $message->conversation?->contact?->phone
-                                ?: 'Unknown contact',
-                            'error' => $message->error_title ?: $message->error_code,
-                            'timestamp' => $message->created_at?->toIso8601String(),
-                        ];
-                    } catch (\Throwable $unexpectedError) {
-                        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-                        throw $unexpectedError;
-                    }
-                })
-                ->all();
-
-            return [
-                'sent' => (int) $summary->sent,
-                'delivered' => (int) $summary->delivered,
-                'read' => (int) $summary->read_count,
-                'failed' => (int) $summary->failed,
-                'templates' => MessageTemplate::query()->count(),
-                'failures' => $failures,
-            ];
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
-
     public function team(?Carbon $from = null, ?Carbon $to = null): array
     {
         try {
@@ -426,12 +355,6 @@ class DashboardService
                 ->groupByRaw('DATE(created_at)')
                 ->pluck('total', 'day');
 
-            $resolved = Conversation::query()
-                ->whereBetween('closed_at', [$from, $to])
-                ->selectRaw('DATE(closed_at) as day, COUNT(*) as total')
-                ->groupByRaw('DATE(closed_at)')
-                ->pluck('total', 'day');
-
             $messages = $this->messageVolumeBy($from, $to, 'DATE(created_at)');
 
             $series = [];
@@ -442,7 +365,6 @@ class DashboardService
                 $series[] = [
                     'date' => $key,
                     'newConversations' => (int) ($conversations->get($key) ?? 0),
-                    'resolved' => (int) ($resolved->get($key) ?? 0),
                     'inbound' => (int) ($row->inbound ?? 0),
                     'outbound' => (int) ($row->outbound ?? 0),
                     'failed' => (int) ($row->failed ?? 0),

@@ -1,3 +1,6 @@
+.note-header-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.note-install-help { flex-basis: 100%; max-width: 32rem; color: var(--muted); font-size: var(--fs-sm); }
+
 .note-panel {
   overflow: hidden;
   border: 0;

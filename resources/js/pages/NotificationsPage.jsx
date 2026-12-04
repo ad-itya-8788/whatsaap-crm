@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from '@inertiajs/react'
 import api, { getCachedApiResponse } from '../api/client.js'
 import Icon from '../components/common/Icon.jsx'
@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { NotificationUnreadContext } from '../context/NotificationUnreadContext.js'
 import { hasModuleAccess } from '../lib/moduleAccess.js'
 import { notificationAppearance } from '../lib/notificationAppearance.js'
+import { appInstallState, promptAppInstall, subscribeToAppInstall } from '../lib/appInstall.js'
 import { errorMessage, extractList, extractPaginator, relativeTime } from '../lib/utils.js'
 
 function NotificationRow({ item, busy, canOpenInbox, markRead }) {
@@ -40,6 +41,40 @@ function NotificationSkeleton() {
       <span className="loading-state__title">Loading notifications</span>
       <span className="loading-state__message">Fetching your latest alerts.</span>
     </div>
+  )
+}
+
+function InstallAppButton() {
+  const state = useSyncExternalStore(subscribeToAppInstall, appInstallState)
+  const [showHelp, setShowHelp] = useState(false)
+
+  if (state === 'installed') return null
+
+  const install = async () => {
+    if (state !== 'ready') {
+      setShowHelp((visible) => !visible)
+      return
+    }
+    try {
+      await promptAppInstall()
+    } catch {
+      setShowHelp(true)
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className="button button-secondary" onClick={install} aria-expanded={state === 'manual' ? showHelp : undefined}>
+        <Icon name="download" size={16} /> Install as app
+      </button>
+      {showHelp && state === 'manual' && (
+        <div className="note-install-help">
+          {/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+            ? 'Open this page in Safari, tap Share, then choose Add to Home Screen.'
+            : 'Open your browser menu and choose Install app, Install this site as an app, or Add to Home screen if available.'}
+        </div>
+      )}
+    </>
   )
 }
 
@@ -141,11 +176,14 @@ export default function NotificationsPage() {
           <h1>Notifications</h1>
           <p>Updates from your team and conversations.</p>
         </div>
-        {!error && canMarkAll && (
-          <button type="button" className="button button-secondary" onClick={() => markRead()} disabled={busy || loading}>
-            <Icon name="checks" size={16} /> Mark all as read
-          </button>
-        )}
+        <div className="note-header-actions">
+          <InstallAppButton />
+          {!error && canMarkAll && (
+            <button type="button" className="button button-secondary" onClick={() => markRead()} disabled={busy || loading}>
+              <Icon name="checks" size={16} /> Mark all as read
+            </button>
+          )}
+        </div>
       </header>
 
       <section className="note-panel" aria-label="Notification history" aria-busy={loading}>

@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import api, { getCachedApiResponse } from '../api/client.js'
 import { ToastProvider, useToast } from '../components/common/ToastProvider.jsx'
 import NotificationsPage from './NotificationsPage.jsx'
+import { initializeAppInstall } from '../lib/appInstall.js'
 
 vi.mock('../api/client.js', () => ({
   default: { get: vi.fn(), post: vi.fn() },
@@ -66,6 +67,29 @@ it('renders cached notifications immediately while refreshing them', () => {
 
   expect(screen.getByRole('link', { name: 'Conversation assigned' })).toBeTruthy()
   expect(screen.queryByRole('status')).toBeNull()
+})
+
+it('shows browser installation steps when the native prompt is unavailable', async () => {
+  api.get.mockResolvedValue({ data: { data: [] } })
+  renderPage()
+  fireEvent.click(screen.getByRole('button', { name: 'Install as app' }))
+  expect(screen.getByText(/Open your browser menu and choose Install app/)).toBeTruthy()
+  await screen.findByText(/all caught up/)
+})
+
+it('retains a browser prompt fired before the Notifications page opens', async () => {
+  api.get.mockResolvedValue({ data: { data: [] } })
+  initializeAppInstall()
+  const event = new Event('beforeinstallprompt', { cancelable: true })
+  event.prompt = vi.fn().mockResolvedValue({ outcome: 'accepted' })
+  window.dispatchEvent(event)
+
+  renderPage()
+  fireEvent.click(screen.getByRole('button', { name: 'Install as app' }))
+  expect(event.prompt).toHaveBeenCalledOnce()
+  fireEvent(window, new Event('appinstalled'))
+  expect(screen.queryByRole('button', { name: 'Install as app' })).toBeNull()
+  await screen.findByText(/all caught up/)
 })
 
 function ToastTrigger() {

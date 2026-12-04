@@ -1,57 +1,14 @@
-import { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import { useToast } from './ToastProvider.jsx'
-import {
-  BROWSER_NOTIFY_EVENT,
-  isEnabled,
-  notificationsSupported,
-  permission,
-  requestPermission,
-  setEnabled,
-  showNotification,
-} from '../../lib/browserNotifications.js'
+import { notificationsSupported } from '../../lib/browserNotifications.js'
+import { useBrowserNotificationToggle } from './useBrowserNotificationToggle.js'
 
 export default function BrowserNotificationsCard() {
   const toast = useToast()
-  const [enabled, setEnabledState] = useState(isEnabled)
-  const [currentPermission, setCurrentPermission] = useState(permission)
+  const { enabled, currentPermission, busy, toggle, sendTest } = useBrowserNotificationToggle()
 
-  useEffect(() => {
-    const sync = () => {
-      setEnabledState(isEnabled())
-      setCurrentPermission(permission())
-    }
-    window.addEventListener(BROWSER_NOTIFY_EVENT, sync)
-    window.addEventListener('storage', sync)
-    return () => {
-      window.removeEventListener(BROWSER_NOTIFY_EVENT, sync)
-      window.removeEventListener('storage', sync)
-    }
-  }, [])
-
-  const toggle = async () => {
-    if (enabled) {
-      setEnabled(false)
-      setEnabledState(false)
-      toast.success('Browser notifications turned off.')
-      return
-    }
-
-    const result = await requestPermission()
-    setCurrentPermission(result)
-
-    if (result !== 'granted') {
-      toast.error('Browser permission is required before browser alerts can be shown.')
-      return
-    }
-
-    setEnabled(true)
-    setEnabledState(true)
-    toast.success('Browser notifications turned on.')
-  }
-
-  const sendTest = async () => {
-    const notification = await showNotification('Aayojan AI Ping', 'Browser notifications are working.', '/notifications')
+  const test = async () => {
+    const notification = await sendTest()
     if (!notification) toast.error('Allow browser notifications first.')
     else toast.success('Test notification sent.')
   }
@@ -73,7 +30,7 @@ export default function BrowserNotificationsCard() {
             type="button"
             className={`button ${enabled ? 'button-secondary' : 'button-primary'}`}
             onClick={toggle}
-            disabled={!notificationsSupported() || currentPermission === 'denied'}
+            disabled={busy || (!enabled && (!notificationsSupported() || currentPermission === 'denied'))}
           >
             <Icon name={enabled ? 'bell' : 'check'} size={14} /> {enabled ? 'Turn off' : 'Turn on'}
           </button>
@@ -81,7 +38,7 @@ export default function BrowserNotificationsCard() {
         {currentPermission === 'denied' ? (
           <div className="alert alert-error">Notifications are blocked in your browser settings. Allow this site, then reload.</div>
         ) : null}
-        <button type="button" className="button button-secondary" onClick={sendTest} disabled={!enabled}>Send test</button>
+        <button type="button" className="button button-secondary" onClick={test} disabled={!enabled || busy}>Send test</button>
       </div>
     </section>
   )
