@@ -141,7 +141,7 @@ class MessagingService
                         'reply_to_message_id' => $replyTo?->id,
                         'interactive_reply_id' => $data['interactive_reply_id'] ?? null,
                         'interactive_payload' => $data['interactive_payload'] ?? null,
-                        'meta' => $data['meta'] ?? null,
+                        'meta' => array_merge($data['meta'] ?? [], ['phone_number_id' => (string) $config->phone_number_id]),
                         'filename' => $data['filename'] ?? null,
                         'idempotency_key' => $idempotencyKey,
                         'idempotency_hash' => $idempotencyKey ? $idempotencyHash : null,

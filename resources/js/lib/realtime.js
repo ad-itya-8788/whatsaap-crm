@@ -10,9 +10,15 @@ function cookieValue(name) {
   return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : ''
 }
 
-function csrfToken() {
+function channelAuthHeaders() {
+  const cookie = cookieValue('XSRF-TOKEN')
   const meta = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
-  return meta || cookieValue('XSRF-TOKEN')
+
+  return {
+    Accept: 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+    ...(cookie ? { 'X-XSRF-TOKEN': cookie } : { 'X-CSRF-TOKEN': meta || '' }),
+  }
 }
 
 function config() {
@@ -51,13 +57,10 @@ function getEcho(settings) {
       forceTLS: settings.scheme === 'https',
       enabledTransports: ['ws', 'wss'],
       disableStats: true,
-      authEndpoint: '/broadcasting/auth',
-      auth: {
-        headers: {
-          Accept: 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-          'X-CSRF-TOKEN': csrfToken(),
-        },
+      channelAuthorization: {
+        endpoint: '/broadcasting/auth',
+        transport: 'ajax',
+        headersProvider: channelAuthHeaders,
       },
     })
   }
@@ -106,6 +109,14 @@ export function subscribeToRealtime(handlers = {}) {
         record.ready = false
         record.handlers.forEach((handler) => handler.onConnectionChange?.(false))
       }
+      record.resume = () => {
+        if (document.visibilityState !== 'visible' || record.ready) return
+        if (connection.state !== 'connected') {
+          echo.connector.pusher.connect?.()
+        } else if (!subscription.subscribed && !subscription.subscriptionPending) {
+          subscription.subscribe?.()
+        }
+      }
       record.onSubscriptionError = () => {
         record.ready = false
         record.handlers.forEach((handler) => handler.onConnectionChange?.(false))
@@ -113,6 +124,8 @@ export function subscribeToRealtime(handlers = {}) {
       subscription.bind('pusher:subscription_succeeded', record.onSubscribed)
       subscription.bind('pusher:subscription_error', record.onSubscriptionError)
       connection.bind('state_change', record.onStateChange)
+      document.addEventListener('visibilitychange', record.resume)
+      window.addEventListener('online', record.resume)
       channelSubscriptions.set(channelName, record)
 
       if (subscription.subscribed) record.onSubscribed()
@@ -134,6 +147,8 @@ export function subscribeToRealtime(handlers = {}) {
     record.subscription.unbind('pusher:subscription_succeeded', record.onSubscribed)
     record.subscription.unbind('pusher:subscription_error', record.onSubscriptionError)
     record.connection.unbind('state_change', record.onStateChange)
+    document.removeEventListener('visibilitychange', record.resume)
+    window.removeEventListener('online', record.resume)
     record.echo.leave(channelName)
     channelSubscriptions.delete(channelName)
     if (!channelSubscriptions.size) {

@@ -20,6 +20,11 @@ export REVERB_SCHEME="${REVERB_SCHEME:-https}"
 export REVERB_ALLOWED_ORIGINS="${REVERB_ALLOWED_ORIGINS:-${app_host%%:*}}"
 export REVERB_SERVER_HOST="${REVERB_SERVER_HOST:-127.0.0.1}"
 export REVERB_SERVER_PORT="${REVERB_SERVER_PORT:-8080}"
+if [[ "${RENDER_RUN_BACKGROUND:-true}" == true && "${RUN_REVERB:-true}" == true && "$1" == apache2-foreground ]]; then
+    export REVERB_PUBLISH_HOST="${REVERB_PUBLISH_HOST:-127.0.0.1}"
+    export REVERB_PUBLISH_PORT="${REVERB_PUBLISH_PORT:-$REVERB_SERVER_PORT}"
+    export REVERB_PUBLISH_SCHEME="${REVERB_PUBLISH_SCHEME:-http}"
+fi
 
 if [[ "${RENDER:-}" == true ]]; then
     export APP_DEBUG=false

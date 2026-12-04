@@ -23,16 +23,17 @@ class RealtimeBroadcaster
 {
     public function __construct(private RealtimePayload $payload) {}
 
-    public function messageCreated(Message $message): void
+    public function messageCreated(Message $message, ?float $webhookReceivedAt = null): bool
     {
         try {
             $conversation = $this->conversationFor($message);
-            $this->dispatch(new MessageCreated(
+            return $this->dispatch(new MessageCreated(
                 (int) $conversation->owner_id,
                 (int) $message->conversation_id,
                 $this->payload->message($message),
                 $this->payload->conversation($conversation),
                 $this->recipients($conversation),
+                $webhookReceivedAt,
             ));
         } catch (Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -209,16 +210,20 @@ class RealtimeBroadcaster
         }
     }
 
-    private function dispatch(ShouldBroadcastNow $event): void
+    private function dispatch(ShouldBroadcastNow $event): bool
     {
         try {
             event($event);
+
+            return true;
         } catch (Throwable $error) {
             BackendExceptionLog::write($error, __METHOD__);
             Log::warning('realtime.broadcast_failed', [
                 'event' => $event::class,
                 'exception_type' => $error::class,
             ]);
+
+            return false;
         }
     }
 }

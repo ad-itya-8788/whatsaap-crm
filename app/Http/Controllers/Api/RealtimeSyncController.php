@@ -43,6 +43,7 @@ class RealtimeSyncController extends Controller
                     ->where('conversation_id', $data['conversation_id'])
                     ->when(! $isAdmin, fn ($query) => $query->whereHas('conversation', fn ($conversation) => $conversation->where('assigned_agent_id', $userId)))
                     ->where('id', '>', $data['message_cursor'] ?? 0)
+                    ->where('updated_at', '<=', $serverTime)
                     ->where(function ($query) use ($data, $since) {
                         try {
                             if (! $since || ! empty($data['after_id'])) {
@@ -76,6 +77,7 @@ class RealtimeSyncController extends Controller
                     ->when($since, fn ($query) => $query->where('updated_at', '>=', $since))
                     ->when($since, fn ($query) => $query->orderBy('id'), fn ($query) => $query->orderByDesc('updated_at'))
                     ->where('id', '>', $data['conversation_cursor'] ?? 0)
+                    ->where('updated_at', '<=', $serverTime)
                     ->limit(101)
                     ->get();
             }

@@ -634,30 +634,49 @@ export default function ChatsPage() {
       const ids = conversationId && messagesConversationRef.current === conversationId
         ? messagesRef.current.map((message) => Number(message.id)).filter(Number.isFinite)
         : []
-      const { data } = await api.get('/api/app/realtime/sync', {
-        params: {
-          conversation_id: conversationId,
-          after_id: ids.length ? Math.max(...ids) : undefined,
-          since: realtimeSinceRef.current,
-        },
-      })
-      if (data.messages?.length) {
-        if (data.messages.some((message) => message.sender_type === 'customer') && !nearBottomRef.current) {
-          setNewMessagesAvailable(true)
-          setShowScrollToBottom(true)
-        }
-        data.messages.forEach((message) => applyInboxRealtimeEvent(inboxScope, 'message.updated', { message }, user))
-        applyMessages(data.messages, false, nearBottomRef.current)
-        dispatchInboxChanged({ conversationId, messagesChanged: true })
-      }
-      if (data.conversations?.length) {
-        data.conversations.forEach((conversation) => {
-          applyInboxRealtimeEvent(inboxScope, 'conversation.updated', { conversation }, user)
+      const since = realtimeSinceRef.current
+      let through
+      let messageCursor
+      let conversationCursor
+      let messagesChanged = false
+      let conversationsChanged = false
+      do {
+        const { data } = await api.get('/api/app/realtime/sync', {
+          params: {
+            conversation_id: conversationId,
+            after_id: ids.length ? Math.max(...ids) : undefined,
+            oldest_id: ids.length ? Math.min(...ids) : undefined,
+            since,
+            through,
+            message_cursor: messageCursor,
+            conversation_cursor: conversationCursor,
+            skip_messages: Boolean(through && !messageCursor),
+            skip_conversations: Boolean(through && !conversationCursor),
+          },
         })
-        applyConversations(data.conversations)
-        markIncomingRead(data.conversations.find((row) => String(row.id) === selectedIdRef.current))
-      }
-      if (data.server_time) realtimeSinceRef.current = data.server_time
+        through ??= data.server_time
+        messageCursor = data.next_message_cursor
+        conversationCursor = data.next_conversation_cursor
+        if (data.messages?.length) {
+          if (data.messages.some((message) => message.sender_type === 'customer') && !nearBottomRef.current) {
+            setNewMessagesAvailable(true)
+            setShowScrollToBottom(true)
+          }
+          data.messages.forEach((message) => applyInboxRealtimeEvent(inboxScope, 'message.updated', { message }, user))
+          applyMessages(data.messages, false, nearBottomRef.current)
+          messagesChanged = true
+        }
+        if (data.conversations?.length) {
+          conversationsChanged = true
+          data.conversations.forEach((conversation) => {
+            applyInboxRealtimeEvent(inboxScope, 'conversation.updated', { conversation }, user)
+          })
+          applyConversations(data.conversations)
+          markIncomingRead(data.conversations.find((row) => String(row.id) === selectedIdRef.current))
+        }
+      } while (messageCursor || conversationCursor)
+      if (through) realtimeSinceRef.current = through
+      if (messagesChanged || conversationsChanged) dispatchInboxChanged({ conversationId, messagesChanged })
     } catch {
       void 0
     } finally {
@@ -875,7 +894,7 @@ export default function ChatsPage() {
 
   useEffect(() => subscribeToRealtime({
     activityUserId: user?.id,
-      activityOwnerId: user?.account_owner_id,
+    activityOwnerId: user?.account_owner_id,
     onConversationActivity: receiveActivity,
     onConnectionChange: (ready) => {
       if (ready) hasConnectedRef.current = true
@@ -886,6 +905,16 @@ export default function ChatsPage() {
       if (!payload?.message) return void recoverRealtime()
       const isActiveConversation = String(payload.message.conversation_id) === String(selectedIdRef.current)
       const isNearBottom = nearBottomRef.current
+      if (typeof payload.webhook_received_at === 'number' && typeof performance.mark === 'function') {
+        const messageId = payload.message.id
+        const socketReceivedAt = Date.now()
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+          performance.clearMarks('wacrm:inbox-message')
+          performance.mark('wacrm:inbox-message', {
+            detail: { messageId, webhookReceivedAt: payload.webhook_received_at * 1000, socketReceivedAt, frameAt: Date.now() },
+          })
+        }))
+      }
       if (isActiveConversation && payload.message.sender_type === 'customer' && !isNearBottom) {
         setNewMessagesAvailable(true)
         setShowScrollToBottom(true)
@@ -895,7 +924,6 @@ export default function ChatsPage() {
         applyConversations(payload.conversation)
         if (payload.message?.sender_type === 'customer') markIncomingRead(payload.conversation)
       }
-      if (payload.message?.sender_type !== 'customer') return
     },
     onMessageUpdated: (payload) => {
       if (!payload?.message) return void recoverRealtime()
@@ -944,7 +972,7 @@ export default function ChatsPage() {
     onReconnected: () => {
       void recoverRealtime()
     },
-  }), [user?.id, user?.role, receiveActivity, applyConversations, applyMessages, recoverRealtime, removeConversationItems, removeMessageItems, markIncomingRead, loadConversations, loadMessages])
+  }), [user?.id, user?.account_owner_id, user?.role, receiveActivity, applyConversations, applyMessages, recoverRealtime, removeConversationItems, removeMessageItems, markIncomingRead, loadConversations, loadMessages])
 
   useEffect(() => {
     if (realtimeConnected || !hasConnectedRef.current) return undefined
@@ -956,6 +984,7 @@ export default function ChatsPage() {
     const recoverVisible = () => {
       if (document.visibilityState === 'visible') void recoverRealtime()
     }
+    if (!realtimeConnected) recoverVisible()
     const timer = realtimeConnected ? null : window.setInterval(recoverVisible, 5_000)
     document.addEventListener('visibilitychange', recoverVisible)
     return () => {

@@ -3,15 +3,21 @@
 namespace Tests\Feature;
 
 use App\Models\ApiKey;
+use App\Events\MessageCreated;
+use App\Jobs\ProcessInboundMessage;
 use App\Models\Broadcast;
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Models\Message;
 use App\Models\MessageTemplate;
 use App\Models\WhatsappConfig;
 use App\Models\Role;
 use App\Models\Tag;
 use App\Models\User;
 use Illuminate\Foundation\Testing\TestCase;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 
 class AccountIsolationTest extends TestCase
 {
@@ -165,7 +171,9 @@ class AccountIsolationTest extends TestCase
     public function test_signed_webhook_requires_a_matching_waba_and_phone_number(): void
     {
         $secret = bin2hex(random_bytes(16));
-        config(['services.whatsapp.app_secret' => $secret]);
+        config(['services.whatsapp.app_secret' => $secret, 'queue.default' => 'database']);
+        Bus::fake([ProcessInboundMessage::class]);
+        Event::fake([MessageCreated::class]);
 
         foreach ([$this->ownerA, $this->ownerB] as $owner) {
             WhatsappConfig::create([
@@ -204,9 +212,78 @@ class AccountIsolationTest extends TestCase
 
         $deliver($this->ownerA, $this->ownerB)->assertOk();
         $this->assertDatabaseMissing('messages', ['message_id' => 'wamid.workspace-test']);
+        DB::beginTransaction();
         $deliver($this->ownerA, $this->ownerA)->assertOk();
+        Event::assertNotDispatched(MessageCreated::class);
+        Bus::assertNotDispatched(ProcessInboundMessage::class);
+        DB::rollBack();
+        $this->assertDatabaseMissing('messages', ['message_id' => 'wamid.workspace-test']);
+
+        $deliver($this->ownerA, $this->ownerA)->assertOk();
+        $deliver($this->ownerA, $this->ownerA)->assertOk();
+        Event::assertDispatchedTimes(MessageCreated::class, 1);
+        Event::assertDispatched(MessageCreated::class, fn ($event) =>
+            $event->broadcastOn()[0]->name === 'private-inbox-activity.'.$this->ownerA->id.'.'.$this->ownerA->id
+        );
+        Bus::assertDispatchedTimes(ProcessInboundMessage::class, 1);
+        $this->assertDatabaseCount('messages', 1);
+        $this->assertDatabaseHas('conversations', ['owner_id' => $this->ownerA->id, 'unread_count' => 1]);
         $this->assertDatabaseHas('messages', ['message_id' => 'wamid.workspace-test', 'owner_id' => $this->ownerA->id]);
         $this->assertDatabaseMissing('messages', ['message_id' => 'wamid.workspace-test', 'owner_id' => $this->ownerB->id]);
+    }
+
+    public function test_status_webhook_updates_only_the_matching_connections_message(): void
+    {
+        $secret = bin2hex(random_bytes(16));
+        config(['services.whatsapp.app_secret' => $secret]);
+        foreach ([$this->ownerA, $this->ownerB] as $owner) {
+            $ownership = ['owner_id' => $owner->id];
+            $phoneId = (string) (1000 + $owner->id);
+            WhatsappConfig::create($ownership + [
+                'phone_number_id' => $phoneId, 'waba_id' => (string) (2000 + $owner->id),
+                'access_token' => bin2hex(random_bytes(16)), 'status' => 'connected',
+            ]);
+            $contact = Contact::create($ownership);
+            $chat = Conversation::create($ownership + ['contact_id' => $contact->id]);
+            Message::create($ownership + [
+                'conversation_id' => $chat->id, 'message_id' => 'wamid.status-test',
+                'sender_type' => 'agent', 'status' => 'sent', 'meta' => ['phone_number_id' => $phoneId],
+            ]);
+        }
+
+        $body = json_encode(['entry' => [[
+            'id' => (string) (2000 + $this->ownerA->id),
+            'changes' => [['field' => 'messages', 'value' => [
+                'metadata' => ['phone_number_id' => (string) (1000 + $this->ownerA->id)],
+                'statuses' => [['id' => 'wamid.status-test', 'status' => 'delivered', 'timestamp' => (string) now()->timestamp]],
+            ]]],
+        ]]], JSON_THROW_ON_ERROR);
+        $this->call('POST', '/api/whatsapp/webhook', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $body, $secret),
+        ], $body)->assertOk();
+
+        $this->assertDatabaseCount('messages', 2);
+        $this->assertDatabaseHas('messages', ['owner_id' => $this->ownerA->id, 'status' => 'delivered']);
+        $this->assertDatabaseHas('messages', ['owner_id' => $this->ownerB->id, 'status' => 'sent']);
+    }
+
+    public function test_private_reverb_channel_authorizes_only_its_workspace_member(): void
+    {
+        config([
+            'broadcasting.default' => 'reverb',
+            'broadcasting.connections.reverb.key' => 'test-key',
+            'broadcasting.connections.reverb.secret' => 'test-secret',
+            'broadcasting.connections.reverb.app_id' => 'test-app',
+        ]);
+        $user = $this->agentA;
+        $this->actingAs($user, 'web');
+        $this->postJson('/broadcasting/auth', [
+            'socket_id' => '123.456', 'channel_name' => "private-inbox-activity.{$this->ownerA->id}.{$user->id}",
+        ])->assertOk()->assertJsonStructure(['auth']);
+        $this->postJson('/broadcasting/auth', [
+            'socket_id' => '123.456', 'channel_name' => "private-inbox-activity.{$this->ownerB->id}.{$user->id}",
+        ])->assertForbidden();
     }
 
     public function test_member_avatar_is_served_only_inside_its_workspace(): void

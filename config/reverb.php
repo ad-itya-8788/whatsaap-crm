@@ -45,7 +45,11 @@ return [
                     'useTLS' => env('REVERB_SCHEME', 'http') === 'https',
                 ],
                 'allowed_origins' => array_values(array_filter(
-                    explode(',', (string) env('REVERB_ALLOWED_ORIGINS', '*')),
+                    array_map(static function (string $origin): string {
+                        $origin = trim($origin);
+
+                        return str_contains($origin, '://') ? (parse_url($origin, PHP_URL_HOST) ?: '') : rtrim($origin, '/');
+                    }, explode(',', (string) env('REVERB_ALLOWED_ORIGINS', '*'))),
                     'strlen',
                 )),
                 'ping_interval' => env('REVERB_APP_PING_INTERVAL', 60),

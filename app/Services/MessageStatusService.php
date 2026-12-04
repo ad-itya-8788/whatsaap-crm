@@ -87,7 +87,7 @@ class MessageStatusService
             });
 
             if ($changed) {
-                $this->realtime->messageStatusChanged($changed);
+                DB::afterCommit(fn () => $this->realtime->messageStatusChanged($changed));
             }
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -95,7 +95,7 @@ class MessageStatusService
         }
     }
 
-    public function buffer(string $wamid, array $statusData): void
+    public function buffer(string $wamid, array $statusData, string $phoneNumberId): void
     {
         try {
             $status = $statusData['status'] ?? null;
@@ -103,16 +103,9 @@ class MessageStatusService
                 return;
             }
 
-            $at = ! empty($statusData['timestamp']) ? Carbon::createFromTimestamp((int) $statusData['timestamp']) : null;
-            DB::transaction(function () use ($wamid, $status, $statusData, $at) {
-                ApiMessageTracking::applyProviderStatus($wamid, $status, [
-                    'provider_timestamp' => $at,
-                    'error_code' => $statusData['errors'][0]['code'] ?? null,
-                    'error_title' => $statusData['errors'][0]['title'] ?? null,
-                    'error_details' => $statusData['errors'][0]['message'] ?? ($statusData['errors'][0]['error_data']['details'] ?? null),
-                ]);
+            DB::transaction(function () use ($wamid, $status, $statusData, $phoneNumberId) {
                 PendingMessageStatus::updateOrCreate(
-                    ['wamid' => $wamid, 'status' => $status],
+                    ['wamid' => $wamid, 'status' => $status, 'phone_number_id' => $phoneNumberId],
                     [
                         'status_at' => ! empty($statusData['timestamp'])
                             ? Carbon::createFromTimestamp((int) $statusData['timestamp'])
@@ -138,6 +131,7 @@ class MessageStatusService
             }
 
             $pending = PendingMessageStatus::where('wamid', $message->message_id)
+                ->where('phone_number_id', $message->meta['phone_number_id'] ?? '')
                 ->orderBy('status_at')
                 ->get();
 

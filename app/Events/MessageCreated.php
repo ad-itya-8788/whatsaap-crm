@@ -13,6 +13,7 @@ class MessageCreated implements ShouldBroadcastNow
         public array $message,
         public array $conversation,
         public array $recipients = [],
+        public ?float $webhookReceivedAt = null,
     ) {}
 
     public function broadcastOn(): array
@@ -31,6 +32,7 @@ class MessageCreated implements ShouldBroadcastNow
             return [
                 'message' => $this->message,
                 'conversation' => $this->conversation,
+                ...($this->webhookReceivedAt === null ? [] : ['webhook_received_at' => $this->webhookReceivedAt]),
             ];
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);

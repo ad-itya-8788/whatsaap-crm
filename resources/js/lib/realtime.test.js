@@ -5,7 +5,8 @@ const realtimeMocks = vi.hoisted(() => ({ instance: null, channel: null }))
 
 vi.mock('laravel-echo', () => ({
   default: class {
-    constructor() {
+    constructor(options) {
+      this.options = options
       const subscriptionHandlers = new Map()
       const connectionHandlers = new Map()
       const subscription = {
@@ -66,4 +67,18 @@ it('shares a private channel and leaves it only after the final subscriber stops
   expect(realtimeMocks.instance.leave).toHaveBeenCalledTimes(1)
   expect(realtimeMocks.instance.disconnect).toHaveBeenCalledTimes(1)
   expect(realtimeMocks.channel.listeners.size).toBe(0)
+})
+
+it('authorizes private channels using the current encrypted XSRF cookie', () => {
+  document.cookie = 'XSRF-TOKEN=first%3D'
+  const stop = subscribeToRealtime({ activityUserId: 7, activityOwnerId: 1 })
+  const auth = realtimeMocks.instance.options.channelAuthorization
+  expect(auth.endpoint).toBe('/broadcasting/auth')
+  expect(auth.headersProvider()).toMatchObject({ 'X-XSRF-TOKEN': 'first=' })
+  expect(auth.headersProvider()).not.toHaveProperty('X-CSRF-TOKEN')
+
+  document.cookie = 'XSRF-TOKEN=refreshed'
+  expect(auth.headersProvider()['X-XSRF-TOKEN']).toBe('refreshed')
+  stop()
+  document.cookie = 'XSRF-TOKEN=; Max-Age=0'
 })

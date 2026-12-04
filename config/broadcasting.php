@@ -1,5 +1,10 @@
 <?php
 
+$publicHost = env('REVERB_HOST', 'localhost');
+$publicPort = env('REVERB_PORT', 8080);
+$publicScheme = env('REVERB_SCHEME', 'http');
+$publishScheme = env('REVERB_PUBLISH_SCHEME', $publicScheme);
+
 return [
     'default' => env('BROADCAST_CONNECTION', 'log'),
 
@@ -10,10 +15,15 @@ return [
             'secret' => env('REVERB_APP_SECRET'),
             'app_id' => env('REVERB_APP_ID'),
             'options' => [
-                'host' => env('REVERB_HOST', 'localhost'),
-                'port' => env('REVERB_PORT', 8080),
-                'scheme' => env('REVERB_SCHEME', 'http'),
-                'useTLS' => env('REVERB_SCHEME', 'http') === 'https',
+                'host' => env('REVERB_PUBLISH_HOST', $publicHost),
+                'port' => env('REVERB_PUBLISH_PORT', $publicPort),
+                'scheme' => $publishScheme,
+                'useTLS' => $publishScheme === 'https',
+            ],
+            'public' => ['host' => $publicHost, 'port' => $publicPort, 'scheme' => $publicScheme],
+            'client_options' => [
+                'connect_timeout' => 0.5,
+                'timeout' => 0.8,
             ],
         ],
 
