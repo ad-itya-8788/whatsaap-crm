@@ -17,9 +17,13 @@ trait BelongsToAccount
             static::addGlobalScope('account', function (Builder $builder): void {
                 try {
                     $ownerId = AccountContext::currentOwnerId();
-                    if ($ownerId !== null) {
-                        $builder->where($builder->getModel()->getTable().'.owner_id', $ownerId);
+                    if ($ownerId === null) {
+                        $builder->whereRaw('1 = 0');
+
+                        return;
                     }
+
+                    $builder->where($builder->getModel()->qualifyColumn('owner_id'), $ownerId);
                 } catch (\Throwable $unexpectedError) {
                     BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;
@@ -28,12 +32,11 @@ trait BelongsToAccount
 
             static::creating(function (Model $model): void {
                 try {
-                    if ($model->getAttribute('owner_id') === null) {
-                        $ownerId = AccountContext::currentOwnerId();
-                        if ($ownerId !== null) {
-                            $model->setAttribute('owner_id', $ownerId);
-                        }
-                    }
+                    $ownerId = AccountContext::currentOwnerId();
+                    $explicitOwner = $model->getAttribute('owner_id');
+                    abort_if($ownerId !== null && $explicitOwner !== null && (int) $explicitOwner !== $ownerId, 403);
+                    abort_unless($ownerId !== null || $explicitOwner !== null, 403);
+                    $model->setAttribute('owner_id', $ownerId ?? $explicitOwner);
                 } catch (\Throwable $unexpectedError) {
                     BackendExceptionLog::write($unexpectedError, __METHOD__);
                     throw $unexpectedError;

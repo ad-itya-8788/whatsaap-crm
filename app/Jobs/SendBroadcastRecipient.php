@@ -29,7 +29,12 @@ class SendBroadcastRecipient implements ShouldQueue
 
     public int $backoff = 30;
 
-    public function __construct(public int $recipientId) {}
+    public function __construct(
+        public int $recipientId,
+        public int $ownerId,
+        public ?int $connectionId,
+        public ?string $phoneNumberId,
+    ) {}
 
     public function middleware(): array
     {
@@ -44,21 +49,29 @@ class SendBroadcastRecipient implements ShouldQueue
     public function handle(MessagingService $messaging, BroadcastService $broadcasts): void
     {
         try {
-            $recipient = BroadcastRecipient::withoutGlobalScope('account')->with(['broadcast.template', 'contact'])->find($this->recipientId);
-
-            if (! $recipient || $recipient->status !== 'pending') {
+            $owner = isset($this->ownerId) ? \App\Models\User::find($this->ownerId) : null;
+            if (! $owner?->is_active || ! $owner->isOwner()) {
                 return;
             }
 
-            AccountContext::runFor((int) $recipient->owner_id, function () use ($recipient, $messaging, $broadcasts) {
+            AccountContext::runFor($this->ownerId, function () use ($messaging, $broadcasts) {
+                $recipient = BroadcastRecipient::with(['broadcast.template', 'contact'])->find($this->recipientId);
+                if (! $recipient || $recipient->status !== 'pending') {
+                    return;
+                }
+
                 $broadcast = $recipient->broadcast;
                 $template = $broadcast?->template;
                 $contact = $recipient->contact;
+                $config = \App\Models\WhatsappConfig::query()
+                    ->whereKey($this->connectionId)
+                    ->where('phone_number_id', $this->phoneNumberId)
+                    ->where('status', 'connected')->first();
                 $report = EnquiryApiLog::where('broadcast_recipient_id', $recipient->id)->first();
 
-                if (! $broadcast || ! $template || ! $contact) {
+                if (! $broadcast || ! $template || ! $contact || ! $config) {
                     DB::transaction(function () use ($recipient, $report) {
-                        $error = 'Broadcast, template, or contact is no longer available.';
+                        $error = 'Broadcast, template, contact, or WhatsApp connection is no longer available.';
                         if ($report) {
                             ApiMessageTracking::finish($report, null, $error, 'recipient_unavailable');
                         }
@@ -90,7 +103,7 @@ class SendBroadcastRecipient implements ShouldQueue
                         'header_text' => $personalization['header_text'] ?? null,
                         'button_params' => $personalization['button_params'] ?? [],
                         'idempotency_key' => $idempotencyKey,
-                    ], $broadcast->user_id, $template);
+                    ], $broadcast->user_id, $template, $config);
                 } catch (MessagingException $exception) {
                     BackendExceptionLog::write($exception, __METHOD__);
                     DB::transaction(function () use ($exception, $report, $recipient, $broadcasts, $broadcast) {

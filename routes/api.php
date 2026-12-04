@@ -50,6 +50,7 @@ Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
                 Route::put('/presence', [MemberPresenceController::class, 'update'])->middleware('throttle:15,1')->middleware('module:inbox,team');
                 Route::get('/contacts/export', [ContactController::class, 'export'])->middleware('module:contacts');
                 Route::post('/contacts/import', [ContactController::class, 'import'])->middleware('module:contacts');
+                Route::get('/member-avatars/{member}', [SettingsController::class, 'avatar'])->whereNumber('member');
                 Route::post('/profile', [SettingsController::class, 'updateProfile'])->middleware('module:settings');
                 Route::post('/password', [SettingsController::class, 'updatePassword'])->middleware('module:settings');
                 Route::get('/sessions', [SettingsController::class, 'sessions'])->middleware('module:settings');

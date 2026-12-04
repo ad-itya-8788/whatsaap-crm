@@ -15,6 +15,21 @@ use Illuminate\Validation\Rules\Password;
 
 class SettingsController extends Controller
 {
+    public function avatar(int $member)
+    {
+        $user = \App\Models\User::query()->inWorkspace(AccountContext::currentOwnerId())->findOrFail($member);
+        $path = $user->getRawOriginal('avatar_url');
+        abort_unless(is_string($path) && preg_match('~\A(?:private-avatars/[0-9]+/[0-9]+|avatars)/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp|gif)\z~i', $path), 404);
+
+        $disk = Storage::disk('local');
+        if (! $disk->exists($path) && str_starts_with($path, 'avatars/')) {
+            $disk = Storage::disk('public');
+        }
+        abort_unless($disk->exists($path), 404);
+
+        return $disk->response($path, null, ['X-Content-Type-Options' => 'nosniff']);
+    }
+
     public function updateProfile(Request $request): JsonResponse
     {
         try {
@@ -27,19 +42,24 @@ class SettingsController extends Controller
 
             $user = $request->user();
 
-            if ($request->boolean('remove_avatar') && $user->avatar_url) {
-                Storage::disk('public')->delete($user->avatar_url);
+            $oldPath = $user->getRawOriginal('avatar_url');
+            if ($request->boolean('remove_avatar')) {
                 $data['avatar_url'] = null;
             }
 
             if ($request->hasFile('avatar')) {
-                if ($user->avatar_url) {
-                    Storage::disk('public')->delete($user->avatar_url);
-                }
-                $data['avatar_url'] = $request->file('avatar')->store('avatars', 'public');
+                $directory = 'private-avatars/'.AccountContext::currentOwnerId().'/'.$user->id;
+                $data['avatar_url'] = $request->file('avatar')->store($directory, 'local');
+                abort_unless($data['avatar_url'], 503);
             }
 
             $user->update($data);
+            if (array_key_exists('avatar_url', $data) && $oldPath) {
+                Storage::disk('local')->delete($oldPath);
+                if (str_starts_with($oldPath, 'avatars/')) {
+                    Storage::disk('public')->delete($oldPath);
+                }
+            }
 
             return response()->json(['user' => SessionUser::payload($user)]);
         } catch (\Throwable $unexpectedError) {

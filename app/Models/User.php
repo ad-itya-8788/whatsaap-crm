@@ -45,6 +45,22 @@ class User extends Authenticatable
         }
     }
 
+    public function getAvatarUrlAttribute(?string $path): ?string
+    {
+        return $path ? '/api/app/member-avatars/'.$this->id : null;
+    }
+
+    public function scopeInWorkspace(\Illuminate\Database\Eloquent\Builder $query, ?int $ownerId): \Illuminate\Database\Eloquent\Builder
+    {
+        if ($ownerId === null) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(fn ($members) => $members->whereKey($ownerId)
+            ->orWhere(fn ($team) => $team->where('users.owner_id', $ownerId)
+                ->whereHas('assignedRole', fn ($role) => $role->where('slug', '!=', 'owner')->visibleTo($ownerId))));
+    }
+
     public function assignedRole(): \Illuminate\Database\Eloquent\Relations\BelongsTo
     {
         try {

@@ -112,17 +112,6 @@ return new class extends Migration
 
     private function legacyOwnerId(): ?int
     {
-        $configured = config('account.legacy_owner_id');
-        if ($configured !== null && $configured !== '') {
-            $ownerId = (int) $configured;
-            $ownerRoleId = DB::table('roles')->where('slug', 'owner')->value('id');
-            if (! DB::table('users')->where('id', $ownerId)->where('is_active', true)->where('role_id', $ownerRoleId)->exists()) {
-                throw new RuntimeException("LEGACY_OWNER_ID={$ownerId} is not an active business owner.");
-            }
-
-            return $ownerId;
-        }
-
         $ownerRoleId = DB::table('roles')->where('slug', 'owner')->value('id');
         $owners = $ownerRoleId ? DB::table('users')->where('role_id', $ownerRoleId)->pluck('id') : collect();
 
@@ -130,24 +119,26 @@ return new class extends Migration
             return (int) $owners->first();
         }
 
-        if (! $this->hasLegacyAccountData()) {
-            return null;
-        }
-
-        throw new RuntimeException(
-            'Multiple or missing owner accounts were found. Set LEGACY_OWNER_ID to the confirmed legacy owner user ID before running this migration.'
-        );
-    }
-
-    private function hasLegacyAccountData(): bool
-    {
-        foreach (['users', 'account_invitations', 'whatsapp_configs', 'contacts', 'tags', 'message_templates', 'conversations', 'messages', 'broadcasts', 'api_keys', 'crm_settings'] as $table) {
-            if (Schema::hasTable($table) && DB::table($table)->exists()) {
-                return true;
+        $unmapped = [];
+        foreach (['users', 'roles', 'account_invitations', 'crm_settings', ...self::OWNED_TABLES] as $table) {
+            $query = DB::table($table)->whereNull('owner_id');
+            if ($table === 'users') {
+                $query->where(fn ($users) => $users->whereNull('role_id')->orWhere('role_id', '!=', $ownerRoleId));
+            }
+            if ($table === 'roles') {
+                $query->whereNotIn('slug', ['owner', 'agent', 'viewer']);
+            }
+            $count = $query->count();
+            if ($count > 0) {
+                $unmapped[$table] = $count;
             }
         }
 
-        return false;
+        if ($unmapped !== []) {
+            throw new RuntimeException('Workspace ownership requires verified per-record mapping. Unmapped counts: '.json_encode($unmapped));
+        }
+
+        return null;
     }
 
     private function backfillLegacyOwner(int $ownerId): void
@@ -155,12 +146,12 @@ return new class extends Migration
         $ownerRoleId = DB::table('roles')->where('slug', 'owner')->value('id');
 
         if (Schema::hasTable('users') && Schema::hasColumn('users', 'owner_id')) {
-            DB::table('users')->whereNotNull('role_id')->where('role_id', '!=', $ownerRoleId)->update(['owner_id' => $ownerId]);
+            DB::table('users')->whereNull('owner_id')->whereNotNull('role_id')->where('role_id', '!=', $ownerRoleId)->update(['owner_id' => $ownerId]);
             DB::table('users')->where('role_id', $ownerRoleId)->update(['owner_id' => null]);
         }
 
         if (Schema::hasTable('roles') && Schema::hasColumn('roles', 'owner_id')) {
-            DB::table('roles')->whereNotIn('slug', ['owner', 'agent', 'viewer'])->update(['owner_id' => $ownerId]);
+            DB::table('roles')->whereNull('owner_id')->whereNotIn('slug', ['owner', 'agent', 'viewer'])->update(['owner_id' => $ownerId]);
         }
 
         foreach (['account_invitations', 'crm_settings', ...self::OWNED_TABLES] as $table) {
@@ -241,7 +232,7 @@ return new class extends Migration
 
         if ($duplicates->isNotEmpty()) {
             throw new RuntimeException(
-                "Ambiguous {$label} rows exist in {$table}. Review these rows before enforcing account ownership: ".$duplicates->toJson()
+                "Ambiguous {$label} rows exist in {$table}. Review the affected records before enforcing account ownership."
             );
         }
     }
@@ -278,6 +269,9 @@ return new class extends Migration
         $this->dropIndexIfExists('message_templates', 'message_templates_name_language_unique');
         $this->addUniqueIfMissing('message_templates', ['owner_id', 'name', 'language'], 'message_templates_owner_name_language_unique');
 
+        if (! Schema::hasIndex('conversations', 'conversations_contact_lookup_index')) {
+            Schema::table('conversations', fn (Blueprint $blueprint) => $blueprint->index('contact_id', 'conversations_contact_lookup_index'));
+        }
         $this->dropIndexIfExists('conversations', 'conversations_contact_id_unique');
         $this->addUniqueIfMissing('conversations', ['owner_id', 'contact_id'], 'conversations_owner_contact_unique');
 

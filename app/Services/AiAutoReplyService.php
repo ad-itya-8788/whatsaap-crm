@@ -112,7 +112,7 @@ class AiAutoReplyService
     {
         try {
             $agent = User::query()->where('is_active', true)
-                ->where(fn ($account) => $account->whereKey($conversation->owner_id)->orWhere('owner_id', $conversation->owner_id))
+                ->inWorkspace($conversation->owner_id)
                 ->whereHas('assignedRole', fn ($role) => $role->where('slug', 'owner')->orWhereJsonContains('module_access', 'inbox'))
                 ->find($config->handoff_agent_id);
             $summary = 'The AI assistant requested human follow-up.';

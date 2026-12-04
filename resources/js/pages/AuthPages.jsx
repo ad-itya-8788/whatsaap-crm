@@ -57,7 +57,7 @@ export function LoginPage() {
         </div>
         <button className="button button-primary button-block" disabled={saving}>{saving ? 'Signing in...' : 'Sign in'}</button>
       </form>
-      <Link className="button button-secondary button-block ping-login-register" href="/register">Create an account</Link>
+      <Link className="button button-primary button-block ping-login-register" href="/register">Create an account</Link>
     </LoginExperience>
   )
 }
@@ -84,12 +84,12 @@ export function RegisterPage() {
   }
 
   return (
-    <AuthShell
+    <LoginExperience
       title="Create your account"
       subtitle="Start a new WhatsApp CRM workspace for your business."
       footer={<>Already have an account? <Link href="/login">Sign in</Link></>}
     >
-      <form className="auth-form" onSubmit={submit}>
+      <form className="auth-form ping-login-form" onSubmit={submit}>
         {error && <div className="alert alert-error" role="alert">{error}</div>}
         <div className="field">
           <label className="field-label" htmlFor="register-name">Your name</label>
@@ -112,7 +112,7 @@ export function RegisterPage() {
         </div>
         <button className="button button-primary button-block" disabled={saving}>{saving ? 'Creating account...' : 'Create account'}</button>
       </form>
-    </AuthShell>
+    </LoginExperience>
   )
 }
 

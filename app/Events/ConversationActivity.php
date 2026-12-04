@@ -7,12 +7,12 @@ use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 
 class ConversationActivity implements ShouldBroadcastNow
 {
-    public function __construct(private array $recipients, private array $activity) {}
+    public function __construct(public int $ownerId, private array $recipients, private array $activity) {}
 
     public function broadcastOn(): array
     {
         try {
-            return array_map(fn ($id) => new PrivateChannel("inbox-activity.{$id}"), $this->recipients);
+            return array_map(fn ($id) => new PrivateChannel("inbox-activity.{$this->ownerId}.{$id}"), $this->recipients);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

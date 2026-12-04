@@ -28,7 +28,8 @@ class Role extends Model
     public function scopeVisibleTo(Builder $query, int $ownerId): Builder
     {
         try {
-            return $query->where(fn (Builder $inner) => $inner->whereNull('owner_id')->orWhere('owner_id', $ownerId));
+            return $query->where(fn (Builder $inner) => $inner->where('owner_id', $ownerId)
+                ->orWhere(fn (Builder $shared) => $shared->whereNull('owner_id')->whereIn('slug', ['owner', 'agent', 'viewer'])));
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

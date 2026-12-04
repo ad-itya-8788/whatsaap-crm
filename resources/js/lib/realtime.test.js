@@ -46,8 +46,8 @@ beforeEach(() => {
 it('shares a private channel and leaves it only after the final subscriber stops', () => {
   const firstMessage = vi.fn()
   const secondMessage = vi.fn()
-  const stopFirst = subscribeToRealtime({ activityUserId: 7, onMessageCreated: firstMessage })
-  const stopSecond = subscribeToRealtime({ activityUserId: 7, onMessageCreated: secondMessage })
+  const stopFirst = subscribeToRealtime({ activityUserId: 7, activityOwnerId: 1, onMessageCreated: firstMessage })
+  const stopSecond = subscribeToRealtime({ activityUserId: 7, activityOwnerId: 1, onMessageCreated: secondMessage })
 
   expect(realtimeMocks.instance.private).toHaveBeenCalledTimes(1)
   expect(realtimeMocks.channel.listeners.size).toBe(8)

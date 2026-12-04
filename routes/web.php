@@ -78,7 +78,7 @@ Route::get('/join/{token}', fn (string $token) => Inertia::render('InviteJoinPag
     'inviteToken' => $token,
 ]));
 
-Route::prefix('settings/enquiry-test')->group(function () {
+Route::prefix('settings/enquiry-test')->middleware(['auth', 'active', 'account', 'role:owner', 'module:settings'])->group(function () {
     try {
         Route::view('/', 'enquiry-test')->middleware('throttle:school-enquiry-read');
         Route::get('/types', [EnquiryTestProxyController::class, 'types'])->middleware('throttle:school-enquiry-read');

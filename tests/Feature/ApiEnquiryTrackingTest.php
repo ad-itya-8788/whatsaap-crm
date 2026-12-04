@@ -18,6 +18,8 @@ class ApiEnquiryTrackingTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        \App\Support\AccountContext::setOwnerId(1);
         config([
             'database.default' => 'sqlite',
             'database.connections.sqlite.url' => null,

@@ -23,8 +23,10 @@ class DeliverOutboundWebhook implements ShouldQueue
     public function handle(OutboundWebhookTarget $target): void
     {
         try {
-            $endpoint = WebhookEndpoint::withoutGlobalScope('account')->find($this->endpointId);
-            if (! $endpoint) {
+            $endpoint = WebhookEndpoint::withoutGlobalScope('account')
+                ->where('owner_id', $this->event['account_id'] ?? null)->find($this->endpointId);
+            $owner = $endpoint ? \App\Models\User::find($endpoint->owner_id) : null;
+            if (! $owner?->is_active || ! $owner->isOwner()) {
                 return;
             }
 

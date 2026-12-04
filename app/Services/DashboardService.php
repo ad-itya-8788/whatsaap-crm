@@ -323,7 +323,7 @@ class DashboardService
 
             return User::query()
                 ->where('is_active', true)
-                ->where(fn ($account) => $account->whereKey($ownerId)->orWhere('owner_id', $ownerId))
+                ->inWorkspace($ownerId)
                 ->orderBy('name')
                 ->get(['id', 'name'])
                 ->map(function (User $user) use ($assigned, $replies) {
@@ -368,7 +368,7 @@ class DashboardService
             $displayPhone = null;
 
             if ($config?->phone_number_id !== null && $config->phone_number_id !== '') {
-                $cached = Cache::get('whatsapp.display_phone_number.'.hash('sha256', (string) $config->phone_number_id));
+                $cached = Cache::get('whatsapp.display_phone_number.'.hash('sha256', $config->owner_id.'|'.$config->phone_number_id));
                 $displayPhone = is_string($cached) && $cached !== '' ? $cached : null;
             }
 

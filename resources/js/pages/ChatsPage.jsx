@@ -875,6 +875,7 @@ export default function ChatsPage() {
 
   useEffect(() => subscribeToRealtime({
     activityUserId: user?.id,
+      activityOwnerId: user?.account_owner_id,
     onConversationActivity: receiveActivity,
     onConnectionChange: (ready) => {
       if (ready) hasConnectedRef.current = true

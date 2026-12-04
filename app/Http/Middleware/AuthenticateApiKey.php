@@ -17,7 +17,7 @@ class AuthenticateApiKey
         try {
             $token = $request->bearerToken() ?? '';
             $key = preg_match('/\Awacrm_live_[a-f0-9]{64}\z/', $token)
-                ? ApiKey::query()->where('key_hash', hash('sha256', $token))->first()
+                ? ApiKey::withoutGlobalScope('account')->where('key_hash', hash('sha256', $token))->first()
                 : null;
 
             if (! $key || ! $key->isUsable()) {
@@ -32,6 +32,9 @@ class AuthenticateApiKey
             if (! $owner?->is_active || ! $owner->isOwner()) {
                 return response()->json(['error' => ['code' => 'unauthorized', 'message' => 'The account for this API key is inactive.']], 401);
             }
+
+            $expectedOwner = $request->attributes->get('crm.internal_public_api');
+            abort_if($expectedOwner !== null && $expectedOwner !== (int) $owner->id, 403);
 
             AccountContext::setOwnerId((int) $owner->id, $request);
 

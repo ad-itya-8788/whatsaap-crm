@@ -19,7 +19,7 @@ class MemberPresenceController extends Controller
 
             return response()->json(
                 User::query()->where('is_active', true)->whereNotNull('last_seen_at')
-                    ->where(fn ($account) => $account->whereKey($ownerId)->orWhere('owner_id', $ownerId))
+                    ->inWorkspace($ownerId)
                     ->get(['id', 'presence_status', 'last_seen_at'])
                     ->keyBy('id')
             );

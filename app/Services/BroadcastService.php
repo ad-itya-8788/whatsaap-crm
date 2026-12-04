@@ -169,12 +169,16 @@ class BroadcastService
 
             Broadcast::query()
                 ->withoutGlobalScope('account')
-                ->with('template')
                 ->where('status', 'scheduled')
                 ->whereNotNull('scheduled_at')
                 ->where('scheduled_at', '<=', now())
                 ->each(function (Broadcast $broadcast) use (&$count) {
                     try {
+                        $owner = User::find($broadcast->owner_id);
+                        if (! $owner?->is_active || ! $owner->isOwner()) {
+                            return;
+                        }
+
                         AccountContext::runFor((int) $broadcast->owner_id, function () use ($broadcast, &$count) {
                             try {
                                 $this->assertReady($broadcast->template);
@@ -250,8 +254,9 @@ class BroadcastService
 
                 return $recipients->modelKeys();
             });
+            $config = WhatsappConfig::query()->where('status', 'connected')->first();
             foreach ($ids as $id) {
-                SendBroadcastRecipient::dispatch($id);
+                SendBroadcastRecipient::dispatch($id, (int) $broadcast->owner_id, $config?->id, $config?->phone_number_id);
             }
 
             return count($ids);
@@ -368,9 +373,12 @@ class BroadcastService
     private function dispatchJobs(Broadcast $broadcast): void
     {
         try {
+            $config = WhatsappConfig::query()->where('status', 'connected')->first();
             $broadcast->recipients()
                 ->where('status', 'pending')
-                ->eachById(fn (BroadcastRecipient $recipient) => SendBroadcastRecipient::dispatch($recipient->id));
+                ->eachById(fn (BroadcastRecipient $recipient) => SendBroadcastRecipient::dispatch(
+                    $recipient->id, (int) $broadcast->owner_id, $config?->id, $config?->phone_number_id,
+                ));
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

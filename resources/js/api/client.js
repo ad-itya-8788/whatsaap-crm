@@ -13,6 +13,7 @@ const api = axios.create({
 
 let csrfPromise = null
 let privateSession = null
+let privateSessionIdentity = null
 let sessionCheck = null
 let apiCacheScope = null
 const apiResponseCache = new Map()
@@ -89,7 +90,7 @@ export function apiCacheScopeForUser(user) {
   const moduleAccess = Array.isArray(user.module_access) ? [...user.module_access].sort() : user.module_access ?? null
   return JSON.stringify([
     user.id,
-    user.workspace_id ?? user.current_workspace_id ?? user.workspace?.id ?? null,
+    user.account_owner_id ?? user.workspace_id ?? user.current_workspace_id ?? user.workspace?.id ?? null,
     user.role_id ?? user.role ?? null,
     moduleAccess,
     user.permissions ?? null,
@@ -258,7 +259,11 @@ api.defaults.adapter = createApiCacheAdapter(transportAdapter)
 
 export function startPrivateSession(userId, cacheScope = userId) {
   privateSession ??= new AbortController()
-  if (userId != null) setApiCacheScope(cacheScope)
+  if (userId != null) {
+    const ownerId = typeof cacheScope === 'string' && cacheScope.startsWith('[') ? JSON.parse(cacheScope)[1] : null
+    privateSessionIdentity = ownerId ? `${userId}:${ownerId}` : null
+    setApiCacheScope(cacheScope)
+  }
 }
 
 function mutationResources(url) {
@@ -302,6 +307,7 @@ export function stopPrivateSession() {
   const hadSession = Boolean(privateSession)
   privateSession?.abort()
   privateSession = null
+  privateSessionIdentity = null
   setApiCacheScope(null)
   if (hadSession && typeof window !== 'undefined') window.dispatchEvent(new Event('wacrm:session-ended'))
 }
@@ -312,6 +318,7 @@ api.interceptors.request.use((config) => {
   if (!isPrivate(config.url)) return config
   if (!privateSession) throw new axios.CanceledError('No active session', config)
 
+  if (privateSessionIdentity) config.headers.set('X-CRM-Session', privateSessionIdentity)
   const sessionSignal = privateSession.signal
   config.sessionSignal = sessionSignal
   config.requestSignal = config.signal

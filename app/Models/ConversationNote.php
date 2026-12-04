@@ -25,7 +25,7 @@ class ConversationNote extends Model
     public function user(): BelongsTo
     {
         try {
-            return $this->belongsTo(User::class);
+            return $this->belongsTo(User::class)->inWorkspace(\App\Support\AccountContext::currentOwnerId());
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

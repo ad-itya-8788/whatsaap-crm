@@ -19,7 +19,7 @@ class InboundMediaMirror
     {
         try {
             $mediaId = (string) $message->media_url;
-            if (! ctype_digit($mediaId)) {
+            if ((int) $message->owner_id !== (int) $config->owner_id || ! ctype_digit($mediaId)) {
                 return;
             }
 
@@ -59,7 +59,10 @@ class InboundMediaMirror
             $disk = Storage::disk('local');
             $path = $this->path($message);
             if (! $disk->exists($path)) {
-                return null;
+                $path = "whatsapp/inbound/{$message->id}";
+                if (! $disk->exists($path)) {
+                    return null;
+                }
             }
 
             $body = $disk->readStream($path);
@@ -81,6 +84,10 @@ class InboundMediaMirror
     {
         try {
             $disk = Storage::disk('local');
+            $ownerId = \App\Support\AccountContext::currentOwnerId();
+            if ($ownerId !== null) {
+                $disk->delete("workspaces/{$ownerId}/whatsapp/inbound/{$messageId}");
+            }
             $path = "whatsapp/inbound/{$messageId}";
 
             if ($disk->exists($path) && ! $disk->delete($path)) {
@@ -95,7 +102,7 @@ class InboundMediaMirror
     private function path(Message $message): string
     {
         try {
-            return "whatsapp/inbound/{$message->id}";
+            return "workspaces/{$message->owner_id}/whatsapp/inbound/{$message->id}";
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

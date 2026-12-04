@@ -36,7 +36,7 @@ class AiConfig extends Model
     public function editor(): BelongsTo
     {
         try {
-            return $this->belongsTo(User::class, 'updated_by');
+            return $this->belongsTo(User::class, 'updated_by')->inWorkspace(\App\Support\AccountContext::currentOwnerId());
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

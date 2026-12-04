@@ -3,7 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\ApiKey;
+use App\Models\Broadcast;
 use App\Models\Contact;
+use App\Models\Conversation;
+use App\Models\MessageTemplate;
+use App\Models\WhatsappConfig;
 use App\Models\Role;
 use App\Models\Tag;
 use App\Models\User;
@@ -35,13 +39,13 @@ class AccountIsolationTest extends TestCase
         $agentRole = Role::query()->where('slug', 'agent')->firstOrFail();
 
         $this->ownerA = User::create([
-            'name' => 'Owner A',
+            'name' => 'Aayojan',
             'email' => 'owner-a@example.com',
             'password' => 'password',
             'role_id' => $ownerRole->id,
         ]);
         $this->ownerB = User::create([
-            'name' => 'Owner B',
+            'name' => 'Aditya',
             'email' => 'owner-b@example.com',
             'password' => 'password',
             'role_id' => $ownerRole->id,
@@ -53,6 +57,27 @@ class AccountIsolationTest extends TestCase
             'password' => 'password',
             'role_id' => $agentRole->id,
         ]);
+    }
+
+    public function test_models_fail_closed_without_workspace_context(): void
+    {
+        Contact::create(['owner_id' => $this->ownerA->id, 'name' => 'Private']);
+        $this->assertSame(0, Contact::count());
+        $this->assertSame(1, Contact::withoutGlobalScope('account')->count());
+    }
+
+    public function test_stale_browser_session_and_owner_membership_links_do_not_leak(): void
+    {
+        $this->ownerB->update(['owner_id' => $this->ownerA->id]);
+
+        $this->actingAs($this->ownerA, 'sanctum')
+            ->getJson('/api/app/agents?assignment_picker=1')
+            ->assertOk()->assertJsonMissing(['name' => 'Aditya']);
+
+        $this->actingAs($this->ownerB, 'sanctum')
+            ->withHeader('X-CRM-Session', $this->ownerA->id.':'.$this->ownerA->id)
+            ->getJson('/api/app/agents?assignment_picker=1')
+            ->assertUnauthorized();
     }
 
     public function test_contacts_and_duplicate_phone_numbers_are_isolated_per_account(): void
@@ -101,6 +126,117 @@ class AccountIsolationTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $contactA['id']);
+    }
+
+    public function test_chat_assignment_templates_broadcast_exports_and_connections_are_scoped(): void
+    {
+        $records = [];
+        foreach ([$this->ownerA, $this->ownerB] as $owner) {
+            $tenant = ['owner_id' => $owner->id];
+            $contact = Contact::create($tenant + ['name' => $owner->name, 'phone' => '+919876543212']);
+            $chat = Conversation::create($tenant + ['contact_id' => $contact->id]);
+            $template = MessageTemplate::create($tenant + ['name' => 'template_'.$owner->id, 'language' => 'en']);
+            $broadcast = Broadcast::create($tenant + ['name' => $owner->name.' campaign', 'template_id' => $template->id, 'audience' => []]);
+            $config = WhatsappConfig::create($tenant + [
+                'phone_number_id' => (string) (1000 + $owner->id),
+                'waba_id' => (string) (2000 + $owner->id),
+                'access_token' => 'test-secret-'.$owner->id,
+                'status' => 'connected',
+            ]);
+            $records[] = [$chat, $template, $broadcast, $config];
+        }
+        foreach ([$this->ownerA, $this->ownerB] as $index => $owner) {
+            [$chat, , , $config] = $records[$index];
+            [$foreignChat, $foreignTemplate, $foreignBroadcast] = $records[1 - $index];
+            $otherOwner = [$this->ownerB, $this->ownerA][$index];
+
+            $this->actingAs($owner, 'sanctum');
+            $this->getJson('/api/app/conversations/'.$chat->id)->assertOk();
+            $this->getJson('/api/app/conversations/'.$foreignChat->id)->assertNotFound();
+            $this->deleteJson('/api/app/conversations/'.$foreignChat->id)->assertNotFound();
+            $this->patchJson('/api/app/conversations/'.$chat->id.'/assign', ['assignee_id' => $otherOwner->id])->assertNotFound();
+            $this->deleteJson('/api/app/whatsapp/templates/'.$foreignTemplate->id)->assertNotFound();
+            $this->getJson('/api/app/broadcasts/'.$foreignBroadcast->id.'/export')->assertNotFound();
+            $this->getJson('/api/app/whatsapp/status')->assertOk()
+                ->assertJsonMissing(['access_token' => $config->access_token]);
+        }
+    }
+
+    public function test_signed_webhook_requires_a_matching_waba_and_phone_number(): void
+    {
+        $secret = bin2hex(random_bytes(16));
+        config(['services.whatsapp.app_secret' => $secret]);
+
+        foreach ([$this->ownerA, $this->ownerB] as $owner) {
+            WhatsappConfig::create([
+                'owner_id' => $owner->id,
+                'phone_number_id' => (string) (1000 + $owner->id),
+                'waba_id' => (string) (2000 + $owner->id),
+                'access_token' => bin2hex(random_bytes(16)),
+                'status' => 'connected',
+                'mirror_inbound_media' => false,
+            ]);
+        }
+
+        $deliver = function (User $wabaOwner, User $phoneOwner) use ($secret) {
+            $body = json_encode(['entry' => [[
+                'id' => (string) (2000 + $wabaOwner->id),
+                'changes' => [[
+                    'field' => 'messages',
+                    'value' => [
+                        'metadata' => ['phone_number_id' => (string) (1000 + $phoneOwner->id)],
+                        'messages' => [[
+                            'id' => 'wamid.workspace-test',
+                            'from' => '919876543219',
+                            'timestamp' => (string) now()->timestamp,
+                            'type' => 'text',
+                            'text' => ['body' => 'Workspace message'],
+                        ]],
+                    ],
+                ]],
+            ]]], JSON_THROW_ON_ERROR);
+
+            return $this->call('POST', '/api/whatsapp/webhook', [], [], [], [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $body, $secret),
+            ], $body);
+        };
+
+        $deliver($this->ownerA, $this->ownerB)->assertOk();
+        $this->assertDatabaseMissing('messages', ['message_id' => 'wamid.workspace-test']);
+        $deliver($this->ownerA, $this->ownerA)->assertOk();
+        $this->assertDatabaseHas('messages', ['message_id' => 'wamid.workspace-test', 'owner_id' => $this->ownerA->id]);
+        $this->assertDatabaseMissing('messages', ['message_id' => 'wamid.workspace-test', 'owner_id' => $this->ownerB->id]);
+    }
+
+    public function test_member_avatar_is_served_only_inside_its_workspace(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $path = 'private-avatars/'.$this->ownerA->id.'/'.$this->agentA->id.'/avatar.png';
+        \Illuminate\Support\Facades\Storage::disk('local')->put($path, 'avatar');
+        $this->agentA->update(['avatar_url' => $path]);
+        $url = '/api/app/member-avatars/'.$this->agentA->id;
+
+        $this->actingAs($this->ownerB, 'sanctum')->get($url)->assertNotFound();
+        $this->actingAs($this->ownerA, 'sanctum')->get($url)->assertOk();
+        $this->artisan('workspaces:audit-ownership')->assertSuccessful();
+    }
+
+    public function test_enquiry_test_proxy_rejects_another_workspaces_configured_key(): void
+    {
+        $token = 'wacrm_live_'.bin2hex(random_bytes(32));
+        ApiKey::create([
+            'owner_id' => $this->ownerA->id,
+            'created_by' => $this->ownerA->id,
+            'name' => 'Enquiry testing',
+            'key_prefix' => substr($token, 0, 16),
+            'key_hash' => hash('sha256', $token),
+            'scopes' => ['enquiries:send'],
+            'is_active' => true,
+        ]);
+        config(['services.enquiry_test.api_key' => $token]);
+
+        $this->actingAs($this->ownerB, 'web')->getJson('/settings/enquiry-test/types')->assertForbidden();
     }
 
     public function test_tags_can_share_names_across_accounts_but_remain_isolated(): void

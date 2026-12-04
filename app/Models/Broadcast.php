@@ -37,7 +37,7 @@ class Broadcast extends Model
     public function creator(): BelongsTo
     {
         try {
-            return $this->belongsTo(User::class, 'user_id');
+            return $this->belongsTo(User::class, 'user_id')->inWorkspace(\App\Support\AccountContext::currentOwnerId());
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

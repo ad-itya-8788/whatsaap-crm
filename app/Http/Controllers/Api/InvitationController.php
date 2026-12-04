@@ -85,7 +85,7 @@ class InvitationController extends Controller
     public function peek(string $token): JsonResponse
     {
         try {
-            $invitation = AccountInvitation::query()->pending()
+            $invitation = AccountInvitation::withoutGlobalScope('account')->pending()
                 ->where('token_hash', hash('sha256', $token))
                 ->first(['role', 'expires_at']);
             abort_unless($invitation, 404, 'This invitation has expired, was revoked, or has already been used.');
@@ -110,7 +110,7 @@ class InvitationController extends Controller
 
             try {
                 $user = DB::transaction(function () use ($data, $token) {
-                    $invitation = AccountInvitation::query()->pending()
+                    $invitation = AccountInvitation::withoutGlobalScope('account')->pending()
                         ->where('token_hash', hash('sha256', $token))
                         ->lockForUpdate()->first();
                     abort_unless($invitation && $invitation->expires_at->isFuture(), 404, 'This invitation has expired, was revoked, or has already been used.');

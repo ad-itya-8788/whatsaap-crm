@@ -227,7 +227,7 @@ class ConversationController extends Controller
         try {
             $ownerId = AccountContext::currentOwnerId();
             $query = User::query()->orderBy('name')
-                ->where(fn ($account) => $account->whereKey($ownerId)->orWhere('owner_id', $ownerId));
+                ->inWorkspace($ownerId);
             if ($request->boolean('assignment_picker') && $request->user()->isOwner()) {
                 return response()->json($query->with('assignedRole')->get(['id', 'name', 'is_active', 'role_id'])->map(fn (User $member) => [
                     'id' => $member->id,
@@ -253,7 +253,7 @@ class ConversationController extends Controller
     {
         try {
             $data = $request->validate([
-                'assignee_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where(fn ($query) => $query->where('id', AccountContext::currentOwnerId())->orWhere('owner_id', AccountContext::currentOwnerId()))],
+                'assignee_id' => ['nullable', 'integer', 'min:1'],
             ]);
             $assigneeId = empty($data['assignee_id']) ? null : (int) $data['assignee_id'];
             $this->authorizeAssignment($request->user(), $conversation, $assigneeId);

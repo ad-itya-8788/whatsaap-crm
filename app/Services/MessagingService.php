@@ -29,7 +29,12 @@ class MessagingService
     public function send(Conversation $conversation, array $data, ?int $senderId, ?MessageTemplate $template = null, ?WhatsappConfig $config = null): Message
     {
         try {
-            $conversation->loadMissing('contact');
+            $ownerId = \App\Support\AccountContext::currentOwnerId();
+            abort_unless($ownerId && (int) $conversation->owner_id === $ownerId, 404);
+            abort_if($config && (int) $config->owner_id !== $ownerId, 404);
+            abort_if($template && (int) $template->owner_id !== $ownerId, 404);
+
+            $conversation->load('contact');
 
             $type = $data['content_type'] ?? 'text';
             $senderType = $data['sender_type'] ?? 'agent';

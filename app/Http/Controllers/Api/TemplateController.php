@@ -90,7 +90,7 @@ class TemplateController extends Controller
 
             $disk = Storage::disk('local');
             $path = $request->file('file')->storeAs(
-                'template-previews',
+                'workspaces/'.$message_template->owner_id.'/template-previews',
                 Str::uuid().'.'.$request->file('file')->guessExtension(),
                 'local',
             );

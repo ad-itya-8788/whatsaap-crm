@@ -156,7 +156,7 @@ class TemplateHeaderMediaService
     public function validateUrl(string $url, string $type): void
     {
         try {
-            $key = 'template-header-url:'.hash('sha256', $type.'|'.$url);
+            $key = 'template-header-url:'.hash('sha256', \App\Support\AccountContext::currentOwnerId().'|'.$type.'|'.$url);
             $result = Cache::get($key);
             if ($result === null) {
                 try {
@@ -294,7 +294,7 @@ class TemplateHeaderMediaService
     private function storedMediaId(MessageTemplate $template, WhatsappConfig $config, string $type, ?string $rejectedId): string
     {
         try {
-            $key = 'template-header-upload:'.hash('sha256', $config->phone_number_id.'|'.$template->header_media_version);
+            $key = 'template-header-upload:'.hash('sha256', $config->owner_id.'|'.$config->phone_number_id.'|'.$template->header_media_version);
             $id = Cache::get($key);
             if (is_string($id) && $id !== $rejectedId && $this->mediaIdIsUsable($config, $id, $type)) {
                 return $id;
@@ -381,7 +381,7 @@ class TemplateHeaderMediaService
     private function mediaIdCacheKey(WhatsappConfig $config, string $id, string $type): string
     {
         try {
-            return 'template-header-media-id:'.hash('sha256', $config->phone_number_id.'|'.$type.'|'.$id);
+            return 'template-header-media-id:'.hash('sha256', $config->owner_id.'|'.$config->phone_number_id.'|'.$type.'|'.$id);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

@@ -23,6 +23,8 @@ class TemplateHeaderMediaTest extends TestCase
     {
         parent::setUp();
 
+        \App\Support\AccountContext::setOwnerId(1);
+
         config([
             'app.key' => 'base64:'.base64_encode(str_repeat('k', 32)),
             'database.default' => 'sqlite',

@@ -78,7 +78,7 @@ class ReportService
 
             return User::query()
                 ->where('is_active', true)
-                ->where(fn ($account) => $account->whereKey($ownerId)->orWhere('owner_id', $ownerId))
+                ->inWorkspace($ownerId)
                 ->when($user && ! $user->isOwner(), fn (Builder $query) => $query->whereKey($user->id))
                 ->orderBy('name')
                 ->get(['id', 'name', 'avatar_url'])

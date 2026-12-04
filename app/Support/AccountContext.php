@@ -69,7 +69,13 @@ class AccountContext
                 return (int) $user->id;
             }
 
-            return $user->owner_id ? (int) $user->owner_id : null;
+            $owner = $user->owner_id ? User::query()->find($user->owner_id) : null;
+            $role = $user->assignedRole;
+
+            return $owner?->is_active && $owner->isOwner() && $role
+                && ((int) $role->owner_id === (int) $owner->id
+                    || ($role->owner_id === null && in_array($role->slug, ['agent', 'viewer'], true)))
+                ? (int) $owner->id : null;
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -87,8 +93,9 @@ class AccountContext
                 return $user;
             }
 
-            $owner = $user->owner_id ? User::query()->find($user->owner_id) : null;
-            abort_unless($owner?->is_active && $owner->isOwner(), 403, 'This account is inactive or unavailable.');
+            $ownerId = self::ownerIdFor($user);
+            abort_unless($ownerId, 403, 'This account is inactive or unavailable.');
+            $owner = User::query()->findOrFail($ownerId);
 
             self::setOwnerId((int) $owner->id);
 

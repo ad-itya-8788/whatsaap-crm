@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\MessageReaction;
 use App\Models\WhatsappConfig;
+use App\Models\User;
 use App\Services\AiAutoReplyService;
 use App\Services\InboundMediaMirror;
 use App\Services\MessageStatusService;
@@ -68,6 +69,28 @@ class WhatsappWebhookController extends Controller
         }
     }
 
+    private function resolveConnection(string $wabaId, ?string $phoneNumberId = null): ?WhatsappConfig
+    {
+        if ($wabaId === '') {
+            return null;
+        }
+
+        $matches = WhatsappConfig::withoutGlobalScope('account')
+            ->where('waba_id', $wabaId)
+            ->where('status', 'connected')
+            ->when($phoneNumberId !== null, fn ($query) => $query->where('phone_number_id', $phoneNumberId))
+            ->limit(2)->get();
+
+        if ($matches->count() !== 1) {
+            return null;
+        }
+
+        $config = $matches->first();
+        $owner = User::find($config->owner_id);
+
+        return $owner?->is_active && $owner->isOwner() ? $config : null;
+    }
+
     public function handle(Request $request): JsonResponse
     {
         try {
@@ -90,11 +113,7 @@ class WhatsappWebhookController extends Controller
                         $wabaId = (string) ($entry['id'] ?? '');
 
                         if (in_array($field, TemplateLifecycleService::WEBHOOK_FIELDS, true)) {
-                            $config = $wabaId === '' ? null : WhatsappConfig::query()
-                                ->withoutGlobalScope('account')
-                                ->where('waba_id', $wabaId)
-                                ->where('status', 'connected')
-                                ->first();
+                            $config = $this->resolveConnection($wabaId);
 
                             if ($config) {
                                 AccountContext::setOwnerId((int) $config->owner_id, $request);
@@ -109,11 +128,7 @@ class WhatsappWebhookController extends Controller
                             continue;
                         }
 
-                        $config = WhatsappConfig::query()
-                            ->withoutGlobalScope('account')
-                            ->where('phone_number_id', $phoneNumberId)
-                            ->where('status', 'connected')
-                            ->first();
+                        $config = $this->resolveConnection($wabaId, $phoneNumberId);
 
                         if (! $config) {
                             continue;

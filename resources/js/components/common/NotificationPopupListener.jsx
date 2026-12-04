@@ -176,6 +176,7 @@ export default function NotificationPopupListener() {
     check()
     const unsubscribe = subscribeToRealtime({
       activityUserId: userId,
+      activityOwnerId: user?.account_owner_id,
       onConnectionChange: (ready) => { connected = ready },
       onReconnected: () => {
         void check()

@@ -299,7 +299,7 @@ function ProfilePanel() {
             <label className="field-label" htmlFor="profile-avatar">Profile photo</label>
             <div className="avatar-editor">
               {avatarUrl && !removeAvatar ? (
-                <img className="avatar-editor-preview" src={`/storage/${avatarUrl}`} alt="Current profile" />
+                <img className="avatar-editor-preview" src={avatarUrl} alt="Current profile" />
               ) : (
                 <span className="chat-avatar avatar-lg">{String(values.name || '?').charAt(0).toUpperCase()}</span>
               )}

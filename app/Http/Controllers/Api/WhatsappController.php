@@ -33,7 +33,7 @@ class WhatsappController extends Controller
             }
 
             $cacheKey = 'meta.whatsapp_account_information.'
-                .hash('sha256', (string) ($config->user_id ?? 'shared').'|'.(string) $config->getKey());
+                .hash('sha256', $config->owner_id.'|'.$config->getKey().'|'.$config->phone_number_id);
             $refresh = (bool) ($validated['refresh'] ?? false);
             $cachedValue = $refresh ? Cache::get($cacheKey) : null;
             $wasCached = ! $refresh && Cache::has($cacheKey);
@@ -341,7 +341,7 @@ class WhatsappController extends Controller
     private function displayPhoneNumberCacheKey(WhatsappConfig $config): string
     {
         try {
-            return 'whatsapp.display_phone_number.'.hash('sha256', (string) $config->phone_number_id);
+            return 'whatsapp.display_phone_number.'.hash('sha256', $config->owner_id.'|'.$config->phone_number_id);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

@@ -15,9 +15,14 @@ class EnsureAccountAccess
         try {
             $user = $request->user();
             abort_unless($user, 401);
-            AccountContext::resolve($user);
+            $owner = AccountContext::resolve($user);
+            $expected = $request->header('X-CRM-Session');
+            abort_if($expected !== null && $expected !== $user->id.':'.$owner->id, 401);
 
-            return $next($request);
+            $response = $next($request);
+            $response->headers->set('Cache-Control', 'private, no-store');
+
+            return $response;
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

@@ -20,9 +20,7 @@ class RoleController extends Controller
             abort_unless($ownerId, 403);
 
             $roles = Role::query()->visibleTo($ownerId)
-                ->withCount(['users' => fn ($query) => $query->where(function ($inner) use ($ownerId): void {
-                    $inner->whereKey($ownerId)->orWhere('owner_id', $ownerId);
-                })])
+                ->withCount(['users' => fn ($query) => $query->inWorkspace($ownerId)])
                 ->orderBy('name')
                 ->get();
 
@@ -73,9 +71,7 @@ class RoleController extends Controller
 
             DB::transaction(function () use ($role, $ownerId) {
                 $locked = Role::lockForUpdate()->findOrFail($role->id);
-                abort_if($locked->users()->where(function ($query) use ($ownerId): void {
-                    $query->whereKey($ownerId)->orWhere('owner_id', $ownerId);
-                })->exists() || AccountInvitation::pending()->where('owner_id', $ownerId)->where('role', $locked->slug)->exists(),
+                abort_if($locked->users()->exists() || AccountInvitation::pending()->where('owner_id', $ownerId)->where('role', $locked->slug)->exists(),
                     409, 'Reassign members and revoke pending invitations before deleting this role.');
                 $locked->delete();
             }, 3);

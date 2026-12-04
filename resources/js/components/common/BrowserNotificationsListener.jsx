@@ -134,6 +134,7 @@ export default function BrowserNotificationsListener() {
     check()
     const unsubscribe = subscribeToRealtime({
       activityUserId: userId,
+      activityOwnerId: user?.account_owner_id,
       onConnectionChange: (ready) => { connected = ready },
       onReconnected: check,
       onMessageCreated: ({ message, conversation }) => {

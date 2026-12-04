@@ -3,6 +3,15 @@ import { createContext, useContext, useEffect, useState, useCallback } from 'rea
 import api, { apiCacheScopeForUser, clearApiCache, csrf, setApiCacheScope, startPrivateSession, stopPrivateSession } from '../api/client'
 
 const AuthContext = createContext(null)
+const SESSION_CHANGE_KEY = 'wacrm:session-change'
+
+function announceSessionChange(user) {
+  try {
+    localStorage.setItem(SESSION_CHANGE_KEY, JSON.stringify({ scope: apiCacheScopeForUser(user), nonce: Date.now() }))
+  } catch {
+    // Session validation still runs on the server when browser storage is unavailable.
+  }
+}
 
 function normalizeUser(u) {
   if (!u) return null
@@ -17,6 +26,7 @@ export function AuthProvider({ children, initialUser }) {
     }
     else stopPrivateSession()
     setUser(normalizeUser(value))
+    announceSessionChange(value)
   }, [])
 
   useEffect(() => {
@@ -25,9 +35,25 @@ export function AuthProvider({ children, initialUser }) {
       setApiCacheScope(null)
       setUser(null)
     }
+    const handleSessionChange = (event) => {
+      if (event.key !== SESSION_CHANGE_KEY || !event.newValue || !user) return
+      let scope
+      try {
+        scope = JSON.parse(event.newValue).scope
+      } catch {
+        return
+      }
+      if (scope === apiCacheScopeForUser(user)) return
+      stopPrivateSession()
+      handleUnauthorized()
+    }
     window.addEventListener('wacrm:unauthorized', handleUnauthorized)
-    return () => window.removeEventListener('wacrm:unauthorized', handleUnauthorized)
-  }, [])
+    window.addEventListener('storage', handleSessionChange)
+    return () => {
+      window.removeEventListener('wacrm:unauthorized', handleUnauthorized)
+      window.removeEventListener('storage', handleSessionChange)
+    }
+  }, [user])
 
   const memberId = user?.id
   const refresh = useCallback(async (signal) => {
@@ -96,6 +122,7 @@ export function AuthProvider({ children, initialUser }) {
         throw error
       }
     }
+    announceSessionChange(null)
     router.clearHistory()
     setUser(null)
     setApiCacheScope(null)

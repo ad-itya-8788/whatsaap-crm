@@ -67,12 +67,12 @@ function getEcho(settings) {
 
 export function subscribeToRealtime(handlers = {}) {
   const settings = config()
-  if (!settings || !handlers.activityUserId) {
+  if (!settings || !handlers.activityUserId || !handlers.activityOwnerId) {
     handlers.onConnectionChange?.(false)
     return () => {}
   }
 
-  const channelName = `inbox-activity.${handlers.activityUserId}`
+  const channelName = `inbox-activity.${handlers.activityOwnerId}.${handlers.activityUserId}`
   let record = channelSubscriptions.get(channelName)
   if (!record) {
     try {

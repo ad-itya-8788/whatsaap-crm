@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\EnquiryMessagingService;
+use App\Support\AccountContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
@@ -40,7 +41,7 @@ class EnquiryTestProxyController extends Controller
             ]);
             unset($payload['consent']);
 
-            $fingerprint = 'school-enquiry:'.hash_hmac('sha256', $payload['enquiry_id'], config('app.key'));
+            $fingerprint = 'school-enquiry:'.AccountContext::currentOwnerId().':'.hash_hmac('sha256', $payload['enquiry_id'], config('app.key'));
             if (! Cache::add($fingerprint, true, now()->addMinute())) {
                 return response()->json(['error' => [
                     'code' => 'duplicate_enquiry',
@@ -80,7 +81,7 @@ class EnquiryTestProxyController extends Controller
                 'HTTP_AUTHORIZATION' => 'Bearer '.trim($key),
                 'REMOTE_ADDR' => $outer->ip(),
             ]);
-            $request->attributes->set('crm.internal_public_api', true);
+            $request->attributes->set('crm.internal_public_api', AccountContext::currentOwnerId());
             $originalRoute = $outer->route();
             app()->instance('request', $request);
             try {

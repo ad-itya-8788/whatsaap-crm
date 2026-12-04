@@ -205,9 +205,7 @@ class UserController extends Controller
     private function accountUsers(int $ownerId): Builder
     {
         try {
-            return User::query()->where(function (Builder $query) use ($ownerId): void {
-                $query->whereKey($ownerId)->orWhere('owner_id', $ownerId);
-            });
+            return User::query()->inWorkspace($ownerId);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

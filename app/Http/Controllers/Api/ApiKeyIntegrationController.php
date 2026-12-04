@@ -124,7 +124,7 @@ class ApiKeyIntegrationController extends Controller
         $data = $request->validate([
             'enquiry_type' => ['required', 'string', 'max:100', 'regex:/\A[a-z0-9_-]+\z/', $unique],
             'message_template_id' => ['required', 'integer'],
-            'whatsapp_config_id' => ['required', 'integer', Rule::exists('whatsapp_configs', 'id')->where('status', 'connected')->whereNotNull('access_token')],
+            'whatsapp_config_id' => ['required', 'integer', Rule::exists('whatsapp_configs', 'id')->where('owner_id', \App\Support\AccountContext::currentOwnerId())->where('status', 'connected')->whereNotNull('access_token')],
             'template_language' => ['nullable', 'string', 'max:16'],
             'variable_map' => ['sometimes', 'array', 'max:50'],
             'variable_map.*' => ['nullable', 'string', 'max:74'],

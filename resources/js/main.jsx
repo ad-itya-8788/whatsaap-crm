@@ -26,7 +26,7 @@ async function loadWorkspaceLayout() {
     ])
     function Workspace({ children }) {
       const { user } = useAuth()
-      const accessKey = JSON.stringify([user?.role_id, user?.module_access])
+      const accessKey = apiCacheScopeForUser(user)
       return <ProtectedRoute>{({ denied }) => <AppLayout key={accessKey}>{denied || children}</AppLayout>}</ProtectedRoute>
     }
     workspaceLayout ??= (page) => <Workspace>{page}</Workspace>

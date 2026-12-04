@@ -28,6 +28,7 @@ class RealtimeBroadcaster
         try {
             $conversation = $this->conversationFor($message);
             $this->dispatch(new MessageCreated(
+                (int) $conversation->owner_id,
                 (int) $message->conversation_id,
                 $this->payload->message($message),
                 $this->payload->conversation($conversation),
@@ -45,6 +46,7 @@ class RealtimeBroadcaster
             $fresh = $message->fresh() ?: $message;
             $conversation = $this->conversationFor($fresh);
             $this->dispatch(new MessageUpdated(
+                (int) $conversation->owner_id,
                 (int) $fresh->conversation_id,
                 $this->payload->message($fresh),
                 $this->recipients($conversation),
@@ -61,6 +63,7 @@ class RealtimeBroadcaster
             $fresh = $message->fresh() ?: $message;
             $conversation = $this->conversationFor($fresh);
             $this->dispatch(new MessageStatusChanged(
+                (int) $conversation->owner_id,
                 (int) $fresh->conversation_id,
                 $this->payload->message($fresh),
                 $this->recipients($conversation),
@@ -75,6 +78,7 @@ class RealtimeBroadcaster
     {
         try {
             $this->dispatch(new MessageDeleted(
+                (int) $conversation->owner_id,
                 (int) $message->conversation_id,
                 (int) $message->id,
                 $this->payload->conversation($conversation),
@@ -90,6 +94,7 @@ class RealtimeBroadcaster
     {
         try {
             $this->dispatch(new ConversationUpdated(
+                (int) $conversation->owner_id,
                 $this->payload->conversation($conversation),
                 $this->recipients($conversation, $extraRecipients),
             ));
@@ -102,7 +107,7 @@ class RealtimeBroadcaster
     public function conversationDeleted(int $conversationId, array $recipients = []): void
     {
         try {
-            $this->dispatch(new ConversationDeleted($conversationId, $recipients));
+            $this->dispatch(new ConversationDeleted(\App\Support\AccountContext::currentOwnerId(), $conversationId, $recipients));
         } catch (Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -112,7 +117,12 @@ class RealtimeBroadcaster
     public function notificationCreated(Notification $notification): void
     {
         try {
-            $this->dispatch(new NotificationCreated((int) $notification->user_id, [
+            if (! User::query()->inWorkspace($notification->owner_id)
+                ->where('is_active', true)->whereKey($notification->user_id)->exists()) {
+                return;
+            }
+
+            $this->dispatch(new NotificationCreated((int) $notification->owner_id, (int) $notification->user_id, [
                 'id' => (int) $notification->id,
                 'type' => $notification->type,
                 'title' => $notification->title,
@@ -140,7 +150,7 @@ class RealtimeBroadcaster
                 ));
 
                 if ($recipients) {
-                    $this->dispatch(new ConversationActivity($recipients, [
+                    $this->dispatch(new ConversationActivity((int) $conversation->owner_id, $recipients, [
                         'conversation_id' => $conversation->id,
                         'kind' => $kind,
                         'key' => $key,
@@ -162,7 +172,7 @@ class RealtimeBroadcaster
     {
         try {
             $ids = User::query()->where('is_active', true)
-                ->where(fn ($account) => $account->whereKey($conversation->owner_id)->orWhere('owner_id', $conversation->owner_id))
+                ->inWorkspace($conversation->owner_id)
                 ->where(fn ($query) => $query
                     ->whereHas('assignedRole', fn ($role) => $role->where('slug', 'owner'))
                     ->orWhere(fn ($assigned) => $assigned->whereKey($conversation->assigned_agent_id)
@@ -171,7 +181,7 @@ class RealtimeBroadcaster
                 ->all();
 
             $extra = User::query()->where('is_active', true)
-                ->where(fn ($account) => $account->whereKey($conversation->owner_id)->orWhere('owner_id', $conversation->owner_id))
+                ->inWorkspace($conversation->owner_id)
                 ->whereIn('id', array_filter($extra))
                 ->pluck('id')
                 ->all();
@@ -207,7 +217,7 @@ class RealtimeBroadcaster
             BackendExceptionLog::write($error, __METHOD__);
             Log::warning('realtime.broadcast_failed', [
                 'event' => $event::class,
-                'message' => $error->getMessage(),
+                'exception_type' => $error::class,
             ]);
         }
     }
