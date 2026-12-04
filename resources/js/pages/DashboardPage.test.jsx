@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import api, { getCachedApiResponse } from '../api/client.js'
 import DashboardPage from './DashboardPage.jsx'
@@ -24,9 +24,15 @@ vi.mock('recharts', async (importOriginal) => ({
 }))
 
 it('loads only the remaining dashboard widgets on mount and range changes', async () => {
-  api.get.mockImplementation(async (url) => ({
-    data: url.endsWith('/activity') ? [] : {},
-  }))
+  const responses = {
+    '/api/app/whatsapp/account-information': { messaging_limit: { value: 2000 } },
+    '/api/app/dashboard/overview': {
+      queue: [{ conversationId: 1 }],
+      replies: { team: [{ id: 1, name: 'Example Agent' }] },
+    },
+    '/api/app/dashboard/activity': [],
+  }
+  api.get.mockImplementation(async (url) => ({ data: responses[url] }))
   const { unmount } = render(<DashboardPage />)
 
   await waitFor(() => expect(api.get.mock.calls.map(([url]) => url)).toEqual([
@@ -45,5 +51,10 @@ it('loads only the remaining dashboard widgets on mount and range changes', asyn
   expect(screen.queryByText('Campaigns and automations')).toBeNull()
   expect(screen.queryByText('Broadcast read rate')).toBeNull()
   expect(screen.queryByText('Resolved conversations')).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Team' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Reply queue' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'WhatsApp messaging limit' })).toBeNull()
+  const account = screen.getByRole('region', { name: 'Account Overview' })
+  expect(within(account).getByText(new Intl.NumberFormat().format(2000))).toBeTruthy()
   unmount()
 })

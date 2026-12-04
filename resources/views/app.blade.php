@@ -29,8 +29,8 @@
     <link rel="icon" href="{{ asset('assets/favicon-16x16.png') }}" type="image/png" sizes="16x16" />
     <link rel="icon" href="{{ asset('assets/favicon-32x32.png') }}" type="image/png" sizes="32x32" />
     <link rel="icon" href="{{ asset('assets/favicon-48x48.png') }}" type="image/png" sizes="48x48" />
-    <link rel="apple-touch-icon" href="{{ asset('assets/apple-touch-icon.png') }}" sizes="180x180" />
-    <link rel="manifest" href="{{ asset('notification.webmanifest') }}" />
+    <link rel="apple-touch-icon" href="{{ asset('assets/apple-touch-icon.png') }}?v=aayojan-ping" sizes="180x180" />
+    <link rel="manifest" href="{{ asset('notification.webmanifest') }}?v=aayojan-ping" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="{{ config('branding.name') }}" />
     <meta property="og:title" content="{{ $seo['social_title'] }}" />

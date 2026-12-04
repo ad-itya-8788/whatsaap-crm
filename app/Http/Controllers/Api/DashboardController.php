@@ -24,8 +24,6 @@ class DashboardController extends Controller
         try {
             $data = $this->dashboard->overview($this->days($request));
             $user = $request->user();
-            $data['queue'] = $this->visibleThreads($user, $data['queue']);
-            $data['attention']['queue'] = $data['queue'];
             $data['attention']['failedMessages'] = $this->visibleThreads($user, $data['attention']['failedMessages']);
 
             return response()->json($data);

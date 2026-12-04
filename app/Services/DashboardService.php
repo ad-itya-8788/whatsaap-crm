@@ -4,30 +4,30 @@
 
 namespace App\Services;
 
-use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
-use App\Models\MessageTemplate;
-use App\Models\QuickReply;
-use App\Models\Tag;
-use App\Models\User;
-use App\Models\WhatsappConfig;
 use App\Support\AccountContext;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class DashboardService
 {
+    private const MESSAGE_COUNTS = "SUM(CASE WHEN sender_type = 'customer' THEN 1 ELSE 0 END) as inbound,
+        SUM(CASE WHEN sender_type IN ('agent', 'bot') THEN 1 ELSE 0 END) as outbound,
+        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed";
+
     public function overview(int $days = 7): array
     {
         try {
             [$from, $to, $previousFrom, $previousTo] = $this->range($days);
             $target = $this->replyTargetMinutes();
-            $attention = $this->attentionSummary(10, $target);
+            $attention = $this->attentionSummary($target);
             $volume = $this->volumeRows($from, $to);
-            $previousVolume = $this->messageVolumeBy($previousFrom, $previousTo, 'DATE(created_at)');
+            $previousVolume = Message::query()
+                ->whereBetween('created_at', [$previousFrom, $previousTo])
+                ->selectRaw(self::MESSAGE_COUNTS)
+                ->first();
             $conversationStatuses = Conversation::query()
                 ->selectRaw("SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) as open,
                     SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending,
@@ -44,23 +44,17 @@ class DashboardService
                 'kpis' => [
                     'newConversations' => array_sum(array_column($volume, 'newConversations')),
                     'newConversationsPrevious' => $previousConversations,
-                    'messagesSentPrevious' => (int) $previousVolume->sum('outbound'),
-                    'messagesReceivedPrevious' => (int) $previousVolume->sum('inbound'),
-                    'failedMessagesPrevious' => (int) $previousVolume->sum('failed'),
+                    'messagesSentPrevious' => (int) $previousVolume->outbound,
+                    'messagesReceivedPrevious' => (int) $previousVolume->inbound,
+                    'failedMessagesPrevious' => (int) $previousVolume->failed,
                 ],
                 'conversationStatuses' => [
                     'open' => (int) $conversationStatuses->open,
                     'pending' => (int) $conversationStatuses->pending,
                     'closed' => (int) $conversationStatuses->closed,
                 ],
-                'replies' => [
-                    'team' => $this->team($from, $to),
-                ],
                 'volume' => ['series' => $volume],
-                'setup' => $this->setup(),
-                'replyTargetMinutes' => $target,
                 'attention' => $attention,
-                'queue' => $attention['queue'],
             ];
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -68,7 +62,7 @@ class DashboardService
         }
     }
 
-    private function attentionSummary(int $limit, int $target): array
+    private function attentionSummary(int $target): array
     {
         try {
             $now = now();
@@ -87,6 +81,7 @@ class DashboardService
 
             $waiting = (clone $waitingQuery)
                 ->selectRaw('COUNT(*) as total,
+                    MIN(last_inbound_at) as oldest_waiting_at,
                     SUM(CASE WHEN last_inbound_at <= ? THEN 1 ELSE 0 END) as over_target,
                     SUM(CASE WHEN last_inbound_at BETWEEN ? AND ? THEN 1 ELSE 0 END) as windows_closing',
                     [$now->copy()->subMinutes($target), $now->copy()->subDay(), $now->copy()->subHours(22)])
@@ -95,32 +90,6 @@ class DashboardService
                 ->where('status', 'open')
                 ->whereNull('assigned_agent_id')
                 ->count();
-
-            $queue = (clone $waitingQuery)
-                ->with('contact:id,name,phone')
-                ->orderBy('last_inbound_at')
-                ->limit($limit)
-                ->get(['id', 'contact_id', 'assigned_agent_id', 'last_message_text', 'last_inbound_at', 'unread_count'])
-                ->map(function (Conversation $conversation) use ($now) {
-                    try {
-                        return [
-                            'conversationId' => $conversation->id,
-                            'contactName' => $conversation->contact?->name,
-                            'contactPhone' => $conversation->contact?->phone,
-                            'preview' => $conversation->last_message_text,
-                            'waitingSince' => $conversation->last_inbound_at?->toIso8601String(),
-                            'windowClosesAt' => $conversation->last_inbound_at?->copy()->addDay()->toIso8601String(),
-                            'assignedAgentId' => $conversation->assigned_agent_id,
-                            'handedOff' => $conversation->assigned_agent_id !== null,
-                            'unread' => (int) $conversation->unread_count,
-                            'waitingMinutes' => $conversation->last_inbound_at?->diffInMinutes($now),
-                        ];
-                    } catch (\Throwable $unexpectedError) {
-                        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-                        throw $unexpectedError;
-                    }
-                })
-                ->all();
 
             $failedQuery = Message::query()
                 ->where('status', 'failed')
@@ -154,13 +123,12 @@ class DashboardService
 
             return [
                 'waiting' => (int) $waiting->total,
-                'oldestWaitingSince' => $queue[0]['waitingSince'] ?? null,
+                'oldestWaitingSince' => $waiting->oldest_waiting_at === null ? null : Carbon::parse($waiting->oldest_waiting_at)->toIso8601String(),
                 'waitingOverTarget' => (int) $waiting->over_target,
                 'unassigned' => $unassigned,
                 'windowsClosing' => (int) $waiting->windows_closing,
                 'failed' => $failed,
                 'failedMessages' => $failedMessages,
-                'queue' => $queue,
             ];
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -178,13 +146,12 @@ class DashboardService
                 ->latest()
                 ->orderByDesc('id')
                 ->limit($limit)
-                ->get(['id', 'conversation_id', 'sender_type', 'status', 'content_text', 'template_name', 'media_type', 'provider_timestamp', 'created_at', 'error_code', 'error_title', 'error_details'])
+                ->get(['id', 'conversation_id', 'sender_type', 'status', 'content_text', 'template_name', 'media_type', 'provider_timestamp', 'created_at', 'error_code', 'error_title'])
                 ->map(function (Message $message) {
                     try {
                         $contact = $message->conversation?->contact;
                         $errorCode = $message->error_code !== null ? (int) $message->error_code : null;
                         $errorTitle = $message->error_title !== null ? (string) $message->error_title : null;
-                        $errorDetails = $message->error_details !== null ? (string) $message->error_details : null;
 
                         return [
                             'id' => $message->id,
@@ -196,7 +163,6 @@ class DashboardService
                             'timestamp' => ($message->provider_timestamp ?: $message->created_at)?->toIso8601String(),
                             'errorCode' => $errorCode,
                             'errorTitle' => $errorTitle,
-                            'errorDetails' => $errorDetails,
                             'failureReason' => $this->friendlyProviderError($errorCode, $errorTitle),
                         ];
                     } catch (\Throwable $unexpectedError) {
@@ -219,105 +185,6 @@ class DashboardService
                 131037 => 'WhatsApp display name approval required.',
                 default => null,
             };
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
-
-    public function team(?Carbon $from = null, ?Carbon $to = null): array
-    {
-        try {
-            $from ??= now()->subDays(6)->startOfDay();
-            $to ??= now()->endOfDay();
-
-            $assigned = Conversation::query()
-                ->whereNotNull('assigned_agent_id')
-                ->selectRaw("assigned_agent_id as user_id,
-                    COUNT(*) as assigned,
-                    COALESCE(SUM(CASE WHEN status IN ('open', 'pending') THEN 1 ELSE 0 END), 0) as active,
-                    COALESCE(SUM(CASE WHEN status = 'closed' THEN 1 ELSE 0 END), 0) as closed")
-                ->groupBy('assigned_agent_id')
-                ->get()
-                ->keyBy('user_id');
-
-            $replies = Message::query()
-                ->where('sender_type', 'agent')
-                ->whereNotNull('sender_id')
-                ->whereBetween('created_at', [$from, $to])
-                ->selectRaw('sender_id as user_id, COUNT(*) as replies')
-                ->groupBy('sender_id')
-                ->get()
-                ->keyBy('user_id');
-
-            $ownerId = AccountContext::currentOwnerId();
-
-            return User::query()
-                ->where('is_active', true)
-                ->inWorkspace($ownerId)
-                ->orderBy('name')
-                ->get(['id', 'name'])
-                ->map(function (User $user) use ($assigned, $replies) {
-                    try {
-                        $row = $assigned->get($user->id);
-                        $replyRow = $replies->get($user->id);
-
-                        return [
-                            'id' => $user->id,
-                            'name' => $user->name,
-                            'assigned' => (int) ($row->assigned ?? 0),
-                            'active' => (int) ($row->active ?? 0),
-                            'closed' => (int) ($row->closed ?? 0),
-                            'replies' => (int) ($replyRow->replies ?? 0),
-                        ];
-                    } catch (\Throwable $unexpectedError) {
-                        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-                        throw $unexpectedError;
-                    }
-                })
-                ->all();
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
-
-    public function setup(): array
-    {
-        try {
-            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first(['status', 'phone_number_id', 'registered_at', 'last_registration_error']);
-            $counts = DB::query()
-                ->selectSub(MessageTemplate::query()->selectRaw('COUNT(*)'), 'templates')
-                ->selectSub(QuickReply::query()->selectRaw('COUNT(*)'), 'quick_replies')
-                ->selectSub(Contact::query()->selectRaw('COUNT(*)'), 'contacts')
-                ->selectSub(Tag::query()->selectRaw('COUNT(*)'), 'tags')
-                ->first();
-
-            $status = $config?->status !== null ? (string) $config->status : null;
-            $registrationError = $config?->last_registration_error;
-            $registrationError = $registrationError !== null ? (string) $registrationError : null;
-            $displayPhone = null;
-
-            if ($config?->phone_number_id !== null && $config->phone_number_id !== '') {
-                $cached = Cache::get('whatsapp.display_phone_number.'.hash('sha256', $config->owner_id.'|'.$config->phone_number_id));
-                $displayPhone = is_string($cached) && $cached !== '' ? $cached : null;
-            }
-
-            return [
-                'whatsappConnected' => $config !== null
-                    && in_array($config->status, ['connected', 'active', 'verified'], true),
-                'whatsappPhoneNumberId' => $config?->phone_number_id,
-                'whatsappStatus' => $status,
-                'whatsappDisplayPhone' => $displayPhone,
-                'whatsappRegistrationError' => $registrationError,
-                'whatsappPendingApproval' => $config !== null
-                    && $config->registered_at === null
-                    && ($registrationError === null || $registrationError === ''),
-                'templates' => (int) $counts->templates,
-                'quickReplies' => (int) $counts->quick_replies,
-                'contacts' => (int) $counts->contacts,
-                'tags' => (int) $counts->tags,
-            ];
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -383,10 +250,7 @@ class DashboardService
         try {
             return Message::query()
                 ->whereBetween('created_at', [$from, $to])
-                ->selectRaw("{$periodExpression} as period,
-                    SUM(CASE WHEN sender_type = 'customer' THEN 1 ELSE 0 END) as inbound,
-                    SUM(CASE WHEN sender_type IN ('agent', 'bot') THEN 1 ELSE 0 END) as outbound,
-                    SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed")
+                ->selectRaw("{$periodExpression} as period, ".self::MESSAGE_COUNTS)
                 ->groupByRaw($periodExpression)
                 ->get()
                 ->keyBy('period');

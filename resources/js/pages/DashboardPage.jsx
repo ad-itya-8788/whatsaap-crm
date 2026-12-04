@@ -36,9 +36,9 @@ function number(value) {
   return Number.isFinite(parsed) ? new Intl.NumberFormat().format(parsed) : '—'
 }
 
-function countLoader(tone, compact = false) {
+function countLoader(tone) {
   return (
-    <span className={`dash-count-spinner tone-${tone}${compact ? ' is-compact' : ''}`} role="status" aria-label="Loading count" />
+    <span className={`dash-count-spinner tone-${tone}`} role="status" aria-label="Loading count" />
   )
 }
 
@@ -481,7 +481,7 @@ function FailedMessagesDialog({ open, messages, total, onClose }) {
   )
 }
 
-function AttentionRow({ data, onlineCount, loading = false, error = false }) {
+function AttentionRow({ data, loading = false, error = false }) {
   const [failedOpen, setFailedOpen] = useState(false)
   const attention = data?.attention || {}
   const oldest = attention.oldestWaitingSince
@@ -506,9 +506,7 @@ function AttentionRow({ data, onlineCount, loading = false, error = false }) {
           tone={loading || error ? 'blue' : attention.unassigned > 0 ? 'amber' : 'green'}
           value={attention.unassigned}
           label="unassigned"
-          meta={loading
-            ? <><span className="count-value">{countLoader('blue', true)}</span> team members online</>
-            : error ? 'Team status unavailable' : `${number(onlineCount)} team member${onlineCount === 1 ? '' : 's'} online`}
+          meta="Conversations without an assignee"
           to="/inbox?filter=unassigned"
           loading={loading}
           error={error}
@@ -805,58 +803,6 @@ function CostCalculator() {
   )
 }
 
-function MessagingLimits({ info, loading }) {
-  const limit = info?.messaging_limit || {}
-  const usagePercent = typeof limit.usage_percent === 'number' && Number.isFinite(limit.usage_percent)
-    ? Math.max(0, Math.min(100, limit.usage_percent))
-    : null
-  const limitValue = limit.value === 'Unlimited'
-    ? 'Unlimited'
-    : typeof limit.value === 'number'
-      ? number(limit.value)
-      : 'Not returned'
-
-  return (
-    <section className="dash-card dash-limits">
-      <div className="dash-card-head">
-        <div className="dash-side-title">
-          <span className="dash-side-icon dash-kpi-blue"><Icon name="layers" size={17} /></span>
-          <div><h2>WhatsApp messaging limit</h2><p>Account capacity</p></div>
-        </div>
-      </div>
-      {loading && !info ? (
-        <div className="loading-state loading-state--compact" role="status" aria-label="Loading messaging limit">
-          <span className="dash-loading-spinner" />
-          <span className="loading-state__title">Loading Meta account details</span>
-        </div>
-      ) : (
-        <>
-          <div className="dash-limit-overview">
-            <div
-              className={`dash-limit-ring${usagePercent === null ? '' : ' has-progress'}`}
-              style={usagePercent === null ? undefined : { '--dash-usage': `${usagePercent}%` }}
-              role="img"
-              aria-label={usagePercent === null ? `Messaging limit ${limitValue}; usage not provided` : `${usagePercent}% of messaging limit used`}
-            >
-              <span>{limitValue}<small>messages</small></span>
-            </div>
-            <div className="dash-limit-copy">
-              <strong>{limit.tier || 'Messaging tier not returned by Meta'}</strong>
-              <span>Shared across the business portfolio · rolling 24-hour window</span>
-            </div>
-          </div>
-          <dl className="dash-limit-details">
-            <div><dt>Used</dt><dd>{limit.used === null || limit.used === undefined ? 'Not exposed by Meta' : number(limit.used)}</dd></div>
-            <div><dt>Remaining</dt><dd>{limit.remaining === null || limit.remaining === undefined ? 'Not exposed by Meta' : number(limit.remaining)}</dd></div>
-            <div><dt>Usage</dt><dd>{usagePercent === null ? 'Not exposed by Meta' : `${Math.round(usagePercent)}%`}</dd></div>
-          </dl>
-          <small className="dash-calc-disclaimer">Meta does not return current usage. No sent-message count is used as a substitute.</small>
-        </>
-      )}
-    </section>
-  )
-}
-
 function RecentActivity({ items, loading, error, onRetry }) {
   return (
     <section className="dash-card dash-activity-card">
@@ -908,37 +854,22 @@ function RecentActivity({ items, loading, error, onRetry }) {
   )
 }
 
-function WhatsAppAccounts({ info, loading, error, refreshing, onRefresh }) {
+function WhatsAppAccountOverview({ info, loading, error, refreshing, onRefresh }) {
   const { user } = useAuth()
   const [detailsOpen, setDetailsOpen] = useState(false)
   const closeDetails = useCallback(() => setDetailsOpen(false), [])
-  const phone = info?.phone || {}
-  const profile = info?.profile || {}
-  const waba = info?.waba || {}
-  const business = info?.business || {}
-  const phoneStatus = String(phone.status || '').toUpperCase()
-  const statusTone = metaStatusTone(phoneStatus)
-  const statusLabel = phoneStatus ? metaLabel(phoneStatus) : 'Status not returned by Meta'
-  const [qualityText, qualityTone] = qualityRating(phone.quality_rating)
-  const displayName = phone.verified_name || info?.business_name || waba.name || business.name
-  const verificationStatus = business.verification_status || waba.business_verification_status
-  const permissions = info?.permissions
-  const hasDiagnostics = Boolean(error)
-    || Object.keys(info?.errors || {}).length > 0
-    || permissions?.available === false
-    || permissions?.app_id_matches === false
-  const canManageWhatsapp = hasModuleAccess(user, moduleForPath(user, '/settings'))
-  const canViewDiagnostics = canManageWhatsapp
+  const limit = info?.messaging_limit?.value
+  const capacity = limit === 'Unlimited' ? limit : typeof limit === 'number' ? number(limit) : 'Unavailable'
+  const canViewDiagnostics = hasModuleAccess(user, moduleForPath(user, '/settings'))
 
   return (
     <>
-      <section className="dash-card dash-accounts">
+      <section className="dash-card dash-accounts" aria-labelledby="dash-account-title">
         <div className="dash-account-header">
           <div className="dash-account-heading">
-            <span className="dash-account-heading-icon"><Icon name="whatsapp" size={25} /></span>
+            <span className="dash-account-heading-icon"><Icon name="whatsapp" size={22} /></span>
             <div className="dash-account-heading-copy">
-              <h2>Account Overview</h2>
-              <p>Meta WhatsApp connection</p>
+              <h2 id="dash-account-title">Account Overview</h2>
             </div>
           </div>
           <div className="dash-account-head-actions">
@@ -948,170 +879,20 @@ function WhatsAppAccounts({ info, loading, error, refreshing, onRefresh }) {
             <button type="button" className="dash-refresh-button" onClick={onRefresh} disabled={loading || refreshing} aria-label="Refresh WhatsApp account information" title="Refresh from Meta">
               <Icon name="refresh" size={15} className={refreshing ? 'is-spinning' : ''} />
             </button>
-            {hasDiagnostics && (
-              <button type="button" className="dash-meta-warning-icon" onClick={() => setDetailsOpen(true)} aria-label="Meta account diagnostics available" title="Meta account data needs attention; view details">
-                <Icon name="alert" size={15} />
-              </button>
-            )}
-            {canManageWhatsapp ? (
-              <Link className="dash-refresh-button dash-account-settings-button" href="/settings?tab=whatsapp" aria-label="WhatsApp account settings" title="WhatsApp account settings">
-                <Icon name="settings" size={15} />
-              </Link>
-            ) : (
-              <button type="button" className="dash-refresh-button dash-account-settings-button" disabled aria-label="WhatsApp account settings unavailable" title="WhatsApp account settings access required">
-                <Icon name="settings" size={15} />
-              </button>
-            )}
-            <span className="dash-account-action-divider" aria-hidden="true" />
-            <a className="dash-manage-link" href="https://business.facebook.com/wa/manage/" target="_blank" rel="noreferrer" title="Open WhatsApp Manager">
-              Manage <Icon name="arrowRight" size={13} />
-            </a>
           </div>
         </div>
-        {loading && !info ? (
-          <div className="loading-state loading-state--compact" role="status" aria-label="Loading WhatsApp account information">
-            <span className="dash-loading-spinner" />
-            <span className="loading-state__title">Loading from Meta</span>
-          </div>
-        ) : !info ? (
-          <div className="dash-meta-unavailable">
-            <Icon name="alert" size={15} />
-            <span>Account information is unavailable. Open details for diagnostics.</span>
-          </div>
-        ) : (
-          <>
-            <div className="dash-account-profile">
-              {profile.profile_picture_url
-                ? <img className="dash-profile-picture" src={profile.profile_picture_url} alt="" onError={(event) => { event.currentTarget.hidden = true }} />
-                : <span className="dash-account-profile-fallback"><Icon name="whatsapp" size={24} /></span>}
-              <div className="dash-account-profile-copy">
-                <strong>{metaLabel(displayName)}</strong>
-                <span><Icon name="whatsapp" size={15} />{metaLabel(phone.display_phone_number, 'Phone number not returned by Meta')}</span>
-              </div>
-              <span className={`dash-account-connected is-${statusTone}`}><i aria-hidden="true" />{statusLabel}</span>
-            </div>
-            <div className="dash-account-quality-grid">
-              <div className={`dash-account-quality-card is-${qualityTone}`}>
-                <span className="dash-account-quality-icon"><Icon name="shield" size={22} /></span>
-                <span className="dash-account-quality-copy">
-                  <small>Quality Rating</small>
-                  <strong>{qualityText}</strong>
-                </span>
-              </div>
-              <div className={`dash-account-quality-card is-${metaStatusTone(verificationStatus)}`}>
-                <span className="dash-account-quality-icon"><Icon name="checkCircle" size={22} /></span>
-                <span className="dash-account-quality-copy">
-                  <small>Business Verification</small>
-                  <strong>{metaLabel(verificationStatus)}</strong>
-                </span>
-              </div>
-            </div>
-            <div className="dash-account-bottom">
-              <div className="dash-account-sync">
-                <Icon name="clock" size={16} />
-                <span><small>Last Synced</small><strong>{formattedSyncDate(info.last_successful_sync)}</strong></span>
-              </div>
-              <button type="button" className="dash-view-details" onClick={() => setDetailsOpen(true)}>
-                <Icon name="eye" size={15} /> View Full Details
-              </button>
-            </div>
-          </>
-        )}
+        <div className="dash-account-limit" aria-busy={loading || refreshing}>
+          <span>WhatsApp messaging limit</span>
+          <strong>{loading && !info ? countLoader('green') : capacity}</strong>
+        </div>
       </section>
       {detailsOpen && (
-        <MetaAccountDetailsModal
-          info={info}
-          error={error}
-          canViewDiagnostics={canViewDiagnostics}
-          onClose={closeDetails}
-        />
+        <MetaAccountDetailsModal info={info} error={error} canViewDiagnostics={canViewDiagnostics} onClose={closeDetails} />
       )}
     </>
   )
 }
-function ReplyQueue({ items, team, replyTargetMinutes, loading, error }) {
-  const names = new Map((team || []).map((member) => [String(member.id), member.name]))
 
-  return (
-    <section className="dash-card dash-queue">
-      <div className="dash-card-head">
-        <div>
-          <h2>Reply queue</h2>
-          <p>Longest wait first</p>
-        </div>
-        <Link className="dash-link" href="/inbox?filter=waiting">Open inbox</Link>
-      </div>
-      {loading ? (
-        <div className="loading-state loading-state--compact" role="status" aria-label="Loading reply queue">
-          <span className="dash-loading-spinner" aria-hidden="true" />
-          <span className="loading-state__title">Loading reply queue</span>
-        </div>
-      ) : error ? (
-        <div className="dash-chart-message is-error">Reply queue unavailable.</div>
-      ) : items?.length ? (
-        <ul className="dash-queue-list">
-          {items.slice(0, 5).map((item) => (
-            <li key={item.conversationId}>
-              <Link preserveContent href={`/inbox?c=${item.conversationId}`}>
-                <span className="avatar">{String(item.contactName || item.contactPhone || '?').charAt(0).toUpperCase()}</span>
-                <span className="dash-queue-text">
-                  <strong>{item.contactName || item.contactPhone || 'Unknown contact'}</strong>
-                  <span>{item.preview || 'New conversation'}</span>
-                </span>
-                <span className="dash-queue-meta">
-                  {item.unread ? <b className="dash-unread">{item.unread}</b> : null}
-                  <strong className={`dash-queue-wait${item.waitingMinutes >= replyTargetMinutes ? ' is-overdue' : ''}`}>{duration(item.waitingMinutes)}</strong>
-                  <span>{item.assignedAgentId ? names.get(String(item.assignedAgentId)) || 'Assigned' : 'Unassigned'}</span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <div className="dash-empty">No conversations waiting for a reply.</div>
-      )}
-    </section>
-  )
-}
-
-function TeamCard({ team, loading, error }) {
-  return (
-    <section className="dash-card">
-      <div className="dash-card-head">
-        <div>
-          <h2>Team</h2>
-          <p>Replies in this period</p>
-        </div>
-        <Link className="dash-link" href="/team">Members</Link>
-      </div>
-      {loading ? (
-        <div className="loading-state loading-state--compact" role="status" aria-label="Loading team performance">
-          <span className="dash-loading-spinner" aria-hidden="true" />
-          <span className="loading-state__title">Loading team performance</span>
-        </div>
-      ) : error ? (
-        <div className="dash-chart-message is-error">Team performance unavailable.</div>
-      ) : team?.length ? (
-        <div className="dash-team-table-wrap">
-          <table className="dash-team-table">
-            <thead><tr><th>Member</th><th>Open</th><th>Replies</th></tr></thead>
-            <tbody>
-              {team.slice(0, 6).map((member) => (
-                <tr key={member.id}>
-                  <td><span className="dash-team-member"><span className="avatar">{member.name.charAt(0).toUpperCase()}</span><strong>{member.name}</strong></span></td>
-                  <td>{number(member.active)}</td>
-                  <td>{number(member.replies)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="dash-empty">No active team members yet.</div>
-      )}
-    </section>
-  )
-}
 
 const QUICK_ACTIONS = [
   { href: '/contacts', icon: 'user', tone: 'green', label: 'New contact', detail: 'Add someone to your workspace' },
@@ -1310,7 +1091,6 @@ export default function DashboardPage() {
 
   const kpis = overview?.kpis || {}
   const volume = Array.isArray(overview?.volume?.series) ? overview.volume.series : []
-  const onlineCount = (overview?.replies?.team || []).filter((member) => member.presence === 'online').length
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const firstName = user?.name?.split(' ')[0] || 'there'
@@ -1362,7 +1142,7 @@ export default function DashboardPage() {
       )}
       <div className="dash-layout">
         <main className="dash-main">
-          <AttentionRow data={overview} onlineCount={onlineCount} loading={overviewLoading} error={Boolean(overviewError)} />
+          <AttentionRow data={overview} loading={overviewLoading} error={Boolean(overviewError)} />
           <div className="dash-kpis" aria-busy={overviewLoading}>
             <KpiCard
               title="Total conversations"
@@ -1437,29 +1217,17 @@ export default function DashboardPage() {
             />
           </div>
 
-          <div className="dash-split">
-            <ReplyQueue
-              items={overview?.queue}
-              team={overview?.replies?.team}
-              replyTargetMinutes={overview?.replyTargetMinutes}
-              loading={overviewLoading}
-              error={Boolean(overviewError)}
-            />
-            <TeamCard team={overview?.replies?.team} loading={overviewLoading} error={Boolean(overviewError)} />
-          </div>
-
           <QuickActions />
         </main>
         <aside className="dash-side">
-          <CostCalculator />
-          <MessagingLimits info={metaAccountInfo} loading={metaAccountLoading} />
-          <WhatsAppAccounts
+          <WhatsAppAccountOverview
             info={metaAccountInfo}
             loading={metaAccountLoading}
             error={metaAccountError}
             refreshing={metaAccountRefreshing}
             onRefresh={() => { void loadMetaAccount(true) }}
           />
+          <CostCalculator />
         </aside>
       </div>
     </div>
