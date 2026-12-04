@@ -104,6 +104,7 @@ class WhatsappWebhookController extends Controller
             }
 
             try {
+                $connections = [];
                 foreach (($request->input('entry') ?? []) as $entry) {
                     foreach (($entry['changes'] ?? []) as $change) {
                         $value = $change['value'] ?? [];
@@ -111,7 +112,11 @@ class WhatsappWebhookController extends Controller
                         $wabaId = (string) ($entry['id'] ?? '');
 
                         if (in_array($field, TemplateLifecycleService::WEBHOOK_FIELDS, true)) {
-                            $config = $this->resolveConnection($wabaId);
+                            $key = $wabaId.':';
+                            if (! array_key_exists($key, $connections)) {
+                                $connections[$key] = $this->resolveConnection($wabaId);
+                            }
+                            $config = $connections[$key];
 
                             if ($config) {
                                 AccountContext::setOwnerId((int) $config->owner_id, $request);
@@ -126,7 +131,11 @@ class WhatsappWebhookController extends Controller
                             continue;
                         }
 
-                        $config = $this->resolveConnection($wabaId, $phoneNumberId);
+                        $key = $wabaId.':'.$phoneNumberId;
+                        if (! array_key_exists($key, $connections)) {
+                            $connections[$key] = $this->resolveConnection($wabaId, $phoneNumberId);
+                        }
+                        $config = $connections[$key];
 
                         if (! $config) {
                             continue;
@@ -303,7 +312,7 @@ class WhatsappWebhookController extends Controller
                     );
                     $conversation = Conversation::query()->lockForUpdate()->findOrFail($conversation->id);
 
-                    $message = Message::create([
+                    $message = new Message([
                         'owner_id' => $config->owner_id,
                         'conversation_id' => $conversation->id,
                         'sender_type' => 'customer',
@@ -320,8 +329,9 @@ class WhatsappWebhookController extends Controller
                         'meta' => array_merge($data, ['phone_number_id' => $config->phone_number_id]),
                     ]);
 
-                    $conversation->increment('unread_count');
-                    $updates = ['status' => 'open'];
+                    $message->setRelation('conversation', $conversation);
+                    $message->save();
+                    $updates = ['status' => 'open', 'unread_count' => (int) $conversation->unread_count + 1];
 
                     if (! $conversation->last_message_at || $inboundAt->gte($conversation->last_message_at)) {
                         $updates['last_message_text'] = $text ? Str::limit($text, 500, '') : $type;
@@ -352,7 +362,7 @@ class WhatsappWebhookController extends Controller
             DB::afterCommit(function () use ($message, $config, $text, $media, $providerAt, $receivedAt, $resolvedAt): void {
                 $committedAt = microtime(true);
                 try {
-                    $published = $this->realtime->messageCreated($message, $receivedAt);
+                    $published = $this->realtime->messageCreated($message, $receivedAt, $message->getRelation('conversation'));
                 } catch (\Throwable $error) {
                     Log::warning('whatsapp.inbound.publish_failed', [
                         'message_id' => $message->id, 'owner_id' => $config->owner_id, 'exception_type' => $error::class,
@@ -377,12 +387,22 @@ class WhatsappWebhookController extends Controller
                     return;
                 }
 
-                $job = new ProcessInboundMessage((int) $message->id, (int) $config->owner_id, (int) $config->id, (string) $config->phone_number_id, (bool) $text, $mirror, ! $published);
                 try {
+                    $newJob = fn (bool $autoReply, bool $mirrorMedia, bool $retryRealtime) => new ProcessInboundMessage(
+                        (int) $message->id, (int) $config->owner_id, (int) $config->id,
+                        (string) $config->phone_number_id, $autoReply, $mirrorMedia, $retryRealtime,
+                    );
+
                     if (config('queue.default') === 'sync') {
+                        $job = $newJob((bool) $text, $mirror, ! $published);
                         defer(fn () => dispatch_sync($job));
                     } else {
-                        dispatch($job);
+                        if ($text || ! $published) {
+                            dispatch($newJob((bool) $text, false, ! $published)->onQueue(config('queue.inbound_queue')));
+                        }
+                        if ($mirror) {
+                            dispatch($newJob(false, true, false));
+                        }
                     }
                 } catch (\Throwable $error) {
                     Log::warning('whatsapp.inbound.enqueue_failed', [

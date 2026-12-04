@@ -37,7 +37,6 @@ class ContactController extends Controller
 
             $query = Contact::query()
                 ->with('tags')
-                ->withCount('tags')
                 ->addSelect([
                     'conversation_id' => Conversation::query()
                         ->select('id')->whereColumn('contact_id', 'contacts.id')->limit(1),
@@ -48,14 +47,19 @@ class ContactController extends Controller
             $this->applyFilters($query, $filters);
 
             $paginator = $query->orderByDesc('updated_at')->orderByDesc('id')->paginate($perPage);
+            $totals = Contact::query()
+                ->selectRaw('COUNT(*) as total, COUNT(CASE WHEN created_at >= ? THEN 1 END) as recently_added', [now()->subDays(7)])
+                ->selectSub(Contact::has('conversations')->selectRaw('COUNT(*)'), 'with_conversation')
+                ->selectSub(Tag::query()->selectRaw('COUNT(*)'), 'tags')
+                ->first();
             $summary = [
-                'total' => Contact::count(),
-                'with_conversation' => Contact::has('conversations')->count(),
-                'recently_added' => Contact::where('created_at', '>=', now()->subDays(7))->count(),
-                'tags' => Tag::count(),
+                'total' => (int) $totals->total,
+                'with_conversation' => (int) $totals->with_conversation,
+                'recently_added' => (int) $totals->recently_added,
+                'tags' => (int) $totals->tags,
             ];
             $paginator->setCollection(
-                $paginator->getCollection()->map(fn (Contact $contact) => $this->contactPayload($contact))
+                $paginator->getCollection()->map(fn (Contact $contact) => $this->contactPayload($contact) + ['tags_count' => $contact->tags->count()])
             );
 
             return response()->json($paginator->toArray() + ['summary' => $summary]);

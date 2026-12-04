@@ -7,6 +7,7 @@ import { apiCacheScopeForUser, startPrivateSession } from './api/client.js'
 import { AuthProvider, useAuth } from './context/AuthContext.jsx'
 import * as authPages from './pages/AuthPages.jsx'
 import { configurePageComponentPrefetcher, installWorkspaceNavigation, prefetchPageComponent } from './lib/navigation.js'
+import { hasModuleAccess } from './lib/moduleAccess.js'
 import './styles/index.css'
 
 const workspacePages = import.meta.glob('./pages/*Page.jsx')
@@ -61,23 +62,11 @@ createInertiaApp({
         </AuthProvider>
       </StrictMode>,
     )
-    const preloadFrequentPages = () => {
-      Promise.all([
-        'DashboardPage',
-        'ChatsPage',
-        'ContactsPage',
-        'NotificationsPage',
-        'BroadcastsPage',
-        'AgentsPage',
-        'TemplatesPage',
-        'WorkspacePage',
-        'TeamPage',
-        'SettingsPage',
-      ]
-        .map((name) => prefetchPageComponent(name)))
-        .catch((error) => console.error('Unable to preload workspace pages.', error))
+    if (hasModuleAccess(props.initialPage.props.auth?.user, 'inbox')
+      && props.initialPage.component !== 'ChatsPage'
+      && !navigator.connection?.saveData
+      && typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => void prefetchPageComponent('ChatsPage').catch(() => {}))
     }
-    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(preloadFrequentPages, { timeout: 2000 })
-    else window.setTimeout(preloadFrequentPages, 500)
   },
 })

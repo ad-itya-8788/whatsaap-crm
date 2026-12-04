@@ -23,11 +23,11 @@ class RealtimeBroadcaster
 {
     public function __construct(private RealtimePayload $payload) {}
 
-    public function messageCreated(Message $message, ?float $webhookReceivedAt = null): bool
+    public function messageCreated(Message $message, ?float $webhookReceivedAt = null, ?Conversation $conversation = null): bool
     {
         try {
             // The message-created observer may have loaded the conversation before the inbox update.
-            $conversation = $message->conversation()->firstOrFail();
+            $conversation ??= $message->conversation()->firstOrFail();
             return $this->dispatch(new MessageCreated(
                 (int) $conversation->owner_id,
                 (int) $message->conversation_id,

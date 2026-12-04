@@ -82,6 +82,7 @@ export function invalidateApiCache(resources) {
   for (const [key, entry] of pendingApiGets) {
     if (!matches(entry.url)) continue
     entry.invalidated = true
+    pendingApiGets.delete(key)
   }
 }
 
@@ -219,6 +220,7 @@ export function createApiCacheAdapter(transport) {
     if (cached && Date.now() - cached.cachedAt >= cached.gcTime) apiResponseCache.delete(key)
 
     let entry = pendingApiGets.get(key)
+    if (entry?.controller.signal.aborted || entry?.invalidated) entry = null
     if (!entry) {
       const controller = new AbortController()
       const signals = [controller.signal, config.sessionSignal].filter(Boolean)

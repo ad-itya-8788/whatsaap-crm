@@ -27,7 +27,10 @@ class RealtimePayload
     public function conversation(Conversation $conversation): array
     {
         try {
-            $conversation->loadMissing(['contact.tags', 'assignedAgent:id,name,avatar_url'])->loadCount('notes');
+            $conversation->loadMissing(['contact.tags', 'assignedAgent:id,name,avatar_url']);
+            if (! array_key_exists('notes_count', $conversation->getAttributes())) {
+                $conversation->loadCount('notes');
+            }
 
             return $conversation->toArray();
         } catch (\Throwable $unexpectedError) {

@@ -10,6 +10,9 @@ fi
 export RENDER_HTTP_PORT="$port"
 export APP_URL="${APP_URL:-${RENDER_EXTERNAL_URL:-http://localhost:$port}}"
 : "${APP_KEY:?Set a stable Laravel APP_KEY in the service environment}"
+if [[ "${RENDER_RUN_BACKGROUND:-true}" == true && "$1" == apache2-foreground && "${QUEUE_CONNECTION:-database}" == database ]]; then
+    export CRM_INBOUND_QUEUE="${CRM_INBOUND_QUEUE:-inbound}"
+fi
 
 app_origin="${APP_URL%/}"
 app_host="${app_origin#*://}"
@@ -62,6 +65,8 @@ fi
 
 printf 'Listen %s\n' "$port" > /etc/apache2/ports.conf
 as_app php artisan config:cache --no-interaction --quiet
+as_app php artisan route:cache --no-interaction --quiet
+as_app php artisan view:cache --no-interaction --quiet
 
 if [[ "${RENDER_RUN_BACKGROUND:-true}" != true ]] || [[ "$1" != apache2-foreground ]]; then
     exec "$@"
@@ -76,8 +81,19 @@ run_reverb() {
 }
 
 run_queue() {
+    local queues="${DB_QUEUE:-default}"
+    if [[ -n "${CRM_INBOUND_QUEUE:-}" && "${QUEUE_CONNECTION:-database}" == database ]]; then
+        queues="$CRM_INBOUND_QUEUE,$queues"
+    fi
+    local timeout=100
+    if [[ "${QUEUE_CONNECTION:-database}" == database && "${DB_QUEUE_RETRY_AFTER:-120}" =~ ^[0-9]+$ ]]; then
+        local retry_after="${DB_QUEUE_RETRY_AFTER:-120}"
+        if (( retry_after <= timeout )); then
+            timeout=$(( retry_after > 1 ? retry_after - 1 : 1 ))
+        fi
+    fi
     while true; do
-        as_app php -d memory_limit=80M artisan queue:work --sleep=5 --timeout=75 \
+        as_app php -d memory_limit=80M artisan queue:work --queue="$queues" --sleep=1 --timeout="$timeout" \
             --memory=64 --max-time=3600 --no-interaction || true
         sleep 5
     done

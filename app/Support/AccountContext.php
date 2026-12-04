@@ -9,6 +9,8 @@ class AccountContext
 {
     public const REQUEST_KEY = 'crm.account_owner_id';
 
+    private const RESOLVED_OWNER_KEY = 'crm.resolved_owner';
+
     /** @var list<int> */
     private static array $runtimeOwnerIds = [];
 
@@ -61,21 +63,9 @@ class AccountContext
     public static function ownerIdFor(User $user): ?int
     {
         try {
-            if (! $user->is_active) {
-                return null;
-            }
+            $owner = self::verifiedOwner($user);
 
-            if ($user->isOwner()) {
-                return (int) $user->id;
-            }
-
-            $owner = $user->owner_id ? User::query()->find($user->owner_id) : null;
-            $role = $user->assignedRole;
-
-            return $owner?->is_active && $owner->isOwner() && $role
-                && ((int) $role->owner_id === (int) $owner->id
-                    || ($role->owner_id === null && in_array($role->slug, ['agent', 'viewer'], true)))
-                ? (int) $owner->id : null;
+            return $owner ? (int) $owner->id : null;
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -87,15 +77,8 @@ class AccountContext
         try {
             abort_unless($user->is_active, 403, 'Your account has been deactivated.');
 
-            if ($user->isOwner()) {
-                self::setOwnerId((int) $user->id);
-
-                return $user;
-            }
-
-            $ownerId = self::ownerIdFor($user);
-            abort_unless($ownerId, 403, 'This account is inactive or unavailable.');
-            $owner = User::query()->findOrFail($ownerId);
+            $owner = self::verifiedOwner($user);
+            abort_unless($owner, 403, 'This account is inactive or unavailable.');
 
             self::setOwnerId((int) $owner->id);
 
@@ -104,6 +87,32 @@ class AccountContext
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    private static function verifiedOwner(User $user): ?User
+    {
+        $attributes = app()->bound('request') ? request()->attributes : null;
+        $cached = $attributes?->get(self::RESOLVED_OWNER_KEY);
+        if ($cached && $cached['user'] === $user) {
+            return $cached['owner'];
+        }
+
+        $owner = null;
+        if ($user->is_active) {
+            if ($user->isOwner()) {
+                $owner = $user;
+            } elseif ($user->owner_id && ($role = $user->assignedRole)
+                && ((int) $role->owner_id === (int) $user->owner_id
+                    || ($role->owner_id === null && in_array($role->slug, ['agent', 'viewer'], true)))) {
+                $candidate = $user->owner;
+                if ($candidate?->is_active && $candidate->isOwner()) {
+                    $owner = $candidate;
+                }
+            }
+        }
+        $attributes?->set(self::RESOLVED_OWNER_KEY, ['user' => $user, 'owner' => $owner]);
+
+        return $owner;
     }
 
     public static function runFor(int $ownerId, callable $callback): mixed

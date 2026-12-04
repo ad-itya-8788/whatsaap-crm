@@ -25,7 +25,10 @@ class BroadcastService
     public function create(array $data, ?int $userId, bool $start = false): Broadcast
     {
         try {
-            $ownerId = $userId ? User::query()->find($userId)?->accountOwnerId() : AccountContext::currentOwnerId();
+            $ownerId = AccountContext::currentOwnerId();
+            if ($userId && (int) auth()->id() !== $userId) {
+                $ownerId = User::query()->find($userId)?->accountOwnerId();
+            }
             $data['audience'] = $this->normalizeAudience($data['audience']);
             $template = $start ? MessageTemplate::query()->where('owner_id', $ownerId)->find($data['template_id']) : null;
             $contacts = null;
@@ -347,12 +350,23 @@ class BroadcastService
                     return [$broadcast, false];
                 }
 
-                foreach ($contacts as $contact) {
-                    $broadcast->recipients()->firstOrCreate(['contact_id' => $contact->id], [
-                        'owner_id' => $broadcast->owner_id,
-                        'variables' => $template ? $this->templateVariables($template, $contact, $personalization) : [],
-                        'status' => 'pending',
-                    ]);
+                $timestamp = now();
+                foreach ($contacts->unique('id')->chunk(250) as $chunk) {
+                    $existing = $broadcast->recipients()
+                        ->whereIn('contact_id', $chunk->pluck('id'))->pluck('contact_id')->flip();
+                    $rows = $chunk->reject(fn (Contact $contact) => $existing->has($contact->id))
+                        ->map(fn (Contact $contact) => [
+                            'owner_id' => $broadcast->owner_id,
+                            'broadcast_id' => $broadcast->id,
+                            'contact_id' => $contact->id,
+                            'variables' => json_encode($template ? $this->templateVariables($template, $contact, $personalization) : [], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
+                            'status' => 'pending',
+                            'created_at' => $timestamp,
+                            'updated_at' => $timestamp,
+                        ])->values()->all();
+                    if ($rows) {
+                        $broadcast->recipients()->insert($rows);
+                    }
                 }
 
                 $isScheduled = $broadcast->scheduled_at && $broadcast->scheduled_at->isFuture();
@@ -376,6 +390,7 @@ class BroadcastService
             $config = WhatsappConfig::query()->where('status', 'connected')->first();
             $broadcast->recipients()
                 ->where('status', 'pending')
+                ->select('id')
                 ->eachById(fn (BroadcastRecipient $recipient) => SendBroadcastRecipient::dispatch(
                     $recipient->id, (int) $broadcast->owner_id, $config?->id, $config?->phone_number_id,
                 ));

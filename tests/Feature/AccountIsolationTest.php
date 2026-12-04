@@ -14,6 +14,8 @@ use App\Models\WhatsappConfig;
 use App\Models\Role;
 use App\Models\Tag;
 use App\Models\User;
+use App\Services\RealtimePayload;
+use App\Support\AccountContext;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -71,6 +73,26 @@ class AccountIsolationTest extends TestCase
         Contact::create(['owner_id' => $this->ownerA->id, 'name' => 'Private']);
         $this->assertSame(0, Contact::count());
         $this->assertSame(1, Contact::withoutGlobalScope('account')->count());
+    }
+
+    public function test_resolved_ownership_and_eager_loaded_realtime_payloads_do_not_repeat_queries(): void
+    {
+        $this->assertSame($this->ownerA->id, AccountContext::resolve($this->agentA)->id);
+        $ownership = ['owner_id' => $this->ownerA->id];
+        $contact = Contact::create($ownership + ['name' => 'Known contact']);
+        $conversation = Conversation::create($ownership + ['contact_id' => $contact->id, 'status' => 'open']);
+        $conversation = Conversation::with(['contact.tags', 'assignedAgent:id,name,avatar_url'])
+            ->withCount('notes')->findOrFail($conversation->id);
+
+        DB::enableQueryLog();
+        try {
+            $this->assertSame($this->ownerA->id, AccountContext::resolve($this->agentA)->id);
+            $this->assertSame($this->ownerA->id, AccountContext::ownerIdFor($this->agentA));
+            $this->assertSame(0, app(RealtimePayload::class)->conversation($conversation)['notes_count']);
+            $this->assertCount(0, DB::getQueryLog());
+        } finally {
+            DB::disableQueryLog();
+        }
     }
 
     public function test_stale_browser_session_and_owner_membership_links_do_not_leak(): void

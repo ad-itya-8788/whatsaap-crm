@@ -350,9 +350,10 @@ it('lets active GET requests complete when realtime invalidates their cache entr
       detail: { conversationId: 9, messagesChanged: false },
     }))
 
+    await expect(api.get('/api/app/conversations')).resolves.toMatchObject({ data: { value: 2 } })
     resolveResponse()
     await expect(request).resolves.toMatchObject({ data: { value: 1 } })
-    expect(getCachedApiResponse('/api/app/conversations')).toBeNull()
+    expect(getCachedApiResponse('/api/app/conversations')).toMatchObject({ data: { value: 2 } })
 
     await expect(api.get('/api/app/conversations')).resolves.toMatchObject({ data: { value: 2 } })
     expect(transport).toHaveBeenCalledTimes(2)

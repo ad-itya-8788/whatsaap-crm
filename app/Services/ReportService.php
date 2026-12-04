@@ -157,7 +157,7 @@ class ReportService
                 ->latest()
                 ->orderByDesc('id')
                 ->limit(5)
-                ->get(['id', 'conversation_id', 'sender_type', 'status', 'content_text', 'template_name', 'created_at'])
+                ->get(['id', 'conversation_id', 'status', 'template_name', 'created_at'])
                 ->map(function (Message $message) {
                     try {
                         $contact = $message->conversation?->contact;

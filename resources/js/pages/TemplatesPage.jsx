@@ -157,16 +157,9 @@ export default function TemplatesPage() {
     if (initial) setLoading(!cached)
     setError('')
     try {
-      const [templateResult, contactResult] = await Promise.all([
-        api.get('/api/app/whatsapp/templates', { signal }),
-        api.get('/api/app/whatsapp/template-contacts', { signal }).catch((error) => {
-          if (error.code === 'ERR_CANCELED') throw error
-          return { data: {} }
-        }),
-      ])
+      const { data } = await api.get('/api/app/whatsapp/templates', { signal })
       if (signal?.aborted) return
-      setTemplates(extractList(templateResult.data))
-      setContacts(extractList(contactResult.data))
+      setTemplates(extractList(data))
     } catch (requestError) {
       if (!signal?.aborted && requestError.code !== 'ERR_CANCELED') {
         setError(errorMessage(requestError, 'Unable to load message templates.'))
@@ -181,6 +174,14 @@ export default function TemplatesPage() {
     load({ initial: true, signal: controller.signal })
     return () => controller.abort()
   }, [load])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api.get('/api/app/whatsapp/template-contacts', { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setContacts(extractList(data)) })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(searchInput.trim()), 200)

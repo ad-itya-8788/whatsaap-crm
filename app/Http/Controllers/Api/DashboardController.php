@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\User;
 use App\Services\DashboardService;
+use App\Support\AccountContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class DashboardController extends Controller
 {
@@ -59,7 +61,14 @@ class DashboardController extends Controller
     public function hourlyVolume(Request $request): JsonResponse
     {
         try {
-            return response()->json($this->dashboard->hourlyVolume($this->days($request)));
+            $days = $this->days($request);
+            $ownerId = AccountContext::currentOwnerId();
+            $load = fn () => $this->dashboard->hourlyVolume($days);
+            $volume = $ownerId
+                ? Cache::store('file')->remember("workspace:{$ownerId}:dashboard:hourly:{$days}", 20, $load)
+                : $load();
+
+            return response()->json($volume);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
