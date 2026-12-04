@@ -84,7 +84,7 @@ export default function ChatsPage() {
   const initialStatusFilter = INBOX_FILTERS.includes(urlFilter)
     ? urlFilter
     : INBOX_FILTERS.includes(restoredUi.statusFilter) ? restoredUi.statusFilter : 'all'
-  const initialSelectedId = urlConversation || (!urlFilter ? restoredUi.selectedId || '' : '')
+  const initialSelectedId = urlConversation || ''
   const initialQuery = restoredUi.query || ''
   const initialAssigneeFilter = restoredUi.assigneeFilter || 'all'
   const initialListKey = inboxListKey(initialQuery, initialStatusFilter, initialAssigneeFilter)
@@ -123,7 +123,7 @@ export default function ChatsPage() {
   const [messages, setMessages] = useState(() => cachedMessageData?.rows || [])
   const [messageCursor, setMessageCursor] = useState(() => cachedMessageData?.cursor || { next: null, hasMore: false })
   const [selectedId, setSelectedId] = useState(initialSelectedId)
-  const [mobileView, setMobileView] = useState(() => urlConversation ? 'thread' : restoredUi.mobileView || 'list')
+  const [mobileView, setMobileView] = useState(() => urlConversation ? 'thread' : 'list')
 
   const [query, setQuery] = useState(initialQuery)
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery)
@@ -830,10 +830,8 @@ export default function ChatsPage() {
   }, [loadingList, needsLinkedConversation, urlConversation])
 
   useEffect(() => {
-    if (urlConversation) {
-      setSelectedId(urlConversation)
-      setMobileView('thread')
-    }
+    setSelectedId(urlConversation || '')
+    setMobileView(urlConversation ? 'thread' : 'list')
   }, [urlConversation])
 
   useLayoutEffect(() => {
@@ -1089,6 +1087,7 @@ export default function ChatsPage() {
   }
 
   const backToList = () => {
+    setSelectedId('')
     setMobileView('list')
     setParams((current) => {
       const next = new URLSearchParams(current)
