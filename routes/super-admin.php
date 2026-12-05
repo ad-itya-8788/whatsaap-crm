@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 
 use App\Http\Controllers\SuperAdmin\AuditLogController;
 use App\Http\Controllers\SuperAdmin\DashboardController;

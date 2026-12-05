@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 
 // Ye file database seeding ka main entry point ke liye hai.
 
