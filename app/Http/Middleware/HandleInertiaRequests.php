@@ -15,8 +15,9 @@ class HandleInertiaRequests extends Middleware
         try {
             return [
                 ...parent::share($request),
+                'flash' => fn () => ['success' => $request->session()->get('success')],
                 'branding' => fn () => [
-                    'name' => config('branding.name'),
+                    'name' => \Illuminate\Support\Facades\DB::table('platform_settings')->where('key', 'display_name')->value('value') ?? config('branding.name'),
                     'product' => config('branding.product'),
                     'tagline' => config('branding.tagline'),
                     'logo' => config('branding.logo'),

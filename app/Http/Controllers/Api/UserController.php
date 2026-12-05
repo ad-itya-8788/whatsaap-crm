@@ -197,9 +197,7 @@ class UserController extends Controller
 
     private function assignableRoleQuery(int $ownerId)
     {
-        return Role::query()
-            ->whereNull('owner_id')
-            ->where('is_active', true)
+        return Role::query()->visibleTo($ownerId)
             ->whereNotIn('slug', ['owner', 'super_admin']);
     }
 

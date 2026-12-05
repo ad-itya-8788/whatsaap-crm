@@ -5,7 +5,7 @@ import Pagination from '../../components/Pagination.jsx'
 import StatCard from '../../components/StatCard.jsx'
 import StatusBadge from '../../components/StatusBadge.jsx'
 import { useAdminFilters } from '../../hooks/useAdminFilters.js'
-import { formatNumber, humanize, relativeTime } from '../../utils/format.js'
+import { formatDate, formatNumber, humanize, relativeTime } from '../../utils/format.js'
 
 export default function UsersIndex({ users, filters, summary = {}, roles = [], organizations = [] }) {
   const { filters: values, setFilter, apply } = useAdminFilters(filters)
@@ -61,16 +61,18 @@ export default function UsersIndex({ users, filters, summary = {}, roles = [], o
       ),
     },
     { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.is_active ? 'active' : 'inactive'} /> },
+    { key: 'created_at', header: 'Created', render: (row) => formatDate(row.created_at) },
     { key: 'last_seen_at', header: 'Last seen', render: (row) => row.last_seen_at ? relativeTime(row.last_seen_at) : '—' },
   ]
 
   return (
     <div className="sa-stack">
+      <div><Link className="sa-button sa-button--primary" href="/super-admin/users/create">Create user</Link></div>
       <div className="sa-grid sa-grid--stats">
-        <StatCard label="Total users" value={formatNumber(summary.total)} icon={Users} tone="info" />
-        <StatCard label="Active" value={formatNumber(summary.active)} icon={UserRound} tone="good" />
-        <StatCard label="Inactive" value={formatNumber(summary.inactive)} icon={UserRound} tone="warning" />
-        <StatCard label="Super admins" value={formatNumber(summary.super_admins)} icon={ShieldCheck} tone="purple" />
+        <StatCard label="Total users" value={summary ? formatNumber(summary.total) : '?'} icon={Users} tone="info" />
+        <StatCard label="Active" value={summary ? formatNumber(summary.active) : '?'} icon={UserRound} tone="good" />
+        <StatCard label="Inactive" value={summary ? formatNumber(summary.inactive) : '?'} icon={UserRound} tone="warning" />
+        <StatCard label="Super admins" value={summary ? formatNumber(summary.super_admins) : '?'} icon={ShieldCheck} tone="purple" />
       </div>
 
       <section className="sa-panel">
@@ -90,16 +92,9 @@ export default function UsersIndex({ users, filters, summary = {}, roles = [], o
           </label>
           <label className="sa-field">
             <span className="sa-field__label">Organization</span>
-            <select
-              className="sa-select"
+            <input className="sa-input" type="number" min="1" placeholder="Organization ID"
               value={values.organization_id || ''}
-              onChange={(event) => setFilter('organization_id', event.target.value)}
-            >
-              <option value="">All organizations</option>
-              {organizations.map((org) => (
-                <option key={org.id} value={org.id}>{org.name}</option>
-              ))}
-            </select>
+              onChange={(event) => setFilter('organization_id', event.target.value, { debounce: 300 })} />
           </label>
           <label className="sa-field">
             <span className="sa-field__label">Role</span>
@@ -147,14 +142,15 @@ export default function UsersIndex({ users, filters, summary = {}, roles = [], o
 
         <DataTable
           columns={columns}
-          rows={users.data || []}
+          rows={users?.data || []}
+          loading={!users}
           onRowClick={(row) => router.visit(`/super-admin/users/${row.id}`)}
           emptyTitle="No users found"
           emptyMessage="Try a different search, role, status, or organization."
           caption="Platform users"
         />
 
-        <Pagination paginator={users} onPage={(page) => apply({ page })} label="users" />
+        {users ? <Pagination paginator={users} onPage={(page) => apply({ page })} label="users" /> : null}
       </section>
     </div>
   )

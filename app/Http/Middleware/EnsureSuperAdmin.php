@@ -18,9 +18,17 @@ class EnsureSuperAdmin
             $user = $request->user();
 
             abort_unless($user, 401);
-            abort_unless($user->is_active && $user->isSuperAdmin(), 403, 'Super Admin access required.');
+            abort_unless(
+                $user->is_active && $user->owner_id === null && $user->isSuperAdmin()
+                    && $user->assignedRole->owner_id === null && $user->assignedRole->is_active,
+                403,
+                'Super Admin access required.',
+            );
 
-            return $next($request);
+            $response = $next($request);
+            $response->headers->set('Cache-Control', 'private, no-store');
+
+            return $response;
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

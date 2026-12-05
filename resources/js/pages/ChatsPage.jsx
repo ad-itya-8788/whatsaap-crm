@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { Link } from '@inertiajs/react'
 import { ArrowDown, UserRoundPlus } from 'lucide-react'
 import { useSearchParams } from '../lib/navigation.js'
-import { hasModuleAccess } from '../lib/moduleAccess.js'
+import { hasModuleAccess, hasPermission } from '../lib/moduleAccess.js'
 import api, { apiCacheScopeForUser, getCachedApiResponse } from '../api/client.js'
 import Icon from '../components/common/Icon.jsx'
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx'
@@ -84,6 +84,7 @@ function inboxListKey(query, status, assignee) {
 export default function ChatsPage() {
   const [params, setParams] = useSearchParams()
   const { user } = useAuth()
+  const showAssignees = user?.is_owner === true
   const presence = useMemberPresence()
   const toast = useToast()
   const inboxScope = apiCacheScopeForUser(user)
@@ -91,12 +92,13 @@ export default function ChatsPage() {
   const restoredUi = inboxSnapshot?.ui || {}
   const urlConversation = params.get('c') || params.get('conversation')
   const urlFilter = params.get('filter')
-  const initialStatusFilter = INBOX_FILTERS.includes(urlFilter)
+  const requestedStatusFilter = INBOX_FILTERS.includes(urlFilter)
     ? urlFilter
     : INBOX_FILTERS.includes(restoredUi.statusFilter) ? restoredUi.statusFilter : 'all'
   const initialSelectedId = urlConversation || ''
   const initialQuery = restoredUi.query || ''
-  const initialAssigneeFilter = restoredUi.assigneeFilter || 'all'
+  const initialStatusFilter = !showAssignees && requestedStatusFilter === 'unassigned' ? 'all' : requestedStatusFilter
+  const initialAssigneeFilter = showAssignees ? restoredUi.assigneeFilter || 'all' : 'all'
   const initialListKey = inboxListKey(initialQuery, initialStatusFilter, initialAssigneeFilter)
   const cachedInboxList = inboxSnapshot?.conversationList?.key === initialListKey
     ? inboxSnapshot.conversationList
@@ -243,11 +245,15 @@ export default function ChatsPage() {
   }
   const selectedUnreadCount = Number(selected?.unread_count || 0)
   selectedUnreadRef.current = selectedUnreadCount
-  const readOnly = false
-  const canDelete = true
-  const canUseContacts = hasModuleAccess(user, 'contacts')
-  const canUseTemplates = hasModuleAccess(user, 'templates')
-  const canUseBroadcasts = hasModuleAccess(user, 'broadcasts')
+  const canSend = hasPermission(user, 'inbox', 'send')
+  const canUpdate = hasPermission(user, 'inbox', 'edit')
+  const canAssign = showAssignees && hasPermission(user, 'inbox', 'assign')
+  const canDelete = hasPermission(user, 'inbox', 'delete')
+  const canAddNote = hasPermission(user, 'inbox', 'create')
+  const canManageAi = hasPermission(user, 'inbox', 'manage')
+  const canUseContacts = hasPermission(user, 'contacts', 'create')
+  const canUseTemplates = canSend && hasModuleAccess(user, 'templates')
+  const canUseBroadcasts = hasPermission(user, 'broadcasts', 'create')
   const windowOpen = Date.now() - Date.parse(selected?.last_inbound_at) < 24 * 60 * 60 * 1000
   const contactTags = selected?.contact?.tags || []
 
@@ -359,8 +365,8 @@ export default function ChatsPage() {
 
     try {
       const [agentResult, replyResult, tagResult] = await Promise.allSettled([
-        api.get('/api/app/agents', { signal, params: { assignment_picker: 1 } }),
-        api.get('/api/app/quick-replies', { signal }),
+        showAssignees ? api.get('/api/app/agents', { signal, params: { assignment_picker: 1 } }) : Promise.resolve({ data: [] }),
+        canSend ? api.get('/api/app/quick-replies', { signal }) : Promise.resolve({ data: [] }),
         api.get('/api/app/tags', { signal }),
       ])
       if (signal?.aborted) return
@@ -383,7 +389,7 @@ export default function ChatsPage() {
     } catch (requestError) {
       if (requestError.code !== 'ERR_CANCELED') toast.error(errorMessage(requestError, 'Unable to load chat options.'))
     }
-  }, [inboxScope, toast])
+  }, [inboxScope, toast, canSend, showAssignees])
 
   const loadNotes = useCallback(async (id, signal) => {
     if (!id) return
@@ -641,7 +647,7 @@ export default function ChatsPage() {
 
   const markIncomingRead = useCallback((conversation) => {
     if (!conversation?.unread_count || String(conversation.id) !== selectedIdRef.current
-      || document.visibilityState !== 'visible' || readOnly) return
+      || document.visibilityState !== 'visible' || !canUpdate) return
     // Coalesce a burst and acknowledge only messages loaded in this thread.
     window.clearTimeout(readRequestRef.current)
     readRequestRef.current = window.setTimeout(() => {
@@ -654,7 +660,7 @@ export default function ChatsPage() {
         setConversations((items) => items.map((item) => String(item.id) === String(id) ? { ...item, unread_count: data.unread_count } : item))
       }).catch(() => {})
     }, 150)
-  }, [readOnly])
+  }, [canUpdate])
 
   const recoverRealtime = useCallback(async () => {
     if (recoveryInFlightRef.current) return
@@ -906,7 +912,7 @@ export default function ChatsPage() {
       loadMessages(selectedId, {
         // Always confirm the read state when a thread is opened. The backend
         // deduplicates Meta read receipts by wamid, so repeated opens are safe.
-        markRead: !readOnly && !debouncedMessageSearch,
+        markRead: canUpdate && !debouncedMessageSearch,
       })
     }, 0)
     return () => {
@@ -914,7 +920,7 @@ export default function ChatsPage() {
       threadAbortRef.current?.abort()
       threadAbortRef.current = null
     }
-  }, [debouncedMessageSearch, loadMessages, readOnly, selectedId])
+  }, [debouncedMessageSearch, loadMessages, canUpdate, selectedId])
 
   useEffect(() => {
     // A conversation opened from a URL or a filtered list may arrive before
@@ -1162,7 +1168,7 @@ export default function ChatsPage() {
   const changeStatus = (status) => patchConversation('status', { status }, { status }, 'status')
 
   const transferConversation = async (conversation, assigneeId) => {
-    if (!conversation?.id || readOnly) return
+    if (!conversation?.id || !canAssign) return
     const conversationId = conversation.id
     const agent = agents.find((item) => String(item.id) === String(assigneeId))
     setBusyAction('assignee')
@@ -1255,7 +1261,7 @@ export default function ChatsPage() {
   }
 
   const openDeleteConversation = (conversation = selected) => {
-    if (!conversation?.id || readOnly) return
+    if (!conversation?.id || !canDelete) return
     setMoreOpen(false)
     setConversationToDelete(conversation)
   }
@@ -1486,7 +1492,7 @@ export default function ChatsPage() {
   }
 
   const sendRichMessage = async (signature, buildPayload) => {
-    if (!selectedId || sending || readOnly) return false
+    if (!selectedId || sending || !canSend) return false
     const conversationId = selectedId
     const attemptSignature = JSON.stringify([conversationId, replyTo?.id, signature])
     if (richSendAttemptRef.current?.signature !== attemptSignature) {
@@ -1552,7 +1558,7 @@ export default function ChatsPage() {
   ], (key, replyToId) => templateMessagePayload(template, values, key, replyToId))
 
   const reactToMessage = async (message, emoji) => {
-    if (reactingId != null || readOnly) return
+    if (reactingId != null || !canSend) return
     const businessReaction = message.reactions?.find((reaction) => reaction.actor_type === 'agent')
     setReactingId(message.id)
     try {
@@ -1588,12 +1594,12 @@ export default function ChatsPage() {
   const selectedTagIds = contactTags.map((tag) => Number(tag.id))
 
   const activePanel = sidePanel || 'info'
-  const assigneeSelect = selected && (
+  const assigneeSelect = selected && canAssign && (
     <select
       aria-label="Assigned to"
       className="select select-sm"
       value={selected.assignedAgent?.id ? String(selected.assignedAgent.id) : 'unassigned'}
-      disabled={readOnly || busyAction === 'assignee'}
+      disabled={busyAction === 'assignee'}
       onChange={(event) => { changeAssignee(event.target.value); setMoreOpen(false) }}
     >
       <option value="unassigned">Unassigned</option>
@@ -1621,7 +1627,7 @@ export default function ChatsPage() {
         <div className="note-body">{note.body ?? note.note ?? note.content ?? ''}</div>
         <div className="note-meta">{formatInboxDate(note.created_at)} · {note.user?.name || note.author?.name || 'Team'}</div>
       </div>
-      {!readOnly && (user?.id === note.user_id || user?.role === 'owner') && <button type="button" className="icon-button is-danger" onClick={() => setDeleteNoteId(note.id)} aria-label="Delete note" title="Delete note"><Icon name="trash" size={14} /></button>}
+      {canDelete && (user?.id === note.user_id || user?.role === 'owner') && <button type="button" className="icon-button is-danger" onClick={() => setDeleteNoteId(note.id)} aria-label="Delete note" title="Delete note"><Icon name="trash" size={14} /></button>}
     </article>
   ))
 
@@ -1643,9 +1649,10 @@ export default function ChatsPage() {
         onSelect={openConversation}
         onLoadMore={() => loadConversations(pagination.currentPage + 1, true)}
         onRetry={() => loadConversations()}
+        showAssignees={showAssignees}
         canDeleteConversations={canDelete}
         onDeleteConversation={openDeleteConversation}
-        onTransferConversation={transferConversation}
+        onTransferConversation={canAssign ? transferConversation : undefined}
       />
 
       <section className="chat-thread" aria-label="Conversation">
@@ -1658,13 +1665,13 @@ export default function ChatsPage() {
                 <div className="thread-title">{selectedName}</div>
                 <div className="thread-subtitle">
                   {selected.contact?.phone || 'No phone number'}
-                  {selected.assignedAgent && presence[selected.assignedAgent.id] && <span className="inbox-presence" title={selected.assignedAgent.name}><PresenceDot member={presence[selected.assignedAgent.id]} />Agent {presenceStatus(presence[selected.assignedAgent.id])}</span>}
+                  {showAssignees && selected.assignedAgent && presence[selected.assignedAgent.id] && <span className="inbox-presence" title={selected.assignedAgent.name}><PresenceDot member={presence[selected.assignedAgent.id]} />Agent {presenceStatus(presence[selected.assignedAgent.id])}</span>}
                 </div>
               </div>
               <div className="inbox-thread-actions">
-                <button type="button" className="icon-button" aria-label="Manage tags" title="Manage tags" onClick={() => { setSidePanel('info'); setTagPickerOpen(true) }}><Icon name="tag" size={17} /></button>
-                <button type="button" className="icon-button" aria-label="Assign conversation" title="Assign conversation" onClick={() => { setMoreOpen(true); requestAnimationFrame(() => threadMoreRef.current?.querySelector('[aria-label="Assigned to"]')?.focus()) }}><UserRoundPlus size={17} strokeWidth={1.8} aria-hidden="true" /></button>
-                <button type="button" className="icon-button" aria-label="Change conversation status" title="Change conversation status" onClick={() => { setMoreOpen(true); requestAnimationFrame(() => threadMoreRef.current?.querySelector('[aria-label="Conversation status"]')?.focus()) }}><Icon name="checkCircle" size={17} /></button>
+                {canUpdate && <button type="button" className="icon-button" aria-label="Manage tags" title="Manage tags" onClick={() => { setSidePanel('info'); setTagPickerOpen(true) }}><Icon name="tag" size={17} /></button>}
+                {canAssign && <button type="button" className="icon-button" aria-label="Assign conversation" title="Assign conversation" onClick={() => { setMoreOpen(true); requestAnimationFrame(() => threadMoreRef.current?.querySelector('[aria-label="Assigned to"]')?.focus()) }}><UserRoundPlus size={17} strokeWidth={1.8} aria-hidden="true" /></button>}
+                {canUpdate && <button type="button" className="icon-button" aria-label="Change conversation status" title="Change conversation status" onClick={() => { setMoreOpen(true); requestAnimationFrame(() => threadMoreRef.current?.querySelector('[aria-label="Conversation status"]')?.focus()) }}><Icon name="checkCircle" size={17} /></button>}
               </div>
               <div className="thread-search search-wrap">
                 <Icon name="search" size={14} />
@@ -1684,24 +1691,24 @@ export default function ChatsPage() {
                     <button type="button" onClick={() => { setThreadSearchOpen((value) => !value); setMoreOpen(false) }}><Icon name="search" size={14} /> Search in chat</button>
                     <button type="button" onClick={() => { setSidePanel('info'); setMoreOpen(false) }}><Icon name="contacts" size={14} /> Contact info</button>
                     <button type="button" onClick={() => { setSidePanel('notes'); setMoreOpen(false) }}><Icon name="note" size={14} /> Notes{Number(selected.notes_count || 0) > 0 ? ` (${selected.notes_count})` : ''}</button>
-                    <label className="thread-menu-field">
+                    {canUpdate && <label className="thread-menu-field">
                       <span>Status</span>
                       <select
                         className="select select-sm"
                         aria-label="Conversation status"
                         value={selected.status || 'open'}
-                        disabled={readOnly || busyAction === 'status'}
+                        disabled={busyAction === 'status'}
                         onChange={(event) => { changeStatus(event.target.value); setMoreOpen(false) }}
                       >
                         <option value="open">Open</option>
                         <option value="pending">Pending</option>
                         <option value="closed">Closed</option>
                       </select>
-                    </label>
-                    <label className="thread-menu-field">
+                    </label>}
+                    {canAssign && <label className="thread-menu-field">
                       <span>Transfer to</span>
                       {assigneeSelect}
-                    </label>
+                    </label>}
                     <button type="button" onClick={copyPhone}><Icon name="copy" size={14} /> Copy phone number</button>
                     <button type="button" onClick={refreshConversation}><Icon name="sync" size={14} /> Refresh conversation</button>
                     {canDelete && <button type="button" onClick={() => openDeleteConversation(selected)}><Icon name="trash" size={14} /> Delete chat from CRM</button>}
@@ -1710,7 +1717,7 @@ export default function ChatsPage() {
               </div>
             </header>
 
-            <AiThreadBanner conversation={selected} readOnly={readOnly} onChange={(data) => {
+            <AiThreadBanner conversation={selected} readOnly={!canManageAi} onChange={(data) => {
               setConversations((items) => items.map((item) => item.id === data.id ? { ...item, ...data } : item))
             }} />
 
@@ -1749,7 +1756,7 @@ export default function ChatsPage() {
                 </div>
               )}
               {threadError && <div className="alert alert-error alert-inline thread-error"><span>{threadError}</span><button type="button" className="button button-sm button-secondary" onClick={() => loadMessages(selectedId)}>Retry</button></div>}
-              {!loadingMessages && !threadError && !messages.length && <div className="thread-empty"><Icon name="chat" size={28} /><span>{debouncedMessageSearch ? 'No messages match this search.' : 'No messages yet. Send the first message below.'}</span></div>}
+              {!loadingMessages && !threadError && !messages.length && <div className="thread-empty"><Icon name="chat" size={28} /><span>{debouncedMessageSearch ? 'No messages match this search.' : 'No messages yet.'}</span></div>}
               {messages.map((message, index) => {
                 const incoming = isIncoming(message)
                 const currentDate = messageDate(message)
@@ -1767,9 +1774,9 @@ export default function ChatsPage() {
                       incoming={incoming}
                       mediaItems={mediaItems}
                       onOpenMedia={openMediaViewer}
-                      onReply={readOnly ? undefined : setReplyTo}
-                      onRetry={readOnly ? undefined : retryMessage}
-                      onReact={!readOnly && reactingId == null && message.message_id ? reactToMessage : undefined}
+                      onReply={canSend ? setReplyTo : undefined}
+                      onRetry={canSend ? retryMessage : undefined}
+                      onReact={canSend && reactingId == null && message.message_id ? reactToMessage : undefined}
                       onDelete={canDelete ? setMessageToDelete : undefined}
                       reactions={message.reactions}
                       retrying={retryingId === String(message.id)}
@@ -1789,7 +1796,7 @@ export default function ChatsPage() {
             {typists.length > 0 && <ChatActivity>{typists.length === 1 ? `${typists[0]} is typing` : `${typists.length} teammates are typing`}</ChatActivity>}
             {thinking && <ChatActivity ai>AI assistant is thinking</ChatActivity>}
             {replyTo && <div className="reply-context"><Icon name="reply" size={14} /><span>{messageText(replyTo) || 'Attachment'}</span><button type="button" className="icon-button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" title="Cancel reply"><Icon name="close" size={14} /></button></div>}
-            <ChatComposer
+            {canSend && <ChatComposer
               draft={draft}
               onDraftChange={changeDraft}
               onTyping={notifyTyping}
@@ -1801,18 +1808,17 @@ export default function ChatsPage() {
               uploadProgress={uploadProgress}
               quickReplies={quickReplies}
               conversationId={selectedId}
-              readOnly={readOnly}
               windowOpen={windowOpen}
               onSendInteractive={sendInteractive}
               onSendTemplate={sendTemplate}
-            />
+            />}
           </>
         ) : (
           <div className="thread-empty-state">
             <span className="thread-empty-icon"><Icon name="chat" size={34} /></span>
             <div className="thread-empty-copy">
               <h2>WhatsApp CRM</h2>
-              <p>Select a conversation to start messaging.</p>
+              <p>Select a conversation to view its messages.</p>
             </div>
             <div className="thread-empty-actions">
               {canUseTemplates && <Link className="thread-empty-action" href="/templates"><Icon name="template" size={15} /> Templates</Link>}
@@ -1850,7 +1856,7 @@ export default function ChatsPage() {
                 </div>
                 <dl className="contact-detail-list">
                   <div><dt><Icon name="user" size={15} /> Status</dt><dd><span className={`conversation-status status-${selected.status || 'open'}`}>{selected.status || 'open'}</span></dd></div>
-                  <div><dt><Icon name="users" size={15} /> Assigned to</dt><dd>{assigneeSelect}</dd></div>
+                  {showAssignees && <div><dt><Icon name="users" size={15} /> Assigned to</dt><dd>{canAssign ? assigneeSelect : selected.assignedAgent?.name || 'Unassigned'}</dd></div>}
                   {hasWhatsApp(selected) && <div><dt><Icon name="whatsapp" size={15} /> Source</dt><dd>WhatsApp</dd></div>}
                   {selected.contact?.created_at && <div><dt><Icon name="clock" size={15} /> Created</dt><dd>{formatInboxDate(selected.contact.created_at)}</dd></div>}
                 </dl>
@@ -1860,11 +1866,12 @@ export default function ChatsPage() {
                     {selectedTagIds.map((id) => {
                       const tag = tags.find((item) => Number(item.id) === id) || selected.contact?.tags?.find((item) => Number(item.id) === id)
                       if (!tag) return null
-                      return <button type="button" key={id} className="tag-chip is-selected" style={{ '--tag-color': tag.color || '#3177ba' }} onClick={() => toggleTag(id)} disabled={readOnly} aria-label={`Remove tag ${tag.name}`}>{tag.name} <Icon name="close" size={12} /></button>
+                      if (!canUpdate) return <span key={id} className="tag-chip">{tag.name}</span>
+                      return <button type="button" key={id} className="tag-chip is-selected" style={{ '--tag-color': tag.color || '#3177ba' }} onClick={() => toggleTag(id)} aria-label={`Remove tag ${tag.name}`}>{tag.name} <Icon name="close" size={12} /></button>
                     })}
-                    {!readOnly && <button type="button" className="button button-sm button-secondary" aria-expanded={tagPickerOpen} onClick={() => setTagPickerOpen((open) => !open)}><Icon name="plus" size={14} /> Add Tag</button>}
+                    {canUpdate && <button type="button" className="button button-sm button-secondary" aria-expanded={tagPickerOpen} onClick={() => setTagPickerOpen((open) => !open)}><Icon name="plus" size={14} /> Add Tag</button>}
                   </div>
-                  {tagPickerOpen && <div className="tag-picker inbox-tag-options">
+                  {canUpdate && tagPickerOpen && <div className="tag-picker inbox-tag-options">
                     {tags.filter((tag) => !selectedTagIds.includes(Number(tag.id))).map((tag) => <button type="button" key={tag.id} className="button button-sm button-secondary" onClick={() => { toggleTag(tag.id); setTagPickerOpen(false) }}>{tag.name}</button>)}
                     {tags.every((tag) => selectedTagIds.includes(Number(tag.id))) && <span className="muted">No available tags.</span>}
                   </div>}
@@ -1875,11 +1882,11 @@ export default function ChatsPage() {
               <section className="inbox-detail-section">
                 <div className="inbox-section-head">
                   <h3><Icon name="note" size={17} /> Notes</h3>
-                  {!readOnly && <button type="button" className="button button-sm button-secondary" aria-expanded={noteEditorOpen} onClick={() => setNoteEditorOpen((open) => !open)}><Icon name="plus" size={14} /> Add Note</button>}
+                  {canAddNote && <button type="button" className="button button-sm button-secondary" aria-expanded={noteEditorOpen} onClick={() => setNoteEditorOpen((open) => !open)}><Icon name="plus" size={14} /> Add Note</button>}
                 </div>
                 {noteCards}
                 {!notesLoading && !notes.length && <p className="muted">No notes yet.</p>}
-                {noteEditorOpen && !readOnly && <form className="notes-compose" onSubmit={addNote}>
+                {noteEditorOpen && canAddNote && <form className="notes-compose" onSubmit={addNote}>
                   <textarea className="textarea" rows="2" aria-label="New note" placeholder="Write a note…" value={noteDraft} onChange={(event) => setNoteDraft(event.target.value)} />
                   <button type="submit" className="button button-sm button-primary" disabled={savingNote || !noteDraft.trim()}>{savingNote ? 'Adding…' : 'Save note'}</button>
                 </form>}

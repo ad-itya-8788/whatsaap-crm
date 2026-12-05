@@ -18,7 +18,8 @@ class EnsureModuleAccess
             abort_unless($user, 401);
 
             foreach ($modules as $module) {
-                if ($user->hasModuleAccess($module)) {
+                [$key, $action] = array_pad(explode('.', $module, 2), 2, 'view');
+                if ($user->hasPermission($key, $action)) {
                     return $next($request);
                 }
             }

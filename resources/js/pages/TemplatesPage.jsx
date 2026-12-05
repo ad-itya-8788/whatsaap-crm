@@ -1,3 +1,5 @@
+import { hasPermission } from '../lib/moduleAccess.js'
+import { useAuth } from '../context/AuthContext.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { router, usePage } from '@inertiajs/react'
 import { usePageLocation } from '../lib/navigation.js'
@@ -122,7 +124,14 @@ export default function TemplatesPage() {
   const isEditor = pathname === '/templates/create' || Boolean(templateId)
   const editorRoute = templateId ? `edit:${templateId}` : `create:${revisionId || ''}`
   const toast = useToast()
-  const canManage = true
+  const { user } = useAuth()
+  const permissions = {
+    create: hasPermission(user, 'templates', 'create'),
+    update: hasPermission(user, 'templates', 'edit'),
+    delete: hasPermission(user, 'templates', 'delete'),
+    manage: hasPermission(user, 'templates', 'manage'),
+    send: hasPermission(user, 'templates', 'send'),
+  }
   const cachedTemplates = getCachedApiResponse('/api/app/whatsapp/templates')
   const cachedContacts = getCachedApiResponse('/api/app/whatsapp/template-contacts')
   const [templates, setTemplates] = useState(() => extractList(cachedTemplates?.data))
@@ -130,6 +139,7 @@ export default function TemplatesPage() {
   const revisionSource = revisionId ? templates.find((item) => String(item.id) === revisionId) : null
   const [form, setForm] = useState(blankForm)
   const [editingId, setEditingId] = useState(null)
+  const canManage = editingId != null ? permissions.update : permissions.create
   const [query, setQuery] = useState('')
   const [searchInput, setSearchInput] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
@@ -387,7 +397,7 @@ export default function TemplatesPage() {
   }
 
   const createRevision = (template) => {
-    if (!canManage) return
+    if (!permissions.create) return
     setPreviewTarget(null)
     visitTemplates(`/templates/create?revision=${encodeURIComponent(template.id)}`)
   }
@@ -469,7 +479,7 @@ export default function TemplatesPage() {
   }
 
   const sync = () => {
-    if (!canManage) return Promise.resolve(false)
+    if (!permissions.manage) return Promise.resolve(false)
     return run('sync', () => api.post('/api/app/whatsapp/templates/sync'), 'Templates synced from Meta.')
   }
 
@@ -490,7 +500,7 @@ export default function TemplatesPage() {
   }
 
   const submitTemplate = (template) => {
-    if (!canManage) return Promise.resolve(false)
+    if (!permissions.manage) return Promise.resolve(false)
     return run(
       `submit-${template.id}`,
       () => api.post(`/api/app/whatsapp/templates/${template.id}/submit`),
@@ -499,7 +509,7 @@ export default function TemplatesPage() {
   }
 
   const deleteTemplate = (template) => {
-    if (!canManage) return
+    if (!permissions.delete) return
     setError('')
     setNotice('')
     setPreviewTarget(null)
@@ -540,7 +550,7 @@ export default function TemplatesPage() {
   }
 
   const sendTemplate = async () => {
-    if (!canManage) return
+    if (!permissions.send) return
     if (!sendTarget) {
       setError('Choose a template before sending.')
       return
@@ -611,21 +621,20 @@ export default function TemplatesPage() {
           </button>
         ) : (
           <>
-            <button
+            {permissions.manage && <button
               type="button"
               className={`button button-secondary${busy === 'sync' ? ' button-loading' : ''}`}
               onClick={sync}
-              disabled={busy === 'sync' || !canManage}
+              disabled={busy === 'sync'}
             >
               <Icon name="sync" size={16} /> {busy === 'sync' ? 'Syncing...' : 'Sync from Meta'}
-            </button>
-            <button type="button" className="button button-primary" onClick={() => visitTemplates('/templates/create')} disabled={!canManage}>
+            </button>}
+            {permissions.create && <button type="button" className="button button-primary" onClick={() => visitTemplates('/templates/create')}>
               <Icon name="plus" size={16} /> New Template
-            </button>
+            </button>}
           </>
         )}
       />
-      {!canManage && <div className="alert alert-info">Only administrators can create, submit, sync, send, or delete message templates.</div>}
       {error && <div className="alert alert-error">{error}</div>}
       {notice && <div className="alert alert-success">{notice}</div>}
 
@@ -710,7 +719,7 @@ export default function TemplatesPage() {
                         template={template}
                         statusLabel={statuses[status] || status}
                         statusTone={statusTone(status)}
-                        canManage={canManage}
+                        permissions={permissions}
                         hasContacts={contacts.length > 0}
                         busy={busy}
                         isEditing={editingId === template.id}
@@ -744,7 +753,7 @@ export default function TemplatesPage() {
             template={activePreview}
             statusLabel={statuses[templateStatus(activePreview)] || templateStatus(activePreview)}
             statusTone={statusTone(templateStatus(activePreview))}
-            canManage={canManage}
+            permissions={permissions}
             hasContacts={contacts.length > 0}
             busy={busy}
             templates={templates}
@@ -1008,7 +1017,7 @@ export default function TemplatesPage() {
                     </div>
                   )
                 })}
-                <button type="button" className="button button-primary" onClick={sendTemplate} disabled={!sendContact || busy === `send-${sendTarget.id}` || !canManage}>
+                <button type="button" className="button button-primary" onClick={sendTemplate} disabled={!sendContact || busy === `send-${sendTarget.id}` || !permissions.send}>
                   {busy === `send-${sendTarget.id}` ? 'Sending...' : 'Send template'}
                 </button>
               </div>

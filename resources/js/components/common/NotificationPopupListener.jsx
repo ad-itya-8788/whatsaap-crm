@@ -1,13 +1,13 @@
 import { useEffect } from 'react'
 import api, { apiCacheScopeForUser } from '../../api/client.js'
 import { useAuth } from '../../context/AuthContext.jsx'
-import { hasModuleAccess } from '../../lib/moduleAccess.js'
+import { hasModuleAccess, hasPermission } from '../../lib/moduleAccess.js'
 import { notificationAppearance } from '../../lib/notificationAppearance.js'
 import { subscribeToRealtime } from '../../lib/realtime.js'
 import { applyInboxRealtimeEvent, getInboxMessages, getInboxSnapshot } from '../../lib/realtimeChat.js'
 import { useToast } from './ToastProvider.jsx'
 
-function popupFromEvent(event, canOpenInbox) {
+function popupFromEvent(event, canOpenInbox, canMarkRead) {
   const data = event.data || {}
   const conversationId = data.conversation_id
   const notificationId = Number(event.id)
@@ -17,7 +17,7 @@ function popupFromEvent(event, canOpenInbox) {
     type: notificationAppearance(event.type).tone,
     href: conversationId && canOpenInbox ? `/inbox?c=${encodeURIComponent(conversationId)}` : '/notifications',
     actionId: notificationId ? `notification:${notificationId}` : '',
-    onAction: notificationId ? () => {
+    onAction: notificationId && canMarkRead ? () => {
       void api.post(`/api/app/notifications/${notificationId}/read`).finally(() => {
         window.dispatchEvent(new Event('wacrm:notifications-changed'))
       })
@@ -101,6 +101,7 @@ export default function NotificationPopupListener() {
   const { user } = useAuth()
   const toast = useToast()
   const userId = user?.id
+  const canMarkRead = hasPermission(user, 'notifications', 'edit')
   const canOpenInbox = hasModuleAccess(user, 'inbox')
   const canOpenNotifications = hasModuleAccess(user, 'notifications')
   const inboxScope = apiCacheScopeForUser(user)
@@ -141,7 +142,7 @@ export default function NotificationPopupListener() {
           const id = Number(event.id)
           if (id <= latestId) continue
           latestId = id
-          toast.notify(popupFromEvent(event, canOpenInbox))
+          toast.notify(popupFromEvent(event, canOpenInbox, canMarkRead))
           if (event.type === 'conversation_assigned') receivedAssignment = true
         }
         latestId = Math.max(latestId, Number(data?.latest_id) || 0)
@@ -211,7 +212,7 @@ export default function NotificationPopupListener() {
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('wacrm:notifications-changed', check)
     }
-  }, [user, userId, toast, canOpenInbox, canOpenNotifications, inboxScope])
+  }, [user, userId, toast, canOpenInbox, canOpenNotifications, canMarkRead, inboxScope])
 
   return null
 }

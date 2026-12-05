@@ -9,6 +9,7 @@ use App\Models\OrganizationRolePermission;
 use App\Models\PermissionDefinition;
 use App\Models\Role;
 use App\Services\PlatformPermissionBootstrap;
+use App\Services\PermissionCatalog;
 use App\Support\AccountContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -53,26 +54,21 @@ class RoleController extends Controller
             ->orderBy('name')
             ->get(['id', 'name', 'slug', 'description', 'module_access', 'is_system', 'is_active', 'owner_id']);
 
-        $assignments = OrganizationRolePermission::query()
-            ->where('organization_id', $organization->id)
-            ->whereIn('permission_definition_id', $entitledIds)
-            ->get(['role_id', 'permission_definition_id'])
-            ->groupBy('role_id')
-            ->map(fn ($rows) => $rows->pluck('permission_definition_id')->map(fn ($id) => (int) $id)->values());
-
-        $roles->each(function ($role) use ($assignments, $definitions) {
-            $assigned = $assignments->get($role->id);
-            // Legacy fallback: if no assignment rows yet, derive from module_access within entitlements.
-            if ($assigned === null) {
-                $modules = array_values((array) ($role->module_access ?? []));
-                $assigned = $definitions->whereIn('module_key', $modules)->pluck('id')->map(fn ($id) => (int) $id)->values();
-            }
-            $role->setAttribute('permission_ids', $assigned);
-            $role->setAttribute('module_access', $definitions->whereIn('id', $assigned)->pluck('module_key')->unique()->values());
+        $roles->each(function ($role) use ($definitions, $organization) {
+            $actions = $role->slug === 'owner'
+                ? PermissionCatalog::MODULE_ACTIONS
+                : PermissionCatalog::actionsForRole($role, $organization->id);
+            $ids = $definitions->filter(fn ($definition) =>
+                in_array($definition->action_key, $actions[$definition->module_key] ?? [], true))
+                ->pluck('id')->map(fn ($id) => (int) $id)->values();
+            $role->setAttribute('permission_ids', $ids);
+            $role->setAttribute('module_access', array_keys($actions));
         });
 
         return response()->json([
             'roles' => $roles,
+            'can_manage' => $user->hasPermission('team', 'manage'),
+            'can_create' => $user->hasPermission('team', 'create') && $user->hasPermission('team', 'manage'),
             'modules' => Role::MODULES,
             'definitions' => $definitions,
             'entitled_permission_ids' => $entitledIds->map(fn ($id) => (int) $id)->values(),
@@ -82,7 +78,29 @@ class RoleController extends Controller
 
     public function store(Request $request)
     {
-        abort(403, 'Global roles are created by Super Admin.');
+        $owner = $request->user();
+        abort_unless($owner?->isOwner(), 403);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+        ]);
+
+        return DB::transaction(function () use ($request, $owner, $data) {
+            Organization::query()->firstOrCreate(
+                ['owner_user_id' => $owner->id],
+                ['name' => $owner->name, 'status' => Organization::STATUS_ACTIVE],
+            );
+            $role = Role::create([
+                'owner_id' => $owner->id,
+                'name' => $data['name'],
+                'slug' => 'workspace_'.\Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(16)),
+                'module_access' => [],
+                'is_active' => true,
+                'is_system' => false,
+            ]);
+            $this->update($request, $role);
+
+            return response()->json(['id' => $role->id], 201);
+        });
     }
 
     public function update(Request $request, Role $role)
@@ -91,7 +109,7 @@ class RoleController extends Controller
         abort_unless($ownerId, 403);
         $user = $request->user();
         abort_unless($user && $user->isOwner(), 403);
-        abort_if($role->slug === 'super_admin', 403);
+        abort_if(in_array($role->slug, ['owner', 'super_admin'], true), 403);
         abort_unless($role->owner_id === null || (int) $role->owner_id === (int) $ownerId, 403);
 
         PlatformPermissionBootstrap::sync();
@@ -107,13 +125,31 @@ class RoleController extends Controller
         }
 
         $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:100'],
             'permission_ids' => ['present', 'array'],
             'permission_ids.*' => ['integer', 'distinct', Rule::in($entitledIds)],
         ]);
 
         $ids = collect($data['permission_ids'])->map(fn ($id) => (int) $id)->unique()->values();
 
-        DB::transaction(function () use ($organization, $role, $ids, $request) {
+        $selected = PermissionDefinition::query()->whereIn('id', $ids)->get()->groupBy('module_key');
+        foreach ($selected as $permissions) {
+            if (! $permissions->contains('action_key', 'view')) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'permission_ids' => 'Select View for every module with additional permissions.',
+                ]);
+            }
+        }
+
+        DB::transaction(function () use ($organization, $role, $ids, $request, $data) {
+            Organization::query()->lockForUpdate()->findOrFail($organization->id);
+            if ($role->owner_id !== null && isset($data['name'])) {
+                $role->update(['name' => $data['name']]);
+            }
+            DB::table('organization_role_permission_configs')->insertOrIgnore([
+                'organization_id' => $organization->id,
+                'role_id' => $role->id,
+            ]);
             OrganizationRolePermission::query()
                 ->where('organization_id', $organization->id)
                 ->where('role_id', $role->id)
@@ -137,9 +173,6 @@ class RoleController extends Controller
                 );
             }
 
-            // Keep legacy module_access in sync for compatibility/UI.
-            $modules = PermissionDefinition::query()->whereIn('id', $ids->all())->where('action_key', 'view')->pluck('module_key')->unique()->values()->all();
-            $role->forceFill(['module_access' => $modules])->save();
         });
 
         return response()->json(['ok' => true]);

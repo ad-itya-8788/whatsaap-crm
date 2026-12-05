@@ -1,10 +1,18 @@
-import { Link } from '@inertiajs/react'
+import { useState } from 'react'
+import AdminForm from '../../components/AdminForm.jsx'
+import ConfirmDialog from '../../components/ConfirmDialog.jsx'
+import { Link, useForm } from '@inertiajs/react'
 import { ArrowLeft, MessagesSquare, ShieldCheck, UserRound, UsersRound } from 'lucide-react'
 import StatCard from '../../components/StatCard.jsx'
 import StatusBadge from '../../components/StatusBadge.jsx'
 import { formatDate, formatNumber, humanize, relativeTime } from '../../utils/format.js'
 
-export default function UserShow({ user, organization, organization_stats, recent_activity = [] }) {
+export default function UserShow({ user, organization, organization_stats, roles = [] }) {
+  const [confirm, setConfirm] = useState(false)
+  const form = useForm({ role_id: user.role_id ?? '', is_active: user.is_active })
+  const reset = useForm({})
+  const url = `/super-admin/users/${user.id}`
+  const save = () => form.put(url, { onFinish: () => setConfirm(false) })
   return (
     <div className="sa-stack">
       <div>
@@ -14,6 +22,18 @@ export default function UserShow({ user, organization, organization_stats, recen
         </Link>
       </div>
 
+      {roles.length > 0 && <AdminForm title="Manage member" form={form}
+        onSubmit={() => user.is_active && !form.data.is_active ? setConfirm(true) : save()}
+        fields={[
+          { name: 'role_id', label: 'Role', options: [{ value: '', label: 'Select?' }, ...roles.map((role) => ({ value: role.id, label: role.name }))], required: true },
+          { name: 'is_active', label: 'Active', type: 'checkbox' },
+        ]} />}
+      <ConfirmDialog open={confirm} title="Deactivate user?" message="The user will be signed out and lose access until reactivated."
+        busy={form.processing} onCancel={() => setConfirm(false)} onConfirm={save} />
+      {user.is_active && !user.is_super_admin && <div>
+        <button className="sa-button sa-button--ghost" disabled={reset.processing} onClick={() => reset.post(`${url}/password-reset`)}>Send password reset email</button>
+        {reset.errors.reset && <p role="alert">{reset.errors.reset}</p>}
+      </div>}
       <section className="sa-panel">
         <div className="sa-panel__header">
           <div>
@@ -83,31 +103,6 @@ export default function UserShow({ user, organization, organization_stats, recen
             <StatCard label="Messages" value={formatNumber(organization_stats.messages)} icon={MessagesSquare} tone="good" />
             <StatCard label="Conversations" value={formatNumber(organization_stats.conversations)} hint={`${formatNumber(organization_stats.open_conversations)} open`} icon={UserRound} tone="info" />
           </div>
-
-          <section className="sa-panel">
-            <div className="sa-panel__header">
-              <div>
-                <h2 className="sa-panel__title">Recent audited access</h2>
-                <p className="sa-panel__subtitle">Super Admin activity recorded for this organization</p>
-              </div>
-              <Link className="sa-panel__link" href={`/super-admin/audit-logs?organization_id=${organization.id}`}>Open audit logs</Link>
-            </div>
-            <div className="sa-panel__body sa-panel__body--flush">
-              {recent_activity.length ? (
-                <div className="sa-list">
-                  {recent_activity.map((log) => (
-                    <div className="sa-list__item" key={log.id}>
-                      <div className="sa-list__main">
-                        <strong>{humanize(log.action)}</strong>
-                        <span>{log.actor?.name || 'Unknown actor'}</span>
-                      </div>
-                      <span className="sa-list__meta">{relativeTime(log.created_at)}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : <div className="sa-empty-note">No audited access yet.</div>}
-            </div>
-          </section>
         </>
       ) : null}
     </div>

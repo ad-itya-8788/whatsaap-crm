@@ -90,18 +90,19 @@ export default function OrganizationsIndex({ organizations, filters, statuses = 
 
       <DataTable
         columns={columns}
-        rows={organizations.data || []}
+        rows={organizations?.data || []}
+        loading={!organizations}
         onRowClick={(row) => router.visit(`/super-admin/organizations/${row.id}`)}
         emptyTitle="No organizations found"
         emptyMessage="Try a different search or status filter."
         caption="Organizations"
       />
 
-      <Pagination
+      {organizations ? <Pagination
         paginator={organizations}
         onPage={(page) => apply({ page })}
         label="organizations"
-      />
+      /> : null}
     </section>
   )
 }

@@ -1,3 +1,5 @@
+import { useAuth } from '../context/AuthContext.jsx'
+import { hasPermission } from '../lib/moduleAccess.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, router } from '@inertiajs/react'
 import api, { getCachedApiResponse } from '../api/client.js'
@@ -31,6 +33,9 @@ function RateCell({ value, total, read = false }) {
 }
 
 export default function BroadcastsPage() {
+  const { user } = useAuth()
+  const canCreate = hasPermission(user, 'broadcasts', 'create')
+  const canDelete = hasPermission(user, 'broadcasts', 'delete')
   const toast = useToast()
   const cachedBroadcasts = getCachedApiResponse('/api/app/broadcasts', { params: { per_page: 50, page: 1 } })
   const [items, setItems] = useState(() => extractList(cachedBroadcasts?.data))
@@ -141,7 +146,7 @@ export default function BroadcastsPage() {
           <h1>Broadcasts</h1>
           <p>Send approved templates to a targeted audience.</p>
         </div>
-        <Link className="button button-primary" href="/broadcasts/new"><Icon name="plus" size={15} /> New broadcast</Link>
+        {canCreate && <Link className="button button-primary" href="/broadcasts/new"><Icon name="plus" size={15} /> New broadcast</Link>}
       </header>
 
       {error ? (
@@ -247,7 +252,7 @@ export default function BroadcastsPage() {
                     <td className="bc-col-large"><RateCell value={item.read} total={item.total} read /></td>
                     <td><span className={`badge badge-${statusBadge(item.status)}`}>{statusLabel(item.status)}</span></td>
                     <td className="bc-col-small">{item.created_at ? new Date(item.created_at).toLocaleDateString() : '—'}</td>
-                    <td><button type="button" className="icon-button is-danger" disabled={item.status === 'sending'} onClick={() => remove(item)} aria-label={`Delete ${item.name}`} title={`Delete ${item.name}`}><Icon name="trash" size={15} /></button></td>
+                    <td>{canDelete && <button type="button" className="icon-button is-danger" disabled={item.status === 'sending'} onClick={() => remove(item)} aria-label={`Delete ${item.name}`} title={`Delete ${item.name}`}><Icon name="trash" size={15} /></button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -259,7 +264,7 @@ export default function BroadcastsPage() {
             <span>{hasFilters ? 'No broadcasts match these filters.' : 'No broadcasts yet.'}</span>
             {hasFilters
               ? <button type="button" className="button button-secondary" onClick={() => { setSearchInput(''); setSearch(''); setStatus(''); setPagination((current) => ({ ...current, currentPage: 1 })) }}>Clear filters</button>
-              : <Link className="button button-primary" href="/broadcasts/new">Create your first broadcast</Link>}
+              : canCreate && <Link className="button button-primary" href="/broadcasts/new">Create your first broadcast</Link>}
           </div>
         ) : null}
         {pagination.lastPage > 1 ? (

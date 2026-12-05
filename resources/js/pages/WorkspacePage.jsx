@@ -1,3 +1,5 @@
+import { useAuth } from '../context/AuthContext.jsx'
+import { hasPermission } from '../lib/moduleAccess.js'
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from '../lib/navigation.js'
 import api, { getCachedApiResponse } from '../api/client.js'
@@ -172,8 +174,10 @@ function Modal({ open, title, description, onClose, onSubmit, submitLabel, savin
 
 export default function WorkspacePage() {
   const toast = useToast()
-  const canManage = true
-  const canManageReplies = true
+  const { user } = useAuth()
+  const canCreate = hasPermission(user, 'workspace', 'create')
+  const canUpdate = hasPermission(user, 'workspace', 'edit')
+  const canDelete = hasPermission(user, 'workspace', 'delete')
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTab = searchParams.get('tab')
   const tab = tabs.some((item) => item.key === requestedTab) ? requestedTab : 'tags'
@@ -436,9 +440,9 @@ export default function WorkspacePage() {
             actions={
               <>
                 <SearchInput label="Search tags" placeholder="Search tags..." value={tagSearch} onChange={setTagSearch} />
-                <button type="button" className="button button-sm button-primary" onClick={() => startTag(null)} disabled={!canManage}>
+                {canCreate && <button type="button" className="button button-sm button-primary" onClick={() => startTag(null)}>
                   <Icon name="plus" size={15} /> New Tag
-                </button>
+                </button>}
               </>
             }
           />
@@ -470,8 +474,8 @@ export default function WorkspacePage() {
                       <td className="muted">{formatDate(tag.created_at)}</td>
                       <td>
                         <div className="actions-cell">
-                          <button type="button" className="icon-button" onClick={() => startTag(tag)} aria-label={`Edit ${tag.name}`} title={`Edit ${tag.name}`}><Icon name="edit" size={16} /></button>
-                          <button type="button" className="icon-button is-danger" onClick={() => deleteTag(tag)} aria-label={`Delete ${tag.name}`} title={`Delete ${tag.name}`}><Icon name="trash" size={16} /></button>
+                          {canUpdate && <button type="button" className="icon-button" onClick={() => startTag(tag)} aria-label={`Edit ${tag.name}`} title={`Edit ${tag.name}`}><Icon name="edit" size={16} /></button>}
+                          {canDelete && <button type="button" className="icon-button is-danger" onClick={() => deleteTag(tag)} aria-label={`Delete ${tag.name}`} title={`Delete ${tag.name}`}><Icon name="trash" size={16} /></button>}
                         </div>
                       </td>
                     </tr>
@@ -500,9 +504,9 @@ export default function WorkspacePage() {
             actions={
               <>
                 <SearchInput label="Search quick replies" placeholder="Search replies..." value={replySearch} onChange={setReplySearch} />
-                <button type="button" className="button button-sm button-primary" onClick={() => startReply(null)} disabled={!canManageReplies}>
+                {canCreate && <button type="button" className="button button-sm button-primary" onClick={() => startReply(null)}>
                   <Icon name="plus" size={15} /> New Quick Reply
-                </button>
+                </button>}
               </>
             }
           />
@@ -529,8 +533,8 @@ export default function WorkspacePage() {
                       <td><span className="badge">{reply.is_global ? 'Shared' : 'Personal'}</span></td>
                       <td>
                         <div className="actions-cell">
-                          <button type="button" className="icon-button" onClick={() => startReply(reply)} disabled={!canManageReplies} aria-label={`Edit ${reply.title}`} title={`Edit ${reply.title}`}><Icon name="edit" size={16} /></button>
-                          <button type="button" className="icon-button is-danger" onClick={() => deleteReply(reply)} disabled={!canManageReplies} aria-label={`Delete ${reply.title}`} title={`Delete ${reply.title}`}><Icon name="trash" size={16} /></button>
+                          {canUpdate && <button type="button" className="icon-button" onClick={() => startReply(reply)} aria-label={`Edit ${reply.title}`} title={`Edit ${reply.title}`}><Icon name="edit" size={16} /></button>}
+                          {canDelete && <button type="button" className="icon-button is-danger" onClick={() => deleteReply(reply)} aria-label={`Delete ${reply.title}`} title={`Delete ${reply.title}`}><Icon name="trash" size={16} /></button>}
                         </div>
                       </td>
                     </tr>

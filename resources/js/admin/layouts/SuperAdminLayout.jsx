@@ -8,16 +8,15 @@ import Sidebar from '../components/Sidebar.jsx'
 import '../css/admin.css'
 
 const PAGE_META = [
-  { match: (path) => path === '/super-admin', title: 'Platform Dashboard', subtitle: 'Read-only overview of every organization on the platform.' },
+  { match: (path) => path === '/super-admin', title: 'Platform Dashboard', subtitle: 'Overview of every organization on the platform.' },
   { match: (path) => path === '/super-admin/organizations', title: 'Organizations', subtitle: 'Every workspace registered on the platform.' },
-  { match: (path) => /^\/super-admin\/organizations\/\d+/.test(path), title: 'Organization details', subtitle: 'Cross-organization read view. This access is written to the audit log.' },
+  { match: (path) => path.includes('/directory/'), title: 'Workspace records', subtitle: 'Manage records for the selected organization.' },
+  { match: (path) => /^\/super-admin\/organizations\/\d+/.test(path), title: 'Organization details', subtitle: 'Organization settings and usage.' },
   { match: (path) => path === '/super-admin/users', title: 'Users', subtitle: 'All platform users, their roles, and organization membership.' },
-  { match: (path) => /^\/super-admin\/users\/\d+/.test(path), title: 'User details', subtitle: 'Read-only account and permission overview.' },
+  { match: (path) => /^\/super-admin\/users\/\d+/.test(path), title: 'User details', subtitle: 'Account and permission management.' },
   { match: (path) => path === '/super-admin/whatsapp/accounts', title: 'WhatsApp Accounts', subtitle: 'Meta WhatsApp connections across organizations. Tokens are never shown.' },
   { match: (path) => path === '/super-admin/whatsapp/numbers', title: 'WhatsApp Numbers', subtitle: 'Phone number IDs and WABA mappings per organization.' },
-  { match: (path) => path === '/super-admin/quotas', title: 'Quotas', subtitle: 'Message quota allocation and usage by organization.' },
-  { match: (path) => path === '/super-admin/audit-logs', title: 'Audit Logs', subtitle: 'Super Admin access and sensitive platform actions.' },
-  { match: (path) => path === '/super-admin/settings', title: 'Platform Settings', subtitle: 'Read-only platform configuration and role overview.' },
+  { match: (path) => path === '/super-admin/settings', title: 'Platform Settings', subtitle: 'Platform configuration and access management.' },
 ]
 
 function metaFor(path) {
@@ -29,7 +28,7 @@ function metaFor(path) {
 
 export default function SuperAdminLayout({ children }) {
   const { user } = useAuth()
-  const { url } = usePage()
+  const { url, props } = usePage()
   const [navOpen, setNavOpen] = useState(false)
   const path = (url.split('?')[0].replace(/\/$/, '') || '/super-admin')
   const meta = metaFor(path)
@@ -61,6 +60,7 @@ export default function SuperAdminLayout({ children }) {
           breadcrumbs={path === '/super-admin' ? [] : [{ label: 'Super Admin', href: '/super-admin' }, { label: meta.title }]}
         />
         <main className="sa-content" id="super-admin-content">
+          {props.flash?.success && <div className="sa-note" role="status">{props.flash.success}</div>}
           {children}
         </main>
         <Footer />

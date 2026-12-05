@@ -19,8 +19,8 @@ Route::prefix('invitations/{token}')->where(['token' => '[A-Za-z0-9_-]{43}'])
 Route::prefix('app/invitations')->middleware(['auth:sanctum', 'active', 'account', 'module:team', 'role:owner'])->group(function () {
     try {
         Route::get('/', [InvitationController::class, 'index']);
-        Route::post('/', [InvitationController::class, 'store']);
-        Route::delete('/{invitation}', [InvitationController::class, 'destroy']);
+        Route::post('/', [InvitationController::class, 'store'])->middleware('module:team.create');
+        Route::delete('/{invitation}', [InvitationController::class, 'destroy'])->middleware('module:team.delete');
     } catch (\Throwable $unexpectedError) {
         \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
         throw $unexpectedError;

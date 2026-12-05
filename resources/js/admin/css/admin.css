@@ -1239,3 +1239,17 @@
     font-size: 23px;
   }
 }
+
+.sa-editor { max-width: 48rem; }
+.sa-editor textarea.sa-input { min-height: 8rem; resize: vertical; }
+.sa-editor fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem 1rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+.sa-editor fieldset label { cursor: pointer; }
+.sa-editor [role="alert"] { margin: 0; color: var(--danger, #b42318); }

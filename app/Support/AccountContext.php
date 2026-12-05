@@ -109,8 +109,8 @@ class AccountContext
             } elseif ($user->isOwner()) {
                 $owner = $user;
             } elseif ($user->owner_id && ($role = $user->assignedRole)
-                && ((int) $role->owner_id === (int) $user->owner_id
-                    || ($role->owner_id === null && in_array($role->slug, ['agent', 'viewer'], true)))) {
+                && $role->is_active !== false && ! in_array($role->slug, ['owner', 'super_admin'], true)
+                && ($role->owner_id === null || (int) $role->owner_id === (int) $user->owner_id)) {
                 $candidate = $user->owner;
                 if ($candidate?->is_active && $candidate->isOwner()) {
                     $owner = $candidate;

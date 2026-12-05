@@ -12,10 +12,6 @@ class OrganizationService
 {
     private const CONNECTED_STATUSES = ['connected', 'active', 'verified', 'ok'];
 
-    public function __construct(private readonly AuditLogService $auditLogs)
-    {
-    }
-
     /**
      * Self-heal the platform registry from the existing owner users. Only the
      * registry row is created; no CRM data is touched and existing rows are
@@ -31,6 +27,7 @@ class OrganizationService
 
             DB::table('users')
                 ->where('users.role_id', $ownerRoleId)
+                ->whereNull('users.owner_id')
                 ->whereNotExists(fn ($query) => $query
                     ->select(DB::raw(1))
                     ->from('organizations')
@@ -111,9 +108,10 @@ class OrganizationService
             ->select([
                 'id', 'owner_id', 'phone_number_id', 'waba_id', 'status',
                 'connected_at', 'registered_at', 'subscribed_apps_at',
-                'last_registration_error', 'created_at', 'updated_at',
+                DB::raw('CASE WHEN last_registration_error IS NULL THEN 0 ELSE 1 END AS has_error'), 'created_at', 'updated_at',
             ])
             ->orderByDesc('id')
+            ->limit(20)
             ->get();
 
         $trend = DB::table('messages')
@@ -133,7 +131,6 @@ class OrganizationService
             'users' => $users,
             'whatsapp' => $whatsapp,
             'trend' => $trend,
-            'recent_activity' => $this->auditLogs->forOrganization($organization->id, 12),
         ];
     }
 

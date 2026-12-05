@@ -7,7 +7,8 @@ import StatusBadge from '../../components/StatusBadge.jsx'
 import { useAdminFilters } from '../../hooks/useAdminFilters.js'
 import { formatDate, formatNumber, humanize, relativeTime } from '../../utils/format.js'
 
-export default function WhatsAppList({ accounts, filters, totals = {}, statuses = [], organizations = [], mode = 'accounts' }) {
+export default function WhatsAppList({ listing, filters, mode = 'accounts' }) {
+  const { accounts, totals = {}, statuses = [], organizations = [] } = listing ?? {}
   const { filters: values, setFilter, apply } = useAdminFilters(filters)
   const selectedOrganization = organizations.find((org) => String(org.id) === String(values.organization_id))
   const isNumbers = mode === 'numbers'
@@ -53,9 +54,9 @@ export default function WhatsAppList({ accounts, filters, totals = {}, statuses 
       key: 'error',
       header: 'Registration error',
       render: (row) => row.has_error ? (
-        <span className="sa-stack-inline" title={row.last_registration_error}>
+        <span className="sa-stack-inline">
           <ShieldAlert size={14} aria-hidden="true" color="var(--accent-amber)" />
-          <span className="sa-muted">{String(row.last_registration_error || '').slice(0, 42)}{String(row.last_registration_error || '').length > 42 ? '…' : ''}</span>
+          <span className="sa-muted">Registration needs attention</span>
         </span>
       ) : <span className="sa-muted">None</span>,
     },
@@ -87,14 +88,12 @@ export default function WhatsAppList({ accounts, filters, totals = {}, statuses 
           </label>
           <label className="sa-field">
             <span className="sa-field__label">Organization</span>
-            <select
-              className="sa-select"
+            <input
+              className="sa-input"
+              type="number" min="1" placeholder="Organization ID"
               value={values.organization_id || ''}
-              onChange={(event) => setFilter('organization_id', event.target.value)}
-            >
-              <option value="">All organizations</option>
-              {organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-            </select>
+              onChange={(event) => setFilter('organization_id', event.target.value, { debounce: 300 })}
+            />
           </label>
           <label className="sa-field">
             <span className="sa-field__label">Status</span>
@@ -126,14 +125,15 @@ export default function WhatsAppList({ accounts, filters, totals = {}, statuses 
 
         <div className="sa-panel__body" style={{ paddingBottom: 0 }}>
           <p className="sa-muted" style={{ margin: 0, fontSize: 12 }}>
-            Meta access tokens and verify tokens are masked and never included in this read-only view.
+            Workspace owners manage WhatsApp connection settings.
           </p>
         </div>
 
         <div className="sa-panel__body sa-panel__body--flush">
           <DataTable
             columns={columns}
-            rows={accounts.data || []}
+            rows={accounts?.data || []}
+            loading={!listing}
             emptyTitle={isNumbers ? 'No WhatsApp numbers found' : 'No WhatsApp accounts found'}
             emptyMessage="Try a different search, status, or organization filter."
             caption={isNumbers ? 'WhatsApp numbers' : 'WhatsApp accounts'}

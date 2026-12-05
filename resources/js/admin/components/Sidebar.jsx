@@ -1,6 +1,5 @@
 ﻿import { Link, usePage } from '@inertiajs/react'
 import {
-  FileText,
   LayoutDashboard,
   MessageCircle,
   Settings,
@@ -32,7 +31,6 @@ const sections = [
   {
     label: 'Governance',
     items: [
-      { href: '/super-admin/audit-logs', label: 'Audit Logs', icon: FileText },
       { href: '/super-admin/settings', label: 'Settings', icon: Settings },
     ],
   },
@@ -82,7 +80,6 @@ export default function Sidebar({ open, onClose }) {
 
         <div className="sa-sidebar__note">
           <ShieldCheck size={16} aria-hidden="true" />
-          <span>Platform control. Cross-organization access is audited.</span>
         </div>
       </aside>
     </>

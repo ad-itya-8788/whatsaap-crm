@@ -32,6 +32,7 @@ export default function ConversationList({
   onSelect,
   onLoadMore,
   onRetry,
+  showAssignees = false,
   canDeleteConversations = false,
   onDeleteConversation,
   onTransferConversation,
@@ -40,7 +41,7 @@ export default function ConversationList({
   const [transferId, setTransferId] = useState(null)
   const searchRef = useRef(null)
   const listRef = useRef(null)
-  const canManage = canDeleteConversations && (onDeleteConversation || onTransferConversation)
+  const canManage = (canDeleteConversations && onDeleteConversation) || onTransferConversation
 
   useEffect(() => {
     if (!openMenuId && !transferId) return undefined
@@ -87,7 +88,7 @@ export default function ConversationList({
   const quickFilters = [
     { label: 'All', status: 'all', assigned: 'all' },
     { label: 'Unread', status: 'unread', assigned: 'all' },
-    { label: 'Assigned', status: 'all', assigned: 'me' },
+    ...(showAssignees ? [{ label: 'Assigned', status: 'all', assigned: 'me' }] : []),
     { label: 'Closed', status: 'closed', assigned: 'all' },
   ]
   const unreadCount = filters.status === 'unread' && filters.assignee === 'all' ? total
@@ -104,14 +105,14 @@ export default function ConversationList({
             <summary className="icon-button" aria-label="More conversation filters" title="More conversation filters"><ListFilter size={19} strokeWidth={1.8} aria-hidden="true" /></summary>
             <div className="inbox-filter-menu">
               <label>Status<select className="select" value={filters.status} onChange={(event) => onFilterChange('status', event.target.value)}>
-                {statusTabs.map((tab) => <option key={tab.value} value={tab.value}>{tab.label}</option>)}
+                {statusTabs.filter((tab) => showAssignees || tab.value !== 'unassigned').map((tab) => <option key={tab.value} value={tab.value}>{tab.label}</option>)}
               </select></label>
-              <label>Assignee<select className="select" value={filters.assignee} onChange={(event) => onFilterChange('assignee', event.target.value)}>
+              {showAssignees && <label>Assignee<select className="select" value={filters.assignee} onChange={(event) => onFilterChange('assignee', event.target.value)}>
                 <option value="all">All assignees</option>
                 <option value="unassigned">Unassigned</option>
                 <option value="me">Assigned to me</option>
                 {agents.filter((agent) => !agent.unavailable_reason).map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-              </select></label>
+              </select></label>}
             </div>
           </details>
         </div>
@@ -188,13 +189,13 @@ export default function ConversationList({
                 <span className="chat-item-main">
                   <span className="chat-item-top">
                     <span className="chat-name">{conversation.contact?.name || conversation.contact?.phone || 'Unknown contact'}</span>
-                    <span
+                    {showAssignees && <span
                       className={`chat-agent tone-${agentTone}`}
                       title={assignee ? `Assigned to ${assignedName}` : 'Unassigned'}
                     >
                       <Icon name="user" size={12} />
                       <span className="chat-agent-name">{assignedName}</span>
-                    </span>
+                    </span>}
                     <span className={`chat-time${unread > 0 ? ' is-unread' : ''}`}>{relativeTime(conversation.last_message_at)}</span>
                   </span>
                   <span className="chat-item-bottom">

@@ -106,6 +106,10 @@ class BroadcastController extends Controller
 
     public function store(StoreBroadcastRequest $request): JsonResponse
     {
+        if ($request->boolean('send_now') || $request->filled('scheduled_at')) {
+            abort_unless($request->user()->hasPermission('broadcasts', 'send'), 403);
+        }
+
         try {
             try {
                 $broadcast = $this->broadcasts->create([

@@ -1,9 +1,5 @@
 <?php
 
-// Ye seeder platform Super Admin role aur ek Super Admin user idempotently banata hai.
-// Local default: super@gmail.com / password. Production mein credentials env se aate hain
-// aur weak password refuse kiya jata hai. Maujooda user ka password kabhi reset nahi hota.
-
 namespace Database\Seeders;
 
 use App\Models\Role;
@@ -13,15 +9,11 @@ use Illuminate\Support\Facades\Hash;
 
 class SuperAdminSeeder extends Seeder
 {
-    private const LOCAL_EMAIL = 'super@gmail.com';
-
-    private const LOCAL_PASSWORD = 'password';
-
     public function run(): void
     {
         try {
             $role = Role::firstOrCreate(
-                ['slug' => 'super_admin'],
+                ['slug' => 'super_admin', 'owner_id' => null],
                 [
                     'name' => 'Super Admin',
                     'module_access' => array_keys(Role::MODULES),
@@ -29,44 +21,27 @@ class SuperAdminSeeder extends Seeder
                 ],
             );
 
-            $isProduction = app()->environment('production');
+            $email = strtolower(trim((string) env('SUPER_ADMIN_EMAIL')));
+            $password = (string) env('SUPER_ADMIN_PASSWORD');
+            $name = trim((string) env('SUPER_ADMIN_NAME', 'Super Admin')) ?: 'Super Admin';
 
-            if ($isProduction) {
-                $email = trim((string) env('SUPER_ADMIN_EMAIL', ''));
-                $password = (string) env('SUPER_ADMIN_PASSWORD', '');
-                $name = trim((string) env('SUPER_ADMIN_NAME', 'Super Admin'));
+            if ($email === '' || $password === '') {
+                $this->command?->warn('Set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD to bootstrap Super Admin.');
 
-                if ($email === '' || $password === '') {
-                    $this->command?->warn(
-                        'Skipping Super Admin seed: set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD in production.',
-                    );
-
-                    return;
-                }
-
-                if ($this->isWeakPassword($password)) {
-                    throw new \RuntimeException(
-                        'SUPER_ADMIN_PASSWORD is too weak. Use at least 12 characters with upper/lowercase letters, a number, and a symbol.',
-                    );
-                }
-            } else {
-                $email = trim((string) env('SUPER_ADMIN_EMAIL', self::LOCAL_EMAIL)) ?: self::LOCAL_EMAIL;
-                $password = (string) env('SUPER_ADMIN_PASSWORD', self::LOCAL_PASSWORD) ?: self::LOCAL_PASSWORD;
-                $name = trim((string) env('SUPER_ADMIN_NAME', 'Super Admin')) ?: 'Super Admin';
+                return;
             }
 
             $existing = User::query()->where('email', $email)->first();
-
             if ($existing) {
-                // Never reset an existing password; only ensure platform role/state is correct.
-                $existing->forceFill([
-                    'role_id' => $role->id,
-                    'is_active' => true,
-                ])->save();
-
-                $this->command?->info("Super Admin already exists: {$email}");
+                if ((int) $existing->role_id !== (int) $role->id || $existing->owner_id !== null) {
+                    throw new \RuntimeException('Choose an email address that is not already registered.');
+                }
 
                 return;
+            }
+
+            if (! filter_var($email, FILTER_VALIDATE_EMAIL) || $this->isWeakPassword($password)) {
+                throw new \RuntimeException('Provide a valid Super Admin email and a strong password of at least 12 characters.');
             }
 
             User::create([

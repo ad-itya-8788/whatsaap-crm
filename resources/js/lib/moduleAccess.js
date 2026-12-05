@@ -1,5 +1,11 @@
+export function hasPermission(user, module, action = 'view') {
+  if (!user || !module) return false
+  if (user.permissions) return user.permissions[module]?.includes(action) ?? false
+  return action === 'view' && (user.module_access?.includes(module) ?? false)
+}
+
 export function hasModuleAccess(user, module) {
-  return Boolean(user && (user.role === 'owner' || user.module_access?.includes(module)))
+  return hasPermission(user, module)
 }
 
 export function moduleForPath(user, url) {

@@ -11,33 +11,31 @@ export default function RoleManagement({ catalog, onSaved }) {
   const [error, setError] = useState('')
 
   const definitions = catalog?.definitions ?? []
+  const actions = [['view', 'View'], ['create', 'Create'], ['edit', 'Update'], ['delete', 'Delete'], ['send', 'Send'], ['assign', 'Assign'], ['manage', 'Manage'], ['export', 'Export']]
   const grouped = Object.entries(catalog?.modules ?? {}).map(([key, module]) => ({
     key,
     label: module.label,
     actions: definitions.filter((d) => d.module_key === key),
   })).filter((g) => g.actions.length > 0)
 
-  function open(role) {
+  function open(role = {}) {
     setError('')
-    setDraft({ id: role.id, name: role.name, slug: role.slug, description: role.description, permission_ids: [...(role.permission_ids ?? [])] })
+    setDraft({ id: role.id, name: role.name ?? '', ownerId: role.owner_id, permission_ids: [...(role.permission_ids ?? [])] })
   }
 
-  function togglePermission(id, checked) {
+  function togglePermission(module, permission, checked) {
     setDraft((current) => {
-      if (!current) return current
       const ids = new Set(current.permission_ids)
-      if (checked) ids.add(id); else ids.delete(id)
+      if (checked) {
+        ids.add(permission.id)
+        const view = module.actions.find((action) => action.action_key === 'view')
+        if (view) ids.add(view.id)
+      } else if (permission.action_key === 'view') {
+        module.actions.forEach((action) => ids.delete(action.id))
+      } else {
+        ids.delete(permission.id)
+      }
       return { ...current, permission_ids: [...ids] }
-    })
-  }
-
-  function setModule(moduleKey, checked) {
-    const ids = grouped.find((g) => g.key === moduleKey)?.actions.map((a) => a.id) ?? []
-    setDraft((current) => {
-      if (!current) return current
-      const next = new Set(current.permission_ids)
-      ids.forEach((id) => checked ? next.add(id) : next.delete(id))
-      return { ...current, permission_ids: [...next] }
     })
   }
 
@@ -47,7 +45,10 @@ export default function RoleManagement({ catalog, onSaved }) {
     setBusy(true)
     setError('')
     try {
-      await api.patch('/api/app/roles/' + draft.id, { permission_ids: draft.permission_ids })
+      const payload = { permission_ids: draft.permission_ids }
+      if (!draft.id || draft.ownerId) payload.name = draft.name
+      if (draft.id) await api.patch('/api/app/roles/' + draft.id, payload)
+      else await api.post('/api/app/roles', payload)
       setDraft(null)
       await onSaved()
       toast.success('Role permissions updated.')
@@ -71,8 +72,9 @@ export default function RoleManagement({ catalog, onSaved }) {
       <header className="team-card-head">
         <div>
           <h2>Roles</h2>
-          <p className="muted">Global roles are created by Super Admin. You can only assign permissions that were granted to this organization.</p>
+          <p className="muted">Create workspace roles and assign permissions granted to this organization.</p>
         </div>
+        {catalog.can_create && <button type="button" className="button button-primary" onClick={() => open()}>Create role</button>}
       </header>
       {error && <div className="alert alert-error" role="alert">{error}</div>}
       <div className="table-wrap"><table className="data-table">
@@ -87,40 +89,36 @@ export default function RoleManagement({ catalog, onSaved }) {
           <td>{(role.permission_ids || []).length}</td>
           <td>{role.users_count ?? 0}</td>
           <td><div className="team-actions">
-            <button type="button" className="button button-secondary button-sm" disabled={busy} onClick={() => open(role)}>Configure</button>
+            {catalog.can_manage && role.slug !== 'owner' && <button type="button" className="button button-secondary button-sm" disabled={busy} onClick={() => open(role)}>Configure</button>}
           </div></td>
         </tr>)}</tbody>
       </table></div>
     </section>
 
     {draft && <form className="team-card team-form" onSubmit={save}>
-      <h2>Configure: {draft.name}</h2>
-      <p className="muted">Only permissions granted to this organization by Super Admin are shown.</p>
-      <div className="team-actions">
-        <button type="button" className="button button-secondary button-sm" onClick={() => setDraft({...draft, permission_ids: definitions.map((d) => d.id)})}>Select all granted</button>
-        <button type="button" className="button button-secondary button-sm" onClick={() => setDraft({...draft, permission_ids: []})}>Clear</button>
-      </div>
-      <div className="team-module-options">
-        {grouped.map((group) => {
-          const allSelected = group.actions.every((a) => draft.permission_ids.includes(a.id))
-          return <fieldset key={group.key} style={{border:'1px solid var(--line, #e5e7eb)', borderRadius:12, padding:12, marginBottom:10}}>
-            <legend style={{padding:'0 6px'}}>
-              <label className="team-module-option" style={{margin:0}}>
-                <input type="checkbox" checked={allSelected} onChange={(e) => setModule(group.key, e.target.checked)} />
-                <strong>{group.label}</strong>
-              </label>
-            </legend>
-            <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))', gap:8}}>
-              {group.actions.map((action) => (
-                <label className="team-module-option" key={action.id}>
-                  <input type="checkbox" checked={draft.permission_ids.includes(action.id)} onChange={(e) => togglePermission(action.id, e.target.checked)} />
-                  {action.action_key}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        })}
-      </div>
+      <h2>{draft.id ? 'Configure permissions' : 'Create workspace role'}</h2>
+      {(!draft.id || draft.ownerId)
+        ? <label>Role name <input className="input" required maxLength={100} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
+        : <p>{draft.name}</p>}
+      <p className="muted">For an Inbox viewer, select only View in the Inbox row.</p>
+      <div className="table-wrap"><table className="data-table">
+        <caption>Module permissions</caption>
+        <thead><tr><th scope="col">Module</th>{actions.map(([key, label]) => <th scope="col" key={key}>{label}</th>)}</tr></thead>
+        <tbody>{grouped.map((module) => (
+          <tr key={module.key}>
+            <th scope="row">{module.label}</th>
+            {actions.map(([key, label]) => {
+              const permission = module.actions.find((action) => action.action_key === key)
+              const canSelect = permission && module.actions.some((action) => action.action_key === 'view')
+              return <td key={key}>{canSelect ? (
+                <input type="checkbox" aria-label={module.label + ' ' + label}
+                  checked={draft.permission_ids.includes(permission.id)}
+                  onChange={(event) => togglePermission(module, permission, event.target.checked)} />
+              ) : <span aria-label="Unavailable">?</span>}</td>
+            })}
+          </tr>
+        ))}</tbody>
+      </table></div>
       <div className="team-actions">
         <button className="button button-primary" disabled={busy}>{busy ? 'Saving...' : 'Save permissions'}</button>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>

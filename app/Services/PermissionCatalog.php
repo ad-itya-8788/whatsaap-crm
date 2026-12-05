@@ -17,7 +17,8 @@ class PermissionCatalog
     public const ACTIONS = [
         'view' => 'View',
         'create' => 'Create',
-        'edit' => 'Edit',
+        'edit' => 'Update',
+        'send' => 'Send',
         'delete' => 'Delete',
         'export' => 'Export',
         'manage' => 'Manage',
@@ -27,16 +28,16 @@ class PermissionCatalog
     // Actions supported by actual existing CRM modules/routes.
     public const MODULE_ACTIONS = [
         'dashboard' => ['view'],
-        'inbox' => ['view', 'create', 'edit', 'delete', 'assign', 'manage'],
+        'inbox' => ['view', 'create', 'edit', 'delete', 'send', 'assign', 'manage'],
         'notifications' => ['view', 'edit', 'delete'],
         'contacts' => ['view', 'create', 'edit', 'delete', 'export', 'manage'],
-        'broadcasts' => ['view', 'create', 'edit', 'delete', 'manage'],
-        'ai_agents' => ['view', 'create', 'edit', 'manage'],
+        'broadcasts' => ['view', 'create', 'edit', 'delete', 'send', 'export', 'manage'],
+        'ai_agents' => ['view', 'create', 'edit', 'delete', 'manage'],
         'workspace' => ['view', 'create', 'edit', 'delete', 'manage'],
-        'templates' => ['view', 'create', 'edit', 'delete', 'manage'],
+        'templates' => ['view', 'create', 'edit', 'delete', 'send', 'manage'],
         'reports' => ['view', 'export'],
         'team' => ['view', 'create', 'edit', 'delete', 'manage', 'assign'],
-        'settings' => ['view', 'create', 'edit', 'delete', 'manage'],
+        'settings' => ['view', 'create', 'edit', 'delete', 'export', 'manage'],
     ];
 
     public static function ready(): bool
@@ -120,98 +121,39 @@ class PermissionCatalog
             ->pluck('permission_definition_id');
     }
 
-    public static function effectiveModulesForRole(Role $role, ?int $organizationId): array
+    public static function hasRoleConfiguration(int $organizationId, int $roleId): bool
     {
-        $legacy = array_values(array_filter((array) ($role->module_access ?? []), fn ($m) => is_string($m) && isset(Role::MODULES[$m])));
+        return Schema::hasTable('organization_role_permission_configs')
+            && DB::table('organization_role_permission_configs')->where([
+                'organization_id' => $organizationId,
+                'role_id' => $roleId,
+            ])->exists();
+    }
 
-        if (! $organizationId || ! self::ready()) {
-            return $legacy;
-        }
-
-        $entitled = self::organizationEntitledPermissionIds($organizationId);
-        if ($entitled->isEmpty()) {
-            // Backward compatibility before first entitlement backfill.
-            return $legacy;
-        }
-
-        $assigned = self::rolePermissionIds($organizationId, (int) $role->id);
-        if ($assigned->isEmpty()) {
-            // Backward compatibility for orgs/roles not configured yet.
-            return $legacy;
-        }
-
-        $allowedIds = $entitled->intersect($assigned)->values();
-        if ($allowedIds->isEmpty()) {
+    public static function actionsForRole(Role $role, ?int $organizationId): array
+    {
+        if ($role->is_active === false) {
             return [];
         }
 
-        return PermissionDefinition::query()
-            ->whereIn('id', $allowedIds)
-            ->where('is_active', true)
-            ->where('action_key', 'view')
-            ->pluck('module_key')
-            ->unique()
-            ->values()
-            ->all();
-    }
-
-    public static function roleHasPermission(Role $role, ?int $organizationId, string $module, string $action = 'view'): bool
-    {
-        if ($action === 'view' && ! self::ready()) {
-            return in_array($module, (array) ($role->module_access ?? []), true);
-        }
+        $defaults = collect(self::MODULE_ACTIONS)->only($role->module_access ?? [])
+            ->map(fn (array $actions) => $role->slug === 'viewer' ? ['view'] : $actions)->all();
 
         if (! $organizationId || ! self::ready()) {
-            return $action === 'view'
-                ? in_array($module, (array) ($role->module_access ?? []), true)
-                : in_array($module, (array) ($role->module_access ?? []), true); // legacy module-only fallback
+            return $defaults;
         }
 
-        $permission = PermissionDefinition::query()
-            ->where('module_key', $module)
-            ->where('action_key', $action)
-            ->where('is_active', true)
-            ->first();
+        $entitled = self::organizationEntitledPermissionIds($organizationId)->flip();
+        $assigned = self::rolePermissionIds($organizationId, (int) $role->id)->flip();
+        $configured = $assigned->isNotEmpty() || self::hasRoleConfiguration($organizationId, $role->id);
 
-        if (! $permission) {
-            return $action === 'view' && in_array($module, (array) ($role->module_access ?? []), true);
-        }
-
-        $entitled = OrganizationModuleEntitlement::query()
-            ->where('organization_id', $organizationId)
-            ->where('permission_definition_id', $permission->id)
-            ->exists();
-
-        if (! $entitled) {
-            return false; // Super Admin did not grant it.
-        }
-
-        $assigned = OrganizationRolePermission::query()
-            ->where('organization_id', $organizationId)
-            ->where('role_id', $role->id)
-            ->where('permission_definition_id', $permission->id)
-            ->exists();
-
-        if ($assigned) {
-            return true;
-        }
-
-        // Backward compatibility: legacy module_access implies view/manage until owner configures.
-        $hasAnyAssignment = OrganizationRolePermission::query()
-            ->where('organization_id', $organizationId)
-            ->where('role_id', $role->id)
-            ->exists();
-
-        if (! $hasAnyAssignment) {
-            return in_array($module, (array) ($role->module_access ?? []), true);
-        }
-
-        return false;
-    }
-
-    public static function syncLegacyModuleAccess(Role $role, ?int $organizationId = null): void
-    {
-        $modules = self::effectiveModulesForRole($role, $organizationId);
-        $role->forceFill(['module_access' => array_values($modules)])->save();
+        return self::definitions()
+            ->filter(fn ($permission) => ($entitled->isEmpty() || $entitled->has($permission->id))
+                && ($configured ? $assigned->has($permission->id)
+                    : in_array($permission->action_key, $defaults[$permission->module_key] ?? [], true)))
+            ->groupBy('module_key')
+            ->map(fn ($permissions) => $permissions->pluck('action_key')->all())
+            ->filter(fn ($actions) => in_array('view', $actions, true))
+            ->all();
     }
 }

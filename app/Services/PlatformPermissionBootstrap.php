@@ -29,7 +29,7 @@ class PlatformPermissionBootstrap
         ];
 
         foreach ($globalRoles as $role) {
-            Role::query()->updateOrCreate(
+            Role::query()->firstOrCreate(
                 ['slug' => $role['slug'], 'owner_id' => null],
                 $role + ['owner_id' => null, 'is_active' => true]
             );
@@ -106,7 +106,7 @@ class PlatformPermissionBootstrap
                         ->where('organization_id', $org->id)
                         ->where('role_id', $role->id)
                         ->exists();
-                    if ($hasAny) {
+                    if ($hasAny || PermissionCatalog::hasRoleConfiguration($org->id, $role->id)) {
                         continue; // preserve owner-configured assignments
                     }
 
@@ -115,7 +115,7 @@ class PlatformPermissionBootstrap
                     $now = now();
                     foreach ($modules as $module) {
                         foreach (($byModule[$module] ?? collect()) as $permission) {
-                            if (! isset($entitledIds[$permission->id])) {
+                            if (! isset($entitledIds[$permission->id]) || ($role->slug === 'viewer' && $permission->action_key !== 'view')) {
                                 continue; // never grant beyond entitlement
                             }
                             $rows[] = [

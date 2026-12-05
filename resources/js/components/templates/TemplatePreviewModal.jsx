@@ -81,7 +81,7 @@ export default function TemplatePreviewModal({
   template,
   statusLabel,
   statusTone,
-  canManage,
+  permissions,
   hasContacts,
   busy,
   templates = [],
@@ -222,10 +222,10 @@ export default function TemplatePreviewModal({
               <span className="template-detail-label">Header</span>
               <span className="template-detail-value">{headerDetail}</span>
             </div>
-            {approved && mediaType && canManage && (
+            {approved && mediaType && permissions.update && (
               <HeaderMediaForm key={template.id} template={template} type={mediaType} onSave={onSaveHeaderMedia} disabled={isBusy} />
             )}
-            {!approved && headerType === 'IMAGE' && canManage && (
+            {!approved && headerType === 'IMAGE' && permissions.update && (
               <div className="template-detail-row">
                 <label className="template-detail-label" htmlFor={`template-preview-upload-${template.id}`}>Image preview</label>
                 <div className="template-detail-value template-preview-upload">
@@ -298,7 +298,7 @@ export default function TemplatePreviewModal({
 
         <footer className="template-preview-modal-actions">
           <button type="button" className="button button-sm button-secondary" onClick={onClose}>Close</button>
-          {approved && canManage && hasContacts && (
+          {approved && permissions.send && hasContacts && (
             <button
               type="button"
               className={`button button-sm button-secondary${busy === `send-${template.id}` ? ' button-loading' : ''}`}
@@ -308,27 +308,27 @@ export default function TemplatePreviewModal({
               <Icon name="send" size={14} /> {busy === `send-${template.id}` ? 'Sending...' : 'Send'}
             </button>
           )}
-          {approved && canManage && (
+          {approved && permissions.create && (
             <button type="button" className="button button-sm button-secondary" onClick={() => onRevision(template)} disabled={isBusy}>
               <Icon name="copy" size={14} /> Create revision
             </button>
           )}
-          {!approved && canManage && (
+          {!approved && (
             <>
-              <button
+              {permissions.manage && <button
                 type="button"
                 className={`button button-sm button-secondary${busy === `submit-${template.id}` ? ' button-loading' : ''}`}
                 onClick={() => onSubmit(template)}
                 disabled={busy === `submit-${template.id}`}
               >
                 {busy === `submit-${template.id}` ? 'Submitting...' : 'Submit to Meta'}
-              </button>
-              <button type="button" className="button button-sm button-ghost" onClick={() => onEdit(template)} disabled={isBusy}>
+              </button>}
+              {permissions.update && <button type="button" className="button button-sm button-ghost" onClick={() => onEdit(template)} disabled={isBusy}>
                 <Icon name="edit" size={14} /> Edit
-              </button>
+              </button>}
             </>
           )}
-          {canManage && (
+          {permissions.delete && (
             <button
               type="button"
               className={`button button-sm button-ghost is-danger${busy === `delete-${template.id}` ? ' button-loading' : ''}`}

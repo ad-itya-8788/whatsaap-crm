@@ -23,6 +23,7 @@ class SessionUser
                 'role_id' => $user->role_id,
                 'role_name' => $user->assignedRole?->name ?? ($user->isOwner() ? 'Owner' : null),
                 'module_access' => $user->allowedModules(),
+                'permissions' => $user->permissionActions(),
                 'modules' => \App\Models\Role::MODULES,
                 'avatar_url' => $user->avatar_url,
                 'email_verified_at' => $user->email_verified_at,

@@ -122,49 +122,45 @@ class User extends Authenticatable
         }
     }
 
+    private ?array $effectivePermissionActions = null;
+
+    public function permissionActions(): array
+    {
+        if (! $this->is_active) {
+            return [];
+        }
+
+        return $this->effectivePermissionActions ??= $this->resolvePermissionActions();
+    }
+
+    private function resolvePermissionActions(): array
+    {
+        if ($this->isSuperAdmin()) {
+            return PermissionCatalog::MODULE_ACTIONS;
+        }
+
+        if ($this->isOwner()) {
+            $organizationId = $this->organizationIdForOwner();
+            if ($organizationId && PermissionCatalog::ready()) {
+                $ids = PermissionCatalog::organizationEntitledPermissionIds($organizationId)->flip();
+                if ($ids->isNotEmpty()) {
+                    return PermissionCatalog::definitions()->filter(fn ($permission) => $ids->has($permission->id))
+                        ->groupBy('module_key')->map(fn ($permissions) => $permissions->pluck('action_key')->all())
+                        ->filter(fn ($actions) => in_array('view', $actions, true))->all();
+                }
+            }
+
+            return PermissionCatalog::MODULE_ACTIONS;
+        }
+
+        return $this->assignedRole
+            ? PermissionCatalog::actionsForRole($this->assignedRole, $this->organizationIdForMember())
+            : [];
+    }
+
     public function allowedModules(): array
     {
-        try {
-            if (! $this->is_active) {
-                return [];
-            }
-
-            if ($this->isSuperAdmin()) {
-                return array_keys(Role::MODULES);
-            }
-
-            if ($this->isOwner()) {
-                // Owner access is still bounded by Super Admin org entitlements when configured.
-                $organizationId = $this->organizationIdForOwner();
-                if ($organizationId && PermissionCatalog::ready()) {
-                    $entitled = PermissionCatalog::definitions()
-                        ->filter(fn ($p) => $p->action_key === 'view')
-                        ->pluck('module_key', 'id');
-                    $entitledIds = \App\Models\OrganizationModuleEntitlement::query()
-                        ->where('organization_id', $organizationId)
-                        ->pluck('permission_definition_id');
-                    if ($entitledIds->isNotEmpty()) {
-                        return PermissionCatalog::definitions()
-                            ->whereIn('id', $entitledIds)
-                            ->where('action_key', 'view')
-                            ->pluck('module_key')->unique()->values()->all();
-                    }
-                }
-
-                return array_keys(Role::MODULES);
-            }
-
-            $role = $this->assignedRole;
-            if (! $role) {
-                return [];
-            }
-
-            $organizationId = $this->organizationIdForMember();
-            return PermissionCatalog::effectiveModulesForRole($role, $organizationId);
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
+        return array_keys($this->permissionActions());
     }
 
     public function hasModuleAccess(string $module): bool
@@ -174,45 +170,7 @@ class User extends Authenticatable
 
     public function hasPermission(string $module, string $action = 'view'): bool
     {
-        try {
-            if (! $this->is_active) {
-                return false;
-            }
-
-            if ($this->isSuperAdmin()) {
-                return true;
-            }
-
-            if ($this->isOwner()) {
-                $organizationId = $this->organizationIdForOwner();
-                if ($organizationId && PermissionCatalog::ready()) {
-                    $permission = PermissionCatalog::definitions()->first(fn ($p) => $p->module_key === $module && $p->action_key === $action);
-                    if ($permission) {
-                        $hasEntitlement = \App\Models\OrganizationModuleEntitlement::query()
-                            ->where('organization_id', $organizationId)
-                            ->where('permission_definition_id', $permission->id)
-                            ->exists();
-                        // If entitlements were configured for org, owner is bounded by them.
-                        $orgHasAny = \App\Models\OrganizationModuleEntitlement::query()->where('organization_id', $organizationId)->exists();
-                        if ($orgHasAny) {
-                            return $hasEntitlement;
-                        }
-                    }
-                }
-                return array_key_exists($module, Role::MODULES);
-            }
-
-            $role = $this->assignedRole;
-            if (! $role || $role->is_active === false) {
-                return false;
-            }
-
-            $organizationId = $this->organizationIdForMember();
-            return PermissionCatalog::roleHasPermission($role, $organizationId, $module, $action);
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
+        return in_array($action, $this->permissionActions()[$module] ?? [], true);
     }
 
     public function organizationIdForOwner(): ?int

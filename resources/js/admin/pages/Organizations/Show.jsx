@@ -1,11 +1,23 @@
-import { Link } from '@inertiajs/react'
+import { useState } from 'react'
+import AdminForm from '../../components/AdminForm.jsx'
+import ConfirmDialog from '../../components/ConfirmDialog.jsx'
+import { Link, useForm } from '@inertiajs/react'
 import { ArrowLeft, MessageCircle, MessagesSquare, ShieldCheck, Users, UsersRound } from 'lucide-react'
 import DataTable from '../../components/DataTable.jsx'
 import StatCard from '../../components/StatCard.jsx'
 import StatusBadge from '../../components/StatusBadge.jsx'
-import { formatDate, formatNumber, formatPercent, humanize, relativeTime } from '../../utils/format.js'
+import { formatDate, formatNumber, humanize, relativeTime } from '../../utils/format.js'
 
-export default function OrganizationShow({ organization, owner, stats = {}, users = [], whatsapp = [], quota = {}, trend = [], recent_activity = [] }) {
+export default function OrganizationShow({ organization, details, entitlements }) {
+  const { owner, stats = {}, users = [], whatsapp = [], trend = [] } = details ?? {}
+  return <OrganizationWorkspace organization={organization} owner={owner} stats={stats} users={users}
+    whatsapp={whatsapp} trend={trend} entitlements={entitlements} loading={!details} />
+}
+
+function OrganizationWorkspace({ organization, owner, stats, users, whatsapp, trend, entitlements, loading }) {
+  const [confirm, setConfirm] = useState(false)
+  const form = useForm({ name: organization.name, status: organization.status, suspended_reason: organization.suspended_reason ?? '' })
+  const save = () => form.put(`/super-admin/organizations/${organization.id}`, { onFinish: () => setConfirm(false) })
   const whatsappColumns = [
     {
       key: 'phone_number_id',
@@ -23,8 +35,8 @@ export default function OrganizationShow({ organization, owner, stats = {}, user
     {
       key: 'error',
       header: 'Registration error',
-      render: (row) => row.last_registration_error
-        ? <span className="sa-muted" title={row.last_registration_error}>{String(row.last_registration_error).slice(0, 60)}…</span>
+      render: (row) => Number(row.has_error)
+        ? <span className="sa-muted">Registration needs attention</span>
         : <span className="sa-muted">None</span>,
     },
   ]
@@ -78,6 +90,23 @@ export default function OrganizationShow({ organization, owner, stats = {}, user
         </Link>
       </div>
 
+      <div className="sa-stack-inline">
+        <Link className="sa-button sa-button--ghost" href={'/super-admin/organizations/' + organization.id + '/directory/contacts'}>Contacts</Link>
+        <Link className="sa-button sa-button--ghost" href={'/super-admin/organizations/' + organization.id + '/directory/tags'}>Tags</Link>
+        <Link className="sa-button sa-button--ghost" href={'/super-admin/organizations/' + organization.id + '/directory/knowledge'}>Knowledge documents</Link>
+        <Link className="sa-button sa-button--ghost" href={'/super-admin/organizations/' + organization.id + '/directory/templates'}>Templates</Link>
+        <Link className="sa-button sa-button--ghost" href={'/super-admin/organizations/' + organization.id + '/directory/broadcasts'}>Broadcasts</Link>
+      </div>
+      <AdminForm title="Organization settings" form={form}
+        onSubmit={() => form.data.status === 'suspended' && organization.status !== 'suspended' ? setConfirm(true) : save()}
+        fields={[
+          { name: 'name', label: 'Name', required: true, maxLength: 120 },
+          { name: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'suspended', label: 'Suspended' }] },
+          ...(form.data.status === 'suspended' ? [{ name: 'suspended_reason', label: 'Suspension reason', maxLength: 500 }] : []),
+        ]} />
+      {entitlements && <PermissionsForm key={organization.id} organization={organization} entitlements={entitlements} />}
+      <ConfirmDialog open={confirm} title="Suspend organization?" message="Workspace access will be disabled until you reactivate this organization."
+        busy={form.processing} onCancel={() => setConfirm(false)} onConfirm={save} />
       <section className="sa-panel">
         <div className="sa-panel__header">
           <div>
@@ -136,40 +165,7 @@ export default function OrganizationShow({ organization, owner, stats = {}, user
       </div>
 
       <div className="sa-grid sa-grid--2">
-        <section className="sa-panel">
-          <div className="sa-panel__header">
-            <div>
-              <h2 className="sa-panel__title">Quota usage</h2>
-              <p className="sa-panel__subtitle">Read-only allocation for this organization</p>
-            </div>
-          </div>
-          <div className="sa-panel__body sa-stack">
-            <div className="sa-kv">
-              <div className="sa-kv__item">
-                <span className="sa-kv__label">Limit</span>
-                <span className="sa-kv__value">{quota.limit === null || quota.limit === undefined ? 'Unlimited' : formatNumber(quota.limit)}</span>
-              </div>
-              <div className="sa-kv__item">
-                <span className="sa-kv__label">Used</span>
-                <span className="sa-kv__value">{formatNumber(quota.used)}</span>
-              </div>
-              <div className="sa-kv__item">
-                <span className="sa-kv__label">Remaining</span>
-                <span className="sa-kv__value">{quota.remaining === null || quota.remaining === undefined ? '—' : formatNumber(quota.remaining)}</span>
-              </div>
-              <div className="sa-kv__item">
-                <span className="sa-kv__label">Usage</span>
-                <span className="sa-kv__value">{formatPercent(quota.percent)}</span>
-              </div>
-            </div>
-            <div className="sa-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={quota.percent || 0}>
-              <div
-                className={`sa-progress__bar${(quota.percent || 0) >= 90 ? ' sa-progress__bar--danger' : (quota.percent || 0) >= 70 ? ' sa-progress__bar--warning' : ''}`}
-                style={{ width: `${Math.min(100, quota.percent || 0)}%` }}
-              />
-            </div>
-          </div>
-        </section>
+
 
         <section className="sa-panel">
           <div className="sa-panel__header">
@@ -204,12 +200,12 @@ export default function OrganizationShow({ organization, owner, stats = {}, user
             <h2 className="sa-panel__title">WhatsApp connections</h2>
             <p className="sa-panel__subtitle">Access tokens and verify tokens are never exposed</p>
           </div>
-          <Link className="sa-panel__link" href="/super-admin/whatsapp/accounts">All accounts</Link>
+          <Link className="sa-panel__link" href={`/super-admin/whatsapp/accounts?organization_id=${organization.id}`}>All accounts</Link>
         </div>
         <div className="sa-panel__body sa-panel__body--flush">
           <DataTable
             columns={whatsappColumns}
-            rows={whatsapp}
+            rows={whatsapp} loading={loading}
             emptyTitle="No WhatsApp connection"
             emptyMessage="This organization has not connected a WhatsApp account."
             caption="WhatsApp connections"
@@ -228,38 +224,33 @@ export default function OrganizationShow({ organization, owner, stats = {}, user
         <div className="sa-panel__body sa-panel__body--flush">
           <DataTable
             columns={userColumns}
-            rows={users}
+            rows={users} loading={loading}
             emptyTitle="No users"
             emptyMessage="This organization has no members."
             caption="Organization members"
           />
         </div>
       </section>
-
-      <section className="sa-panel">
-        <div className="sa-panel__header">
-          <div>
-            <h2 className="sa-panel__title">Audit activity</h2>
-            <p className="sa-panel__subtitle">Recorded Super Admin access for this organization</p>
-          </div>
-          <Link className="sa-panel__link" href={`/super-admin/audit-logs?organization_id=${organization.id}`}>Open audit logs</Link>
-        </div>
-        <div className="sa-panel__body sa-panel__body--flush">
-          {recent_activity.length ? (
-            <div className="sa-list">
-              {recent_activity.map((log) => (
-                <div className="sa-list__item" key={log.id}>
-                  <div className="sa-list__main">
-                    <strong>{humanize(log.action)}</strong>
-                    <span>{log.actor?.name || 'Unknown actor'} · {log.reason || 'No reason recorded'}</span>
-                  </div>
-                  <span className="sa-list__meta">{relativeTime(log.created_at)}</span>
-                </div>
-              ))}
-            </div>
-          ) : <div className="sa-empty-note">No audited access yet.</div>}
-        </div>
-      </section>
     </div>
+  )
+}
+
+function PermissionsForm({ organization, entitlements }) {
+  const permissions = useForm({ permission_ids: entitlements.selected_permission_ids })
+  return (
+      <AdminForm title="Workspace permissions" form={permissions} fields={[]}
+        onSubmit={() => permissions.put('/super-admin/organizations/' + organization.id + '/entitlements')}>
+        <fieldset><legend>Available permissions</legend>
+          {entitlements.definitions.map((definition) => (
+            <label className="sa-stack-inline" key={definition.id}>
+              <input type="checkbox" checked={permissions.data.permission_ids.includes(definition.id)}
+                onChange={(event) => permissions.setData('permission_ids', event.target.checked
+                  ? [...permissions.data.permission_ids, definition.id]
+                  : permissions.data.permission_ids.filter((id) => id !== definition.id))} />
+              {definition.label || definition.key}
+            </label>
+          ))}
+        </fieldset>
+      </AdminForm>
   )
 }

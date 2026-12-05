@@ -146,10 +146,10 @@ function messagingCapacity(value) {
 /* ------------------------------------------------------------------ */
 
 /** Link that renders nothing (or plain text) when the user lacks module access. */
-function Link({ href, children, preserveContent = false, ...props }) {
+function Link({ href, children, preserveContent = false, className, ...props }) {
   const { user } = useAuth()
-  if (!hasModuleAccess(user, moduleForPath(user, href))) return preserveContent ? <span>{children}</span> : null
-  return <InertiaLink href={href} {...props}>{children}</InertiaLink>
+  if (!hasModuleAccess(user, moduleForPath(user, href))) return preserveContent ? <span className={className}>{children}</span> : null
+  return <InertiaLink href={href} className={className} {...props}>{children}</InertiaLink>
 }
 
 function CountLoader({ tone = 'green' }) {
@@ -235,7 +235,7 @@ function FailedMessagesDialog({ open, messages, total, onClose }) {
               const technical = [message.errorTitle, message.errorCode ? `Code ${message.errorCode}` : null].filter(Boolean).join(' · ')
               return (
                 <li key={message.id}>
-                  <Link preserveContent href={`/inbox?c=${message.conversationId}`} onClick={onClose} title={technical || undefined}>
+                  <Link preserveContent className="dash-failed-row" href={`/inbox?c=${message.conversationId}`} onClick={onClose} title={technical || undefined}>
                     <span className="dash-failed-contact">{message.contactName || message.contactPhone || 'Unknown contact'}</span>
                     <time dateTime={message.at}>{message.at ? new Date(message.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</time>
                     <span className="dash-failed-reason">{reason}</span>
@@ -256,6 +256,7 @@ function FailedMessagesDialog({ open, messages, total, onClose }) {
 
 function ChatList({ user, attention = {}, sent, loading, error, range, rangeBusy, onRangeChange }) {
   const [failedOpen, setFailedOpen] = useState(false)
+  const shortcuts = QUICK_ACTIONS.filter((action) => hasModuleAccess(user, moduleForPath(user, action.href)))
   const closeFailed = useCallback(() => setFailedOpen(false), [])
 
   const displayName = user?.name?.trim() || 'there'
@@ -326,19 +327,23 @@ function ChatList({ user, attention = {}, sent, loading, error, range, rangeBusy
         />
       </div>
 
-      <h2 className="dash-list-label">Shortcuts</h2>
-      <div className="dash-rows">
-        {QUICK_ACTIONS.map((action) => (
-          <Link className="dash-row" href={action.href} key={action.href}>
-            <span className={`dash-avatar is-${action.tone}`}><Icon name={action.icon} size={20} /></span>
-            <span className="dash-row-copy">
-              <strong>{action.label}</strong>
-              <small>{action.detail}</small>
-            </span>
-            <Icon name="arrowRight" size={15} className="dash-row-arrow" />
-          </Link>
-        ))}
-      </div>
+      {shortcuts.length > 0 && (
+        <>
+          <h2 className="dash-list-label">Shortcuts</h2>
+          <div className="dash-rows">
+            {shortcuts.map((action) => (
+              <Link className="dash-row" href={action.href} key={action.href}>
+                <span className={`dash-avatar is-${action.tone}`}><Icon name={action.icon} size={20} /></span>
+                <span className="dash-row-copy">
+                  <strong>{action.label}</strong>
+                  <small>{action.detail}</small>
+                </span>
+                <Icon name="arrowRight" size={15} className="dash-row-arrow" />
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
 
       <FailedMessagesDialog open={failedOpen} messages={attention.failedMessages || []} total={attention.failed || 0} onClose={closeFailed} />
     </aside>

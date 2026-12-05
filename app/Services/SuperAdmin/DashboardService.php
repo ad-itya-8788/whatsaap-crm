@@ -12,7 +12,6 @@ class DashboardService
 
     public function __construct(
         private readonly OrganizationService $organizations,
-        private readonly AuditLogService $auditLogs,
     ) {
     }
 
@@ -38,7 +37,7 @@ class DashboardService
             ->where('roles.slug', 'super_admin')
             ->count();
 
-        $whatsapp = DB::table('whatsapp_configs')
+        $whatsapp = DB::table('whatsapp_configs')->whereIn('owner_id', Organization::query()->select('owner_user_id'))
             ->selectRaw(
                 'COUNT(*) AS total,
                  SUM(CASE WHEN LOWER(status) IN (?, ?, ?, ?) THEN 1 ELSE 0 END) AS connected,
@@ -47,7 +46,7 @@ class DashboardService
             )
             ->first();
 
-        $messages = DB::table('messages')
+        $messages = DB::table('messages')->whereIn('owner_id', Organization::query()->select('owner_user_id'))
             ->selectRaw(
                 'COUNT(*) AS total,
                  SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS last_30_days',
@@ -55,7 +54,7 @@ class DashboardService
             )
             ->first();
 
-        $conversations = DB::table('conversations')
+        $conversations = DB::table('conversations')->whereIn('owner_id', Organization::query()->select('owner_user_id'))
             ->selectRaw(
                 'COUNT(*) AS total,
                  SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS open',
@@ -63,14 +62,7 @@ class DashboardService
             )
             ->first();
 
-        $contacts = DB::table('contacts')->count();
-        $trend = $this->messageTrend(7);
-        $recentOrganizations = Organization::query()
-            ->with('ownerUser:id,name,email')
-            ->latest('id')
-            ->limit(5)
-            ->get();
-
+        $contacts = DB::table('contacts')->whereIn('owner_id', Organization::query()->select('owner_user_id'))->count();
         $roleCount = Schema::hasTable('roles') ? DB::table('roles')->count() : 0;
         $entitledOrgs = Schema::hasTable('organization_module_entitlements')
             ? DB::table('organization_module_entitlements')->distinct()->count('organization_id')
@@ -104,9 +96,14 @@ class DashboardService
             'contacts' => (int) $contacts,
             'roles' => $roleCount,
             'entitled_organizations' => (int) $entitledOrgs,
-            'trend' => $trend,
-            'recent_organizations' => $recentOrganizations,
-            'recent_activity' => $this->auditLogs->recent(8),
+        ];
+    }
+
+    public function widgets(): array
+    {
+        return [
+            'trend' => $this->messageTrend(7),
+            'recent_organizations' => Organization::query()->with('ownerUser:id,name,email')->latest('id')->limit(5)->get(),
             'integration_errors' => $this->integrationErrors(5),
         ];
     }
@@ -116,7 +113,7 @@ class DashboardService
         $days = max(1, min($days, 30));
         $start = now()->subDays($days - 1)->startOfDay();
 
-        $rows = DB::table('messages')
+        $rows = DB::table('messages')->whereIn('owner_id', Organization::query()->select('owner_user_id'))
             ->where('created_at', '>=', $start)
             ->selectRaw('DATE(created_at) AS day, COUNT(*) AS count')
             ->groupBy('day')
@@ -135,7 +132,7 @@ class DashboardService
     public function integrationErrors(int $limit = 5): array
     {
         return DB::table('whatsapp_configs')
-            ->leftJoin('organizations', 'organizations.owner_user_id', '=', 'whatsapp_configs.owner_id')
+            ->join('organizations', 'organizations.owner_user_id', '=', 'whatsapp_configs.owner_id')
             ->leftJoin('users', 'users.id', '=', 'whatsapp_configs.owner_id')
             ->whereNotNull('whatsapp_configs.last_registration_error')
             ->select([
@@ -143,7 +140,7 @@ class DashboardService
                 'whatsapp_configs.owner_id',
                 'whatsapp_configs.phone_number_id',
                 'whatsapp_configs.status',
-                'whatsapp_configs.last_registration_error',
+
                 'whatsapp_configs.updated_at',
                 'organizations.id AS organization_id',
                 'organizations.name AS organization_name',

@@ -1,4 +1,4 @@
-import { hasModuleAccess, moduleForPath } from '../../lib/moduleAccess.js'
+import { hasModuleAccess, hasPermission, moduleForPath } from '../../lib/moduleAccess.js'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from '@inertiajs/react'
 import { usePageLocation } from '../../lib/navigation.js'
@@ -352,7 +352,7 @@ export default function AppLayout({ children }) {
         {(allowed('notifications') || allowed('inbox')) && <NotificationPopupListener />}
         {allowed('inbox') && <DynamicIslandMessageListener />}
         {allowed('notifications') && allowed('inbox') && <BrowserNotificationsListener />}
-        {(allowed('inbox') || allowed('team')) && <PresenceHeartbeat userId={user?.id} />}
+        {(hasPermission(user, 'inbox', 'edit') || hasPermission(user, 'team', 'edit')) && <PresenceHeartbeat userId={user?.id} />}
         <main className="app-content">
           <NotificationUnreadContext.Provider value={notificationUnread}>
             {children}

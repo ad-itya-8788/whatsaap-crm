@@ -16,7 +16,7 @@ export default function TemplateCard({
   template,
   statusLabel,
   statusTone,
-  canManage,
+  permissions,
   hasContacts,
   busy,
   isEditing,
@@ -88,27 +88,27 @@ export default function TemplateCard({
               <button type="button" role="menuitem" onClick={() => act(() => onPreview(template))}>
                 <Icon name="eye" size={14} /> Preview
               </button>
-              {canManage && approved && mediaType && (
+              {permissions.update && approved && mediaType && (
                 <button type="button" role="menuitem" onClick={() => act(() => onPreview(template))}>
                   <Icon name="edit" size={14} /> {template.header_media_configured ? 'Change header media' : 'Set up header media'}
                 </button>
               )}
-              {canManage && approved && (
+              {permissions.create && approved && (
                 <button type="button" role="menuitem" disabled={isBusy} onClick={() => act(() => onRevision(template))}>
                   <Icon name="copy" size={14} /> Create revision
                 </button>
               )}
-              {canManage && !approved && (
+              {!approved && (
                 <>
-                  <button type="button" role="menuitem" disabled={busy === `submit-${template.id}`} onClick={() => act(() => onSubmit(template))}>
+                  {permissions.manage && <button type="button" role="menuitem" disabled={busy === `submit-${template.id}`} onClick={() => act(() => onSubmit(template))}>
                     <Icon name="send" size={14} /> Submit to Meta
-                  </button>
-                  <button type="button" role="menuitem" disabled={isBusy} onClick={() => act(() => onEdit(template))}>
+                  </button>}
+                  {permissions.update && <button type="button" role="menuitem" disabled={isBusy} onClick={() => act(() => onEdit(template))}>
                     <Icon name="edit" size={14} /> Edit
-                  </button>
+                  </button>}
                 </>
               )}
-              {canManage && (
+              {permissions.delete && (
                 <button
                   type="button"
                   role="menuitem"
@@ -147,7 +147,7 @@ export default function TemplateCard({
 
       <footer className="template-actions">
         <div className="template-actions-primary">
-          {approved && canManage && hasContacts && (
+          {approved && permissions.send && hasContacts && (
             <button
               type="button"
               className={`button button-sm button-secondary${busy === `send-${template.id}` ? ' button-loading' : ''}`}

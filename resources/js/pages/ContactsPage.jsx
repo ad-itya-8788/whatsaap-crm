@@ -1,4 +1,4 @@
-import { hasModuleAccess } from '../lib/moduleAccess.js'
+import { hasPermission } from '../lib/moduleAccess.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { router } from '@inertiajs/react'
 import api, { getCachedApiResponse } from '../api/client.js'
@@ -109,7 +109,10 @@ function ImportResult({ result }) {
 export default function ContactsPage() {
   const toast = useToast()
   const { user } = useAuth()
-  const readOnly = false
+  const canCreate = hasPermission(user, 'contacts', 'create')
+  const canUpdate = hasPermission(user, 'contacts', 'edit')
+  const canDelete = hasPermission(user, 'contacts', 'delete')
+  const canExport = hasPermission(user, 'contacts', 'export')
   const cachedContacts = getCachedApiResponse('/api/app/contacts', { params: { page: 1, per_page: CONTACTS_PAGE_SIZE } })
   const cachedTags = getCachedApiResponse('/api/app/tags')
   const [contacts, setContacts] = useState(() => extractList(cachedContacts?.data))
@@ -465,9 +468,9 @@ export default function ContactsPage() {
         subtitle="Manage contacts, tags and WhatsApp conversations."
         actions={
           <>
-            <button type="button" className="button button-secondary" onClick={exportContacts} disabled={exporting}><Icon name="download" size={16} /> {exporting ? 'Exporting...' : 'Export'}</button>
-            {!readOnly && <button type="button" className="button button-secondary" onClick={() => { setShowImport((current) => !current); setError(''); setNotice('') }}><Icon name="upload" size={16} /> Import contacts</button>}
-            {!readOnly && <button type="button" className="button button-primary" onClick={startCreate}><Icon name="plus" size={16} /> Add contact</button>}
+            {canExport && <button type="button" className="button button-secondary" onClick={exportContacts} disabled={exporting}><Icon name="download" size={16} /> {exporting ? 'Exporting...' : 'Export'}</button>}
+            {canCreate && <button type="button" className="button button-secondary" onClick={() => { setShowImport((current) => !current); setError(''); setNotice('') }}><Icon name="upload" size={16} /> Import contacts</button>}
+            {canCreate && <button type="button" className="button button-primary" onClick={startCreate}><Icon name="plus" size={16} /> Add contact</button>}
           </>
         }
       />
@@ -697,9 +700,9 @@ export default function ContactsPage() {
                     <td className="contacts-actions-cell">
                       <div className="actions-cell">
                         <button type="button" className="icon-button contacts-action-view" onClick={() => setDetailContact(contact)} aria-label={`View ${contactLabel(contact)}`} title="View contact"><Icon name="eye" size={16} /></button>
-                        {hasModuleAccess(user, 'inbox') && <button type="button" className="icon-button contacts-action-chat" onClick={() => openChat(contact)} aria-label={`Open conversation with ${contactLabel(contact)}`} title="Open conversation"><Icon name="chat" size={16} /></button>}
-                        {!readOnly && <button type="button" className="icon-button contacts-action-edit" onClick={() => startEdit(contact)} aria-label={`Edit ${contactLabel(contact)}`} title="Edit contact"><Icon name="edit" size={16} /></button>}
-                        {!readOnly && <button type="button" className="icon-button is-danger" onClick={() => remove(contact)} aria-label={`Delete ${contactLabel(contact)}`} title="Delete contact"><Icon name="trash" size={16} /></button>}
+                        {hasPermission(user, 'inbox', 'create') && <button type="button" className="icon-button contacts-action-chat" onClick={() => openChat(contact)} aria-label={`Open conversation with ${contactLabel(contact)}`} title="Open conversation"><Icon name="chat" size={16} /></button>}
+                        {canUpdate && <button type="button" className="icon-button contacts-action-edit" onClick={() => startEdit(contact)} aria-label={`Edit ${contactLabel(contact)}`} title="Edit contact"><Icon name="edit" size={16} /></button>}
+                        {canDelete && <button type="button" className="icon-button is-danger" onClick={() => remove(contact)} aria-label={`Delete ${contactLabel(contact)}`} title="Delete contact"><Icon name="trash" size={16} /></button>}
                       </div>
                     </td>
                   </tr>
@@ -724,7 +727,7 @@ export default function ContactsPage() {
                       <p>{loadFailed ? error : hasFilters ? 'Try changing or clearing your filters.' : 'Add your first contact to start tracking conversations.'}</p>
                       {loadFailed && <button type="button" className="button button-sm button-secondary" onClick={loadContacts}><Icon name="refresh" size={15} /> Retry</button>}
                       {!loadFailed && hasFilters && <button type="button" className="button button-sm button-secondary" onClick={clearFilters}>Clear filters</button>}
-                      {!loadFailed && !hasFilters && !readOnly && <button type="button" className="button button-sm button-primary" onClick={startCreate}><Icon name="plus" size={15} /> Add contact</button>}
+                      {!loadFailed && !hasFilters && canCreate && <button type="button" className="button button-sm button-primary" onClick={startCreate}><Icon name="plus" size={15} /> Add contact</button>}
                     </div>
                   </td>
                 </tr>
@@ -761,10 +764,10 @@ export default function ContactsPage() {
       {detailContact && <ContactDetail
         key={detailContact.id}
         initialContact={detailContact}
-        readOnly={readOnly}
+        readOnly={!canUpdate}
         onClose={() => setDetailContact(null)}
         onEdit={(contact) => { setDetailContact(null); startEdit(contact) }}
-        onOpenChat={hasModuleAccess(user, 'inbox') ? openChat : null}
+        onOpenChat={hasPermission(user, 'inbox', 'create') ? openChat : null}
       />}
       <ConfirmDialog
         open={Boolean(deleteTarget)}

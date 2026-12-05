@@ -346,8 +346,9 @@ class ConversationController extends Controller
             $ownerId = AccountContext::currentOwnerId();
             $query = User::query()->orderBy('name')
                 ->inWorkspace($ownerId);
-            if ($request->boolean('assignment_picker') && $request->user()->isOwner()) {
-                return response()->json($query->with('assignedRole')->get(['id', 'name', 'is_active', 'role_id'])->map(fn (User $member) => [
+            if ($request->boolean('assignment_picker')) {
+                abort_unless($request->user()->isOwner(), 403);
+                return response()->json($query->with('assignedRole')->get(['id', 'name', 'is_active', 'role_id', 'owner_id'])->map(fn (User $member) => [
                     'id' => $member->id,
                     'name' => $member->name,
                     'unavailable_reason' => match (true) {
@@ -374,30 +375,10 @@ class ConversationController extends Controller
                 'assignee_id' => ['nullable', 'integer', 'min:1'],
             ]);
             $assigneeId = empty($data['assignee_id']) ? null : (int) $data['assignee_id'];
-            $this->authorizeAssignment($request->user(), $conversation, $assigneeId);
 
             $result = $this->assignments->assign($conversation, $assigneeId, $request->user());
 
             return response()->json($result['conversation']->load(['contact', 'assignedAgent']));
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
-
-    private function authorizeAssignment(User $actor, Conversation $conversation, ?int $assigneeId): void
-    {
-        try {
-            if ($actor->isOwner()) {
-                return;
-            }
-
-            $current = $conversation->assigned_agent_id === null ? null : (int) $conversation->assigned_agent_id;
-            if ($current === (int) $actor->id || ($current === null && $assigneeId === (int) $actor->id)) {
-                return;
-            }
-
-            abort(404);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

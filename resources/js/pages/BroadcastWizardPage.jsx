@@ -1,3 +1,5 @@
+import { useAuth } from '../context/AuthContext.jsx'
+import { hasPermission } from '../lib/moduleAccess.js'
 import { useEffect, useMemo, useState } from 'react'
 import { router } from '@inertiajs/react'
 import api, { csrf, getCachedApiResponse } from '../api/client.js'
@@ -31,6 +33,8 @@ const blank = {
 }
 
 export default function BroadcastWizardPage() {
+  const { user } = useAuth()
+  const canSend = hasPermission(user, 'broadcasts', 'send')
   const toast = useToast()
   const cachedOptions = getCachedApiResponse('/api/app/broadcasts/options')
   const [options, setOptions] = useState(() => cachedOptions?.data || { templates: [], tags: [] })
@@ -311,25 +315,25 @@ export default function BroadcastWizardPage() {
 
         {step === 3 ? (
           <div className="bc-step">
-            <h2>Schedule & send</h2>
+            <h2>{canSend ? 'Schedule & send' : 'Save draft'}</h2>
             <div className="form-grid">
               <div className="field field-full">
                 <label className="field-label" htmlFor="bc-name">Broadcast name</label>
                 <input id="bc-name" className="input" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="e.g. Diwali offer" />
               </div>
-              <div className="field field-full">
+              {canSend && <div className="field field-full">
                 <label className="field-label" htmlFor="bc-schedule">Send later (optional)</label>
                 <input id="bc-schedule" className="input" type="datetime-local" value={form.scheduled_at} onChange={(event) => setForm({ ...form, scheduled_at: event.target.value })} />
-              </div>
+              </div>}
             </div>
-            <div className="bc-send-note">
+            {canSend && <div className="bc-send-note">
               <Icon name="alertCircle" size={16} />
               <span>Sending queues real WhatsApp template messages. If you set a time, a queue worker and scheduler must be running.</span>
-            </div>
+            </div>}
             <div className="settings-actions">
               <button type="button" className="button button-secondary" onClick={() => submit('draft')} disabled={saving}>Save draft</button>
-              <button type="button" className="button button-primary" onClick={() => submit('schedule')} disabled={saving}>{saving ? 'Saving…' : 'Schedule'}</button>
-              <button type="button" className="button button-primary" onClick={() => submit('send')} disabled={saving}><Icon name="send" size={14} /> Send now</button>
+              {canSend && <button type="button" className="button button-primary" onClick={() => submit('schedule')} disabled={saving}>{saving ? 'Saving…' : 'Schedule'}</button>}
+              {canSend && <button type="button" className="button button-primary" onClick={() => submit('send')} disabled={saving}><Icon name="send" size={14} /> Send now</button>}
             </div>
           </div>
         ) : null}

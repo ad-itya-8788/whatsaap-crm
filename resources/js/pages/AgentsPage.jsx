@@ -1,3 +1,4 @@
+import { hasPermission } from '../lib/moduleAccess.js'
 import { useCallback, useEffect, useState } from 'react'
 import api, { getCachedApiResponse } from '../api/client.js'
 import AiConfigPanel from '../components/ai/AiConfigPanel.jsx'
@@ -33,7 +34,7 @@ export default function AgentsPage() {
   const [config, setConfig] = useState(() => cachedConfig?.data ?? { configured: false, provider: 'openai', model: 'gpt-4o-mini', base_url: '', api_key: '', embeddings_api_key: '', system_prompt: '', is_active: false })
   const [tab, setTab] = useState(() => cachedConfig && !cachedConfig.data?.configured ? 'setup' : 'playground')
   const [loading, setLoading] = useState(() => !cachedConfig)
-  const canManage = user?.role === 'owner'
+  const canManage = user?.role === 'owner' && hasPermission(user, 'ai_agents', 'edit')
 
   const load = useCallback(async (signal) => {
     try {
@@ -87,7 +88,7 @@ export default function AgentsPage() {
         ) : null}
         {!loading && tab === 'playground' && <AiPlayground configured={Boolean(config.configured && config.is_active)} />}
         {!loading && tab === 'setup' && <AiConfigPanel config={config} onSaved={load} canManage={canManage} />}
-        {tab === 'knowledge' && <AiKnowledgePanel canManage />}
+        {tab === 'knowledge' && <AiKnowledgePanel />}
         {tab === 'usage' && <AiUsagePanel />}
       </div>
     </div>

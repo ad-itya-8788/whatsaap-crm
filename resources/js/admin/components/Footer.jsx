@@ -9,7 +9,6 @@ export default function Footer() {
       <span className="sa-footer__copy">
         © {new Date().getFullYear()} {brand.name} · Super Admin console
       </span>
-      <span className="sa-footer__readonly">Read-only</span>
       <DeveloperAttribution className="sa-footer__credit" compact />
     </footer>
   )

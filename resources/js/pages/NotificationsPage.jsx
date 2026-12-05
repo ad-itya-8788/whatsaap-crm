@@ -5,12 +5,12 @@ import Icon from '../components/common/Icon.jsx'
 import { useToast } from '../components/common/ToastProvider.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { NotificationUnreadContext } from '../context/NotificationUnreadContext.js'
-import { hasModuleAccess } from '../lib/moduleAccess.js'
+import { hasModuleAccess, hasPermission } from '../lib/moduleAccess.js'
 import { notificationAppearance } from '../lib/notificationAppearance.js'
 import { appInstallState, promptAppInstall, subscribeToAppInstall } from '../lib/appInstall.js'
 import { errorMessage, extractList, extractPaginator, relativeTime } from '../lib/utils.js'
 
-function NotificationRow({ item, busy, canOpenInbox, markRead }) {
+function NotificationRow({ item, busy, canOpenInbox, canMarkRead, markRead }) {
   const { icon, tone } = notificationAppearance(item.type)
   const conversationId = item.data?.conversation_id || item.conversation_id
   const title = item.title || 'Notification'
@@ -20,12 +20,12 @@ function NotificationRow({ item, busy, canOpenInbox, markRead }) {
       <span className={`note-icon note-tone-${tone}`}><Icon name={icon} size={18} /></span>
       <div className="note-copy">
         {conversationId && canOpenInbox ? (
-          <Link href={`/inbox?c=${encodeURIComponent(conversationId)}`} onClick={() => markRead(item)}>{title}</Link>
+          <Link href={`/inbox?c=${encodeURIComponent(conversationId)}`} onClick={canMarkRead ? () => markRead(item) : undefined}>{title}</Link>
         ) : <strong>{title}</strong>}
         {item.body && <p>{item.body}</p>}
         {item.created_at && <time dateTime={item.created_at} title={new Date(item.created_at).toLocaleString()}>{relativeTime(item.created_at)}</time>}
       </div>
-      {!item.read_at && (
+      {canMarkRead && !item.read_at && (
         <button type="button" className="icon-button" onClick={() => markRead(item)} disabled={busy} aria-label={`Mark as read: ${title}`} title="Mark as read">
           <Icon name="check" size={16} />
         </button>
@@ -167,7 +167,8 @@ export default function NotificationsPage() {
   }
 
   const canOpenInbox = hasModuleAccess(user, 'inbox')
-  const canMarkAll = items.some((item) => !item.read_at) || (unreadCount ?? 0) > 0
+  const canMarkRead = hasPermission(user, 'notifications', 'edit')
+  const canMarkAll = canMarkRead && (items.some((item) => !item.read_at) || (unreadCount ?? 0) > 0)
 
   return (
     <div className="dash-page">
@@ -199,7 +200,7 @@ export default function NotificationsPage() {
           </div>
         ) : items.length ? (
           <ul className="note-list">
-            {items.map((item) => <NotificationRow key={item.id} item={item} busy={busy} canOpenInbox={canOpenInbox} markRead={markRead} />)}
+            {items.map((item) => <NotificationRow key={item.id} item={item} busy={busy} canOpenInbox={canOpenInbox} canMarkRead={canMarkRead} markRead={markRead} />)}
           </ul>
         ) : (
           <div className="note-state">

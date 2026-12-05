@@ -30,11 +30,6 @@ class Organization extends Model
         return $this->belongsTo(User::class, 'owner_user_id');
     }
 
-    public function auditLogs(): HasMany
-    {
-        return $this->hasMany(AuditLog::class);
-    }
-
     public function entitlements(): HasMany
     {
         return $this->hasMany(OrganizationModuleEntitlement::class);

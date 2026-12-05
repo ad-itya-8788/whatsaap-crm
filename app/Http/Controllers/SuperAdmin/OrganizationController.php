@@ -9,7 +9,6 @@ use App\Models\PermissionDefinition;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\PlatformPermissionBootstrap;
-use App\Services\SuperAdmin\AuditLogService;
 use App\Services\SuperAdmin\OrganizationService;
 use App\Support\BackendExceptionLog;
 use Illuminate\Http\RedirectResponse;
@@ -33,9 +32,9 @@ class OrganizationController extends Controller
             ];
 
             return Inertia::render('SuperAdmin/Organizations/Index', [
-                'organizations' => $organizations->paginate($filters, $filters['per_page']),
                 'filters' => $filters,
                 'statuses' => [Organization::STATUS_ACTIVE, Organization::STATUS_SUSPENDED],
+                'organizations' => Inertia::defer(fn () => $organizations->paginate($filters, $filters['per_page'])),
             ]);
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -48,7 +47,7 @@ class OrganizationController extends Controller
         return Inertia::render('SuperAdmin/Organizations/Create');
     }
 
-    public function store(Request $request, AuditLogService $auditLogs): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
@@ -60,7 +59,7 @@ class OrganizationController extends Controller
         PlatformPermissionBootstrap::sync();
         $ownerRole = Role::query()->where('slug', 'owner')->whereNull('owner_id')->firstOrFail();
 
-        $organization = DB::transaction(function () use ($data, $ownerRole, $request, $auditLogs) {
+        $organization = DB::transaction(function () use ($data, $ownerRole, $request) {
             $owner = User::create([
                 'name' => $data['owner_name'],
                 'email' => strtolower($data['owner_email']),
@@ -80,13 +79,6 @@ class OrganizationController extends Controller
             $this->grantAllEntitlements($organization->id, $request->user()->id);
             $this->backfillOwnerRolePermissions($organization);
 
-            $auditLogs->record($request->user(), 'organization.create', [
-                'organization_id' => $organization->id,
-                'target_type' => 'organization',
-                'target_id' => $organization->id,
-                'metadata' => ['name' => $organization->name, 'owner_user_id' => $owner->id, 'owner_email' => $owner->email],
-                'ip_address' => $request->ip(),
-            ]);
 
             return $organization;
         });
@@ -94,30 +86,21 @@ class OrganizationController extends Controller
         return redirect()->route('super-admin.organizations.show', $organization)->with('success', 'Organization created.');
     }
 
-    public function show(Request $request, Organization $organization, OrganizationService $organizations, AuditLogService $auditLogs): Response
+    public function show(Request $request, Organization $organization, OrganizationService $organizations): Response
     {
         try {
-            PlatformPermissionBootstrap::sync();
-            $auditLogs->record($request->user(), 'organization.view', [
-                'organization_id' => $organization->id,
-                'target_type' => 'organization',
-                'target_id' => $organization->id,
-                'metadata' => ['organization_name' => $organization->name, 'owner_user_id' => $organization->owner_user_id],
-                'ip_address' => $request->ip(),
+            return Inertia::render('SuperAdmin/Organizations/Show', [
+                'organization' => $organization,
+                'details' => Inertia::defer(fn () => $organizations->show($organization)),
+                'entitlements' => Inertia::defer(fn () => $this->entitlementsPayload($organization), 'permissions'),
             ]);
-
-            $payload = $organizations->show($organization);
-            $payload['entitlements'] = $this->entitlementsPayload($organization);
-            $payload['global_roles'] = Role::query()->whereNull('owner_id')->where('slug', '!=', 'super_admin')->orderBy('name')->get(['id','name','slug','description','is_active']);
-            $payload['role_permissions'] = $this->rolePermissionsPayload($organization);
-            return Inertia::render('SuperAdmin/Organizations/Show', $payload);
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
 
-    public function update(Request $request, Organization $organization, AuditLogService $auditLogs): RedirectResponse
+    public function update(Request $request, Organization $organization): RedirectResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
@@ -125,38 +108,38 @@ class OrganizationController extends Controller
             'suspended_reason' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $before = $organization->only(['name', 'status', 'suspended_reason']);
-        $organization->forceFill([
-            'name' => $data['name'],
-            'status' => $data['status'],
-            'suspended_at' => $data['status'] === Organization::STATUS_SUSPENDED ? now() : null,
-            'suspended_reason' => $data['status'] === Organization::STATUS_SUSPENDED ? ($data['suspended_reason'] ?: null) : null,
-        ])->save();
+        DB::transaction(function () use ($organization, $data): void {
+            $organization = Organization::query()->lockForUpdate()->findOrFail($organization->id);
+            $changed = $organization->status !== $data['status'];
+            $organization->forceFill([
+                'name' => $data['name'],
+                'status' => $data['status'],
+                'suspended_at' => $data['status'] === Organization::STATUS_SUSPENDED ? ($organization->suspended_at ?? now()) : null,
+                'suspended_reason' => $data['status'] === Organization::STATUS_SUSPENDED ? ($data['suspended_reason'] ?? null) : null,
+            ])->save();
 
-        $organization->ownerUser()->update(['is_active' => $data['status'] === Organization::STATUS_ACTIVE]);
 
-        $auditLogs->record($request->user(), 'organization.update', [
-            'organization_id' => $organization->id,
-            'target_type' => 'organization',
-            'target_id' => $organization->id,
-            'metadata' => ['before' => $before, 'after' => $organization->only(['name','status','suspended_reason'])],
-            'ip_address' => $request->ip(),
-        ]);
+            if ($changed) {
+                $organization->ownerUser()->update(['is_active' => $data['status'] === Organization::STATUS_ACTIVE]);
+            }
+        });
+
 
         return back()->with('success', 'Organization updated.');
     }
 
-    public function updateEntitlements(Request $request, Organization $organization, AuditLogService $auditLogs): RedirectResponse
+    public function updateEntitlements(Request $request, Organization $organization): RedirectResponse
     {
         $data = $request->validate([
-            'permission_ids' => ['present', 'array'],
+            'permission_ids' => ['required', 'array', 'min:1'],
             'permission_ids.*' => ['integer', 'distinct', Rule::exists('permission_definitions', 'id')->where('is_active', true)],
         ]);
 
         PlatformPermissionBootstrap::sync();
         $ids = collect($data['permission_ids'])->map(fn ($id) => (int) $id)->unique()->values();
 
-        DB::transaction(function () use ($organization, $ids, $request, $auditLogs) {
+        DB::transaction(function () use ($organization, $ids, $request) {
+            Organization::query()->lockForUpdate()->findOrFail($organization->id);
             OrganizationModuleEntitlement::query()->where('organization_id', $organization->id)
                 ->whereNotIn('permission_definition_id', $ids->all())->delete();
 
@@ -177,14 +160,7 @@ class OrganizationController extends Controller
                 ->where('organization_id', $organization->id)
                 ->whereNotIn('permission_definition_id', $ids->all())
                 ->delete();
-
-            $auditLogs->record($request->user(), 'organization.entitlements.update', [
-                'organization_id' => $organization->id,
-                'target_type' => 'organization',
-                'target_id' => $organization->id,
-                'metadata' => ['permission_ids' => $ids->all(), 'count' => $ids->count()],
-                'ip_address' => $request->ip(),
-            ]);
+            $this->backfillOwnerRolePermissions($organization);
         });
 
         return back()->with('success', 'Organization entitlements updated.');
@@ -232,19 +208,5 @@ class OrganizationController extends Controller
             'selected_permission_ids' => $selected,
             'definitions' => $definitions,
         ];
-    }
-
-    private function rolePermissionsPayload(Organization $organization): array
-    {
-        $entitled = OrganizationModuleEntitlement::query()->where('organization_id', $organization->id)->pluck('permission_definition_id');
-        $rows = DB::table('organization_role_permissions')
-            ->where('organization_id', $organization->id)
-            ->whereIn('permission_definition_id', $entitled->all())
-            ->get(['role_id', 'permission_definition_id']);
-        $map = [];
-        foreach ($rows as $row) {
-            $map[(int) $row->role_id][] = (int) $row->permission_definition_id;
-        }
-        return $map;
     }
 }

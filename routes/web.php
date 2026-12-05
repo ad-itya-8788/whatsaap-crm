@@ -89,7 +89,7 @@ Route::prefix('settings/enquiry-test')->middleware(['auth', 'active', 'account',
     try {
         Route::view('/', 'enquiry-test')->middleware('throttle:school-enquiry-read');
         Route::get('/types', [EnquiryTestProxyController::class, 'types'])->middleware('throttle:school-enquiry-read');
-        Route::post('/submit', [EnquiryTestProxyController::class, 'submit'])->middleware('throttle:school-enquiry-submit');
+        Route::post('/submit', [EnquiryTestProxyController::class, 'submit'])->middleware(['throttle:school-enquiry-submit', 'module:settings.manage']);
     } catch (Throwable $unexpectedError) {
         BackendExceptionLog::write($unexpectedError, __METHOD__);
         throw $unexpectedError;
@@ -115,15 +115,15 @@ Route::middleware(['auth', 'active', 'account'])->group(function () {
         })->middleware('module:inbox');
         Route::inertia('/notifications', 'NotificationsPage')->middleware('module:notifications');
         Route::inertia('/broadcasts', 'BroadcastsPage')->middleware('module:broadcasts');
-        Route::inertia('/broadcasts/new', 'BroadcastWizardPage')->middleware('module:broadcasts');
+        Route::inertia('/broadcasts/new', 'BroadcastWizardPage')->middleware('module:broadcasts.create');
         Route::get('/broadcasts/{id}', fn (string $id) => Inertia::render('BroadcastDetailPage', ['id' => $id]))->middleware('module:broadcasts');
         Route::inertia('/agents', 'AgentsPage')->middleware('module:ai_agents');
         Route::inertia('/contacts', 'ContactsPage')->middleware('module:contacts');
         Route::inertia('/templates', 'TemplatesPage')->middleware('module:templates');
-        Route::inertia('/templates/create', 'TemplatesPage')->middleware('module:templates');
+        Route::inertia('/templates/create', 'TemplatesPage')->middleware('module:templates.create');
         Route::get('/templates/{templateId}/edit', fn (string $templateId) => Inertia::render('TemplatesPage', [
             'templateId' => $templateId,
-        ]))->middleware('module:templates');
+        ]))->middleware('module:templates.edit');
         Route::inertia('/workspace', 'WorkspacePage')->middleware('module:workspace');
         Route::inertia('/reports', 'ReportsPage')->middleware('module:reports');
         Route::inertia('/team', 'TeamPage')->middleware('module:team');

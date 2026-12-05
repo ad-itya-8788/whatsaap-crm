@@ -1,3 +1,5 @@
+import { useAuth } from '../context/AuthContext.jsx'
+import { hasPermission } from '../lib/moduleAccess.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, router, usePage } from '@inertiajs/react'
 import api, { getCachedApiResponse } from '../api/client.js'
@@ -149,6 +151,10 @@ function DeliveryOverview({ broadcast }) {
 }
 
 export default function BroadcastDetailPage() {
+  const { user } = useAuth()
+  const canSend = hasPermission(user, 'broadcasts', 'send')
+  const canDelete = hasPermission(user, 'broadcasts', 'delete')
+  const canExport = hasPermission(user, 'broadcasts', 'export')
   const { id } = usePage().props
   const toast = useToast()
   const initialParams = { per_page: PER_PAGE, page: 1, status: '', search: '' }
@@ -276,15 +282,15 @@ export default function BroadcastDetailPage() {
           </div>
         </div>
         <div className="bcd-actions">
-          {broadcast?.status === 'draft' && (
+          {canSend && broadcast?.status === 'draft' && (
             <button type="button" className="button button-primary" disabled={Boolean(busy)} onClick={() => action('send')}>
               <Icon name="send" size={14} /> Send now
             </button>
           )}
-          {broadcast && (
+          {canExport && broadcast && (
             <a className="button button-secondary" href={exportUrl}><Icon name="download" size={14} /> Export CSV</a>
           )}
-          {broadcast && (
+          {canDelete && broadcast && (
             <button type="button" className="button button-danger" disabled={Boolean(busy) || broadcast.status === 'sending'} onClick={() => setConfirmDelete(true)}>
               <Icon name="trash" size={14} /> Delete
             </button>
@@ -331,8 +337,8 @@ export default function BroadcastDetailPage() {
             <div className="bcd-recovery">
               <span>{pending} pending · {failed} failed</span>
               <div className="bcd-actions">
-                {pending > 0 && <button type="button" className="button button-sm button-secondary" disabled={Boolean(busy)} onClick={() => action('retry-pending')}>Resume pending</button>}
-                {failed > 0 && <button type="button" className="button button-sm button-secondary" disabled={Boolean(busy)} onClick={() => action('resume')}>Retry failed</button>}
+                {canSend && pending > 0 && <button type="button" className="button button-sm button-secondary" disabled={Boolean(busy)} onClick={() => action('retry-pending')}>Resume pending</button>}
+                {canSend && failed > 0 && <button type="button" className="button button-sm button-secondary" disabled={Boolean(busy)} onClick={() => action('resume')}>Retry failed</button>}
               </div>
             </div>
           )}
@@ -389,7 +395,7 @@ export default function BroadcastDetailPage() {
                 <option value="">All statuses</option>
                 {['pending', 'sent', 'delivered', 'read', 'replied', 'failed', 'skipped'].map((item) => <option key={item} value={item}>{item}</option>)}
               </select>
-              <a className="button button-sm button-secondary" href={exportUrl}><Icon name="download" size={14} /> Export CSV</a>
+              {canExport && <a className="button button-sm button-secondary" href={exportUrl}><Icon name="download" size={14} /> Export CSV</a>}
             </div>
           </header>
           <div className="bc-table-wrap bcd-table-wrap">
