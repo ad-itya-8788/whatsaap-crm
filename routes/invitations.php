@@ -20,6 +20,9 @@ Route::prefix('app/invitations')->middleware(['auth:sanctum', 'active', 'account
     try {
         Route::get('/', [InvitationController::class, 'index']);
         Route::post('/', [InvitationController::class, 'store'])->middleware('module:team.create');
+        Route::post('/{invitation}/send-email', [InvitationController::class, 'sendEmail'])
+            ->whereNumber('invitation')
+            ->middleware(['module:team.create', 'throttle:5,1']);
         Route::delete('/{invitation}', [InvitationController::class, 'destroy'])->middleware('module:team.delete');
     } catch (\Throwable $unexpectedError) {
         \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);

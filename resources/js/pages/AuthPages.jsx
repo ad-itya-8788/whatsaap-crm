@@ -213,8 +213,8 @@ export function InviteJoinPage() {
         </div>
       ) : (
         <form className="auth-form" onSubmit={submit}>
-          <label className="field"><span className="field-label">Full name</span><input className="input" name="name" autoComplete="name" maxLength={120} required /></label>
-          <label className="field"><span className="field-label">Email address</span><input className="input" type="email" name="email" autoComplete="email" maxLength={255} required /></label>
+          <label className="field"><span className="field-label">Full name</span><input className="input" name="name" autoComplete="name" maxLength={120} defaultValue={invitation.invitee_name || ''} required /></label>
+          <label className="field"><span className="field-label">Email address</span><input className="input" type="email" name="email" autoComplete="email" maxLength={255} defaultValue={invitation.email || ''} readOnly={Boolean(invitation.email)} required /></label>
           <label className="field"><span className="field-label">Password</span><input className="input" type="password" name="password" autoComplete="new-password" minLength={8} required /></label>
           <label className="field"><span className="field-label">Confirm password</span><input className="input" type="password" name="password_confirmation" autoComplete="new-password" minLength={8} required /></label>
           <button className="button button-primary button-block" disabled={saving}>{saving ? 'Joining…' : 'Create account and join'}</button>

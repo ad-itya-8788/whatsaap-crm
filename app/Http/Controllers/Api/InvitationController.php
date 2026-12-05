@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Mail\TeamInvitationMail;
 use App\Models\AccountInvitation;
 use App\Models\User;
 use App\Models\Role;
@@ -15,6 +16,8 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
@@ -39,8 +42,13 @@ class InvitationController extends Controller
         $data = $request->validate([
             'role' => ['required', 'string', 'max:255'],
             'label' => ['nullable', 'string', 'max:80'],
+            'invitee_name' => ['nullable', 'required_with:email', 'string', 'max:120'],
+            'email' => ['nullable', 'required_with:invitee_name', 'email', 'max:255', Rule::unique('users', 'email')],
             'expiresInDays' => ['sometimes', 'integer', 'min:1', 'max:365'],
         ]);
+        if (isset($data['email'])) {
+            $data['email'] = mb_strtolower(trim($data['email']));
+        }
 
         $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $days = $data['expiresInDays'] ?? 7;
@@ -56,6 +64,8 @@ class InvitationController extends Controller
                 'owner_id' => $ownerId,
                 'role' => $data['role'],
                 'label' => $data['label'] ?? null,
+                'invitee_name' => $data['invitee_name'] ?? null,
+                'email' => $data['email'] ?? null,
                 'expires_at' => now()->addDays($days),
                 'created_by' => $request->user()->id,
                 'token_hash' => hash('sha256', $token),
@@ -66,6 +76,38 @@ class InvitationController extends Controller
             'invitation' => $invitation,
             'path' => '/join/'.$token,
         ], 201)->header('Cache-Control', 'no-store');
+    }
+
+    public function sendEmail(Request $request, AccountInvitation $invitation): JsonResponse
+    {
+        $ownerId = AccountContext::currentOwnerId();
+        abort_unless($ownerId && (int) $invitation->owner_id === (int) $ownerId, 404);
+        $actor = $request->user();
+        abort_unless($actor && ($actor->isOwner() || $actor->hasPermission('team', 'create')), 403);
+        abort_unless($invitation->email && $invitation->invitee_name, 422, 'Add the invitee name and email before sending.');
+        abort_if(config('mail.default') === 'log', 503, 'Email delivery is not configured. Set MAIL_MAILER to smtp or another delivery service.');
+
+        $data = $request->validate([
+            'token' => ['required', 'string', 'size:43', 'regex:/\A[A-Za-z0-9_-]{43}\z/'],
+        ]);
+        abort_unless(hash_equals($invitation->token_hash, hash('sha256', $data['token'])), 404);
+        abort_unless(
+            AccountInvitation::query()->pending()->whereKey($invitation->getKey())->exists(),
+            410,
+            'This invitation has expired or has already been used.',
+        );
+
+        $invitationUrl = rtrim((string) config('app.url'), '/').'/join/'.$data['token'];
+        Mail::to($invitation->email)->send(new TeamInvitationMail(
+            inviteeName: $invitation->invitee_name,
+            inviteeEmail: $invitation->email,
+            inviterName: $actor->name,
+            role: $invitation->role,
+            invitationUrl: $invitationUrl,
+            expiresAt: $invitation->expires_at->format('M j, Y \a\t g:i A'),
+        ));
+
+        return response()->json(['message' => 'Invitation email sent.']);
     }
 
     public function destroy(AccountInvitation $invitation): Response
@@ -81,7 +123,7 @@ class InvitationController extends Controller
     {
         $invitation = AccountInvitation::withoutGlobalScope('account')->pending()
             ->where('token_hash', hash('sha256', $token))
-            ->first(['role', 'expires_at']);
+            ->first(['role', 'expires_at', 'invitee_name', 'email']);
         abort_unless($invitation, 404, 'This invitation has expired, was revoked, or has already been used.');
 
         return response()->json($invitation)->header('Cache-Control', 'no-store');
@@ -107,6 +149,9 @@ class InvitationController extends Controller
                 $email = strtolower($data['email']);
                 if (User::query()->where('email', $email)->exists()) {
                     throw ValidationException::withMessages(['email' => 'This email address already belongs to a team member.']);
+                }
+                if ($invitation->email && ! hash_equals(mb_strtolower($invitation->email), $email)) {
+                    throw ValidationException::withMessages(['email' => 'This invitation was sent to a different email address.']);
                 }
                 $owner = $invitation->owner_id ? User::query()->find($invitation->owner_id) : null;
                 abort_unless($owner?->is_active && $owner->isOwner(), 410, 'The invitation account is no longer available.');

@@ -13,8 +13,13 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [emailBusy, setEmailBusy] = useState(false)
   const [revoking, setRevoking] = useState(null)
   const [url, setUrl] = useState('')
+  const [invitationId, setInvitationId] = useState(null)
+  const [inviteToken, setInviteToken] = useState('')
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [emailSent, setEmailSent] = useState(false)
 
   const load = useCallback(async (signal) => {
     setLoading(true)
@@ -49,9 +54,16 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
       const { data } = await api.post('/api/app/invitations', {
         role: form.get('role'),
         label: form.get('label') || null,
+        invitee_name: form.get('invitee_name') || null,
+        email: form.get('email') || null,
         expiresInDays: Number(form.get('expiresInDays')),
       })
-      setUrl(new URL(data.path, window.location.origin).href)
+      const invitationUrl = new URL(data.path, window.location.origin)
+      setUrl(invitationUrl.href)
+      setInvitationId(data.invitation.id)
+      setInviteToken(invitationUrl.pathname.split('/').pop())
+      setInviteEmail(data.invitation.email || '')
+      setEmailSent(false)
       if (page === 1) void load()
       else setPage(1)
     } catch (requestError) {
@@ -63,7 +75,25 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
 
   function close() {
     setUrl('')
+    setInvitationId(null)
+    setInviteToken('')
+    setInviteEmail('')
+    setEmailSent(false)
     onClose()
+  }
+
+  async function sendEmail() {
+    setEmailBusy(true)
+    setError('')
+    try {
+      await api.post(`/api/app/invitations/${invitationId}/send-email`, { token: inviteToken })
+      setEmailSent(true)
+      toast.success(`Invitation email sent to ${inviteEmail}.`)
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'Unable to send the invitation email.'))
+    } finally {
+      setEmailBusy(false)
+    }
   }
 
   async function revoke() {
@@ -107,21 +137,27 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
             {url ? (
               <div className="team-form">
                 <p>Copy the link before closing. The link can only be shared from this screen.</p>
+                {inviteEmail && <p>Invitation for {inviteEmail}</p>}
                 <input className="input" aria-label="Invitation link" readOnly value={url} onFocus={(event) => event.currentTarget.select()} />
                 <div className="team-actions">
                   <button type="button" className="button button-primary" onClick={copy}>Copy link</button>
                   <a className="button button-secondary" href={`https://wa.me/?text=${encodeURIComponent(`Join our Aayojan AI Ping workspace: ${url}`)}`} target="_blank" rel="noreferrer">Send via WhatsApp</a>
-                  <button type="button" className="button button-secondary" onClick={close}>Done</button>
+                  {inviteEmail && <button type="button" className="button button-secondary" disabled={emailBusy || emailSent} onClick={sendEmail}>
+                    {emailBusy ? 'Sending email…' : emailSent ? 'Email sent' : 'Send via email'}
+                  </button>}
+                  <button type="button" className="button button-secondary" disabled={emailBusy} onClick={close}>Done</button>
                 </div>
               </div>
             ) : (
               <form className="team-form" onSubmit={create}>
-                <p>Create a one-time invitation link for your workspace.</p>
+                <p>Create a one-time invitation link. Add a name and email to send it by email.</p>
                 {error && <div className="alert alert-error" role="alert">{error}</div>}
                 <div className="form-grid">
                   <label className="field">Role<select className="select" name="role" defaultValue="agent">{roles.map((role) => <option key={role.id} value={role.slug}>{role.name}</option>)}</select></label>
                   <label className="field">Expires after<select className="select" name="expiresInDays" defaultValue="7"><option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option></select></label>
                 </div>
+                <label className="field">Invitee name (optional)<input className="input" name="invitee_name" maxLength={120} autoComplete="name" /></label>
+                <label className="field">Invitee email (optional)<input className="input" type="email" name="email" maxLength={255} autoComplete="email" /></label>
                 <label className="field">Label (optional)<input className="input" name="label" maxLength={80} /></label>
                 <div className="team-actions">
                   <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Creating…' : 'Create invitation'}</button>
