@@ -9,6 +9,7 @@ import DeveloperAttribution from '../common/DeveloperAttribution.jsx'
 import BrowserNotificationsListener from '../common/BrowserNotificationsListener.jsx'
 import BrowserNotificationToggle from '../common/BrowserNotificationToggle.jsx'
 import NotificationPopupListener from '../common/NotificationPopupListener.jsx'
+import DynamicIslandMessageListener from '../common/DynamicIslandMessageListener.jsx'
 import { PresenceHeartbeat } from '../common/MemberPresence.jsx'
 import Icon from '../common/Icon.jsx'
 import { NotificationUnreadContext } from '../../context/NotificationUnreadContext.js'
@@ -349,6 +350,7 @@ export default function AppLayout({ children }) {
           </div>
         </header>
         {(allowed('notifications') || allowed('inbox')) && <NotificationPopupListener />}
+        {allowed('inbox') && <DynamicIslandMessageListener />}
         {allowed('notifications') && allowed('inbox') && <BrowserNotificationsListener />}
         {(allowed('inbox') || allowed('team')) && <PresenceHeartbeat userId={user?.id} />}
         <main className="app-content">
