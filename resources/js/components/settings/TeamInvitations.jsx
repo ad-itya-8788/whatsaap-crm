@@ -19,7 +19,7 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
   const [invitationId, setInvitationId] = useState(null)
   const [inviteToken, setInviteToken] = useState('')
   const [inviteEmail, setInviteEmail] = useState('')
-  const [emailSent, setEmailSent] = useState(false)
+  const [emailQueued, setEmailQueued] = useState(false)
 
   const load = useCallback(async (signal) => {
     setLoading(true)
@@ -63,7 +63,7 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
       setInvitationId(data.invitation.id)
       setInviteToken(invitationUrl.pathname.split('/').pop())
       setInviteEmail(data.invitation.email || '')
-      setEmailSent(false)
+      setEmailQueued(false)
       if (page === 1) void load()
       else setPage(1)
     } catch (requestError) {
@@ -78,7 +78,7 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
     setInvitationId(null)
     setInviteToken('')
     setInviteEmail('')
-    setEmailSent(false)
+    setEmailQueued(false)
     onClose()
   }
 
@@ -87,8 +87,8 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
     setError('')
     try {
       await api.post(`/api/app/invitations/${invitationId}/send-email`, { token: inviteToken })
-      setEmailSent(true)
-      toast.success(`Invitation email sent to ${inviteEmail}.`)
+      setEmailQueued(true)
+      toast.success(`Invitation email queued for ${inviteEmail}.`)
     } catch (requestError) {
       setError(errorMessage(requestError, 'Unable to send the invitation email.'))
     } finally {
@@ -142,8 +142,8 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
                 <div className="team-actions">
                   <button type="button" className="button button-primary" onClick={copy}>Copy link</button>
                   <a className="button button-secondary" href={`https://wa.me/?text=${encodeURIComponent(`Join our Aayojan AI Ping workspace: ${url}`)}`} target="_blank" rel="noreferrer">Send via WhatsApp</a>
-                  {inviteEmail && <button type="button" className="button button-secondary" disabled={emailBusy || emailSent} onClick={sendEmail}>
-                    {emailBusy ? 'Sending email…' : emailSent ? 'Email sent' : 'Send via email'}
+                  {inviteEmail && <button type="button" className="button button-secondary" disabled={emailBusy || emailQueued} onClick={sendEmail}>
+                    {emailBusy ? 'Queuing email…' : emailQueued ? 'Email queued' : 'Send via email'}
                   </button>}
                   <button type="button" className="button button-secondary" disabled={emailBusy} onClick={close}>Done</button>
                 </div>

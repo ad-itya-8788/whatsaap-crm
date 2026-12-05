@@ -14,6 +14,24 @@ services:
         value: file
       - key: QUEUE_CONNECTION
         value: database
+      - key: MAIL_MAILER
+        value: smtp
+      - key: MAIL_SCHEME
+        value: smtp
+      - key: MAIL_HOST
+        value: smtp.gmail.com
+      - key: MAIL_PORT
+        value: "587"
+      - key: MAIL_TIMEOUT
+        value: "15"
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: MAIL_FROM_ADDRESS
+        sync: false
+      - key: MAIL_FROM_NAME
+        value: Aayojan AI
       - key: API_KEY_RATE_LIMIT_PER_MINUTE
         value: "600"
       - key: ENQUIRY_TEST_PER_PHONE_PER_HOUR

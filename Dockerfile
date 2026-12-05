@@ -39,6 +39,7 @@ ENV APP_ENV=production \
     CACHE_STORE=database \
     QUEUE_CONNECTION=database \
     MAIL_MAILER=smtp \
+    MAIL_TIMEOUT=15 \
     REVERB_SERVER_HOST=127.0.0.1 \
     REVERB_SERVER_PORT=8080 \
     PORT=10000
