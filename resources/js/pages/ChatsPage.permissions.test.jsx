@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import ChatsPage from './ChatsPage.jsx'
 import api from '../api/client.js'
+import { conversationVisibleToUser } from '../lib/realtimeChat.js'
 
 const { viewer, toast, params } = vi.hoisted(() => ({
   viewer: { id: 42, role: 'viewer', permissions: { inbox: ['view'] }, module_access: ['inbox'] },
@@ -26,7 +27,7 @@ vi.mock('../api/client.js', () => ({
 }))
 
 test('Inbox View shows the selected chat and hides mutation controls', async () => {
-  const conversation = { id: 17, contact: { name: 'Visible customer', phone: '+14155552671' }, status: 'open', assigned_agent_id: 42 }
+  const conversation = { id: 17, contact: { name: 'Visible customer', phone: '+14155552671' }, status: 'open', assigned_agent_id: null }
   api.get.mockImplementation(async (url) => {
     if (url === '/api/app/conversations') return { data: { data: [conversation], current_page: 1, last_page: 1, total: 1 } }
     if (url.endsWith('/conversations/17')) return { data: conversation }
@@ -52,4 +53,10 @@ test('Inbox View shows the selected chat and hides mutation controls', async () 
   expect(screen.queryByRole('button', { name: 'Assigned' })).toBeNull()
   expect(api.get).not.toHaveBeenCalledWith('/api/app/agents', expect.anything())
   expect(api.post).not.toHaveBeenCalled()
+})
+
+test('Inbox View accepts unassigned realtime updates from the current organization only', () => {
+  const reader = { ...viewer, account_owner_id: 3 }
+  expect(conversationVisibleToUser({ id: 8, owner_id: 3, assigned_agent_id: null }, reader)).toBe(true)
+  expect(conversationVisibleToUser({ id: 9, owner_id: 4, assigned_agent_id: null }, reader)).toBe(false)
 })

@@ -55,7 +55,7 @@ class ConversationController extends Controller
                 ->with(['contact.tags', 'assignedAgent:id,name,avatar_url'])
                 ->withCount('notes');
 
-            if (! $request->user()->isOwner()) {
+            if (! $request->user()->canViewWorkspaceInbox()) {
                 $query->where('assigned_agent_id', $request->user()->id);
             }
 
@@ -175,7 +175,7 @@ class ConversationController extends Controller
     {
         try {
             $query = Conversation::query()->where('unread_count', '>', 0);
-            if (! $request->user()->isOwner()) {
+            if (! $request->user()->canViewWorkspaceInbox()) {
                 $query->where('assigned_agent_id', $request->user()->id);
             }
 

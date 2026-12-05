@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { Link } from '@inertiajs/react'
 import { ArrowDown, UserRoundPlus } from 'lucide-react'
 import { useSearchParams } from '../lib/navigation.js'
-import { hasModuleAccess, hasPermission } from '../lib/moduleAccess.js'
+import { hasModuleAccess, hasPermission, hasReadOnlyInbox } from '../lib/moduleAccess.js'
 import api, { apiCacheScopeForUser, getCachedApiResponse } from '../api/client.js'
 import Icon from '../components/common/Icon.jsx'
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx'
@@ -85,6 +85,7 @@ export default function ChatsPage() {
   const [params, setParams] = useSearchParams()
   const { user } = useAuth()
   const showAssignees = user?.is_owner === true
+  const pollWorkspaceInbox = !showAssignees && hasReadOnlyInbox(user)
   const presence = useMemberPresence()
   const toast = useToast()
   const inboxScope = apiCacheScopeForUser(user)
@@ -1030,14 +1031,15 @@ export default function ChatsPage() {
     const recoverVisible = () => {
       if (document.visibilityState === 'visible') void recoverRealtime()
     }
-    if (!realtimeConnected) recoverVisible()
-    const timer = realtimeConnected ? null : window.setInterval(recoverVisible, 5_000)
+    const needsPolling = !realtimeConnected || pollWorkspaceInbox
+    if (needsPolling) recoverVisible()
+    const timer = needsPolling ? window.setInterval(recoverVisible, 5_000) : null
     document.addEventListener('visibilitychange', recoverVisible)
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', recoverVisible)
     }
-  }, [realtimeConnected, recoverRealtime])
+  }, [realtimeConnected, recoverRealtime, pollWorkspaceInbox])
 
   useEffect(() => () => window.clearTimeout(readRequestRef.current), [])
 

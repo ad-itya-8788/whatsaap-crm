@@ -109,18 +109,6 @@ class PermissionCatalog
             ->pluck('permission_definition_id');
     }
 
-    public static function rolePermissionIds(int $organizationId, int $roleId): Collection
-    {
-        if (! self::ready()) {
-            return collect();
-        }
-
-        return OrganizationRolePermission::query()
-            ->where('organization_id', $organizationId)
-            ->where('role_id', $roleId)
-            ->pluck('permission_definition_id');
-    }
-
     public static function hasRoleConfiguration(int $organizationId, int $roleId): bool
     {
         return Schema::hasTable('organization_role_permission_configs')
@@ -132,28 +120,53 @@ class PermissionCatalog
 
     public static function actionsForRole(Role $role, ?int $organizationId): array
     {
-        if ($role->is_active === false) {
-            return [];
+        return self::actionsForRoles(collect([$role]), $organizationId)[$role->id];
+    }
+
+    public static function actionsForRoles(Collection $roles, ?int $organizationId, ?Collection $definitions = null): array
+    {
+        $assignments = collect();
+        $configured = collect();
+        if ($organizationId && self::ready()) {
+            $definitions ??= self::definitionsForOrganization($organizationId);
+            $ids = $roles->pluck('id');
+            $assignments = OrganizationRolePermission::query()->where('organization_id', $organizationId)
+                ->whereIn('role_id', $ids)->get(['role_id', 'permission_definition_id'])->groupBy('role_id');
+            if (Schema::hasTable('organization_role_permission_configs')) {
+                $configured = DB::table('organization_role_permission_configs')->where('organization_id', $organizationId)
+                    ->whereIn('role_id', $ids)->pluck('role_id')->flip();
+            }
         }
 
-        $defaults = collect(self::MODULE_ACTIONS)->only($role->module_access ?? [])
-            ->map(fn (array $actions) => $role->slug === 'viewer' ? ['view'] : $actions)->all();
+        return $roles->mapWithKeys(function (Role $role) use ($assignments, $configured, $definitions) {
+            $defaults = collect(self::MODULE_ACTIONS)->only($role->module_access ?? [])
+                ->map(fn (array $actions) => $role->slug === 'viewer' ? ['view'] : $actions)->all();
+            if ($role->is_active === false) {
+                return [$role->id => []];
+            }
+            if ($definitions === null) {
+                return [$role->id => $defaults];
+            }
 
-        if (! $organizationId || ! self::ready()) {
-            return $defaults;
-        }
+            $assigned = $assignments->get($role->id, collect())->pluck('permission_definition_id')->flip();
+            $explicit = $assigned->isNotEmpty() || $configured->has($role->id);
+            $actions = $definitions->filter(fn ($permission) => $explicit ? $assigned->has($permission->id)
+                    : in_array($permission->action_key, $defaults[$permission->module_key] ?? [], true))
+                ->groupBy('module_key')
+                ->map(fn ($permissions) => $permissions->pluck('action_key')->all())
+                ->filter(fn ($actions) => in_array('view', $actions, true))
+                ->all();
 
-        $entitled = self::organizationEntitledPermissionIds($organizationId)->flip();
-        $assigned = self::rolePermissionIds($organizationId, (int) $role->id)->flip();
-        $configured = $assigned->isNotEmpty() || self::hasRoleConfiguration($organizationId, $role->id);
+            return [$role->id => $actions];
+        })->all();
+    }
 
-        return self::definitions()
-            ->filter(fn ($permission) => ($entitled->isEmpty() || $entitled->has($permission->id))
-                && ($configured ? $assigned->has($permission->id)
-                    : in_array($permission->action_key, $defaults[$permission->module_key] ?? [], true)))
-            ->groupBy('module_key')
-            ->map(fn ($permissions) => $permissions->pluck('action_key')->all())
-            ->filter(fn ($actions) => in_array('view', $actions, true))
-            ->all();
+    public static function definitionsForOrganization(?int $organizationId): Collection
+    {
+        $definitions = self::definitions();
+        $entitled = $organizationId ? self::organizationEntitledPermissionIds($organizationId)->flip() : collect();
+
+        return ($entitled->isEmpty() ? $definitions
+            : $definitions->filter(fn ($permission) => $entitled->has($permission->id)))->values();
     }
 }

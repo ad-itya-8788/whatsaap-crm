@@ -16,9 +16,11 @@ class EnsureConversationAccess
     {
         try {
             $user = $request->user();
-            if (! $user || $user->isOwner()) {
+            if ($user?->isOwner() || ($request->isMethodSafe() && $user?->canViewWorkspaceInbox())) {
                 return $next($request);
             }
+
+            abort_unless($user, 401);
 
             $message = $request->route('message');
             $conversation = $request->route('conversation') ?? ($message instanceof Message ? $message->conversation : null);

@@ -1,3 +1,4 @@
+import { hasReadOnlyInbox } from './moduleAccess.js'
 const waitingFilters = ['waiting', 'expiring']
 
 function normalizeList(value) {
@@ -191,7 +192,9 @@ export function conversationMatchesFilters(conversation, status = 'all', assigne
 
 export function conversationVisibleToUser(conversation, user) {
   if (!conversation?.id || !user?.id) return false
-  if (user?.role === 'owner') return true
+  if (conversation.owner_id != null && user.account_owner_id != null
+    && String(conversation.owner_id) !== String(user.account_owner_id)) return false
+  if ((user.is_owner ?? user.role === 'owner') || hasReadOnlyInbox(user)) return true
 
   const hasAssigneeId = Object.prototype.hasOwnProperty.call(conversation, 'assigned_agent_id')
   const assigneeId = hasAssigneeId ? conversation.assigned_agent_id : conversation.assignedAgent?.id ?? null
@@ -342,7 +345,7 @@ function updateInboxConversation(scope, row, user, deleted = false) {
   let rows = list?.rows || []
   const hasAssignment = Object.prototype.hasOwnProperty.call(merged, 'assigned_agent_id')
     || merged.assignedAgent?.id != null
-  if (user?.role !== 'owner' && !hasAssignment && !previous) return
+  if (!(user?.is_owner ?? user?.role === 'owner') && !hasReadOnlyInbox(user) && !hasAssignment && !previous) return
   const visibleToUser = conversationVisibleToUser(merged, user)
   if (deleted || !visibleToUser) {
     snapshot.messages.delete(String(row.id))

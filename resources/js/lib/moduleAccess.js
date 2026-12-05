@@ -14,3 +14,8 @@ export function moduleForPath(user, url) {
     path === module.path || path.startsWith(module.path + '/')
   )?.[0]
 }
+
+export function hasReadOnlyInbox(user) {
+  const actions = user?.permissions?.inbox
+  return actions?.length === 1 && actions[0] === 'view'
+}

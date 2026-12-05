@@ -35,10 +35,13 @@ export default function TeamPage() {
   const cachedCatalog = getCachedApiResponse('/api/app/roles')
   const initialUserParams = { search: undefined, role_id: undefined, page: 1, per_page: 15 }
   const cachedUsers = getCachedApiResponse('/api/app/users', { params: initialUserParams })
+  const [rolesError, setRolesError] = useState('')
+  const [rolesAttempt, setRolesAttempt] = useState(0)
   const [catalog, setCatalog] = useState(() => cachedCatalog?.data ?? null)
   const allRoles = catalog?.roles ?? []
   const roles = allRoles.filter((role) => role.slug !== 'owner')
   const loadRoles = useCallback(async (signal) => {
+    setRolesError('')
     const cached = getCachedApiResponse('/api/app/roles')
     if (cached) setCatalog(cached.data)
     const { data } = await api.get('/api/app/roles', { signal })
@@ -48,10 +51,10 @@ export default function TeamPage() {
     if (!isOwner || !rolesReady) return undefined
     const controller = new AbortController()
     loadRoles(controller.signal).catch((error) => {
-      if (!controller.signal.aborted && error.code !== 'ERR_CANCELED') toast.error('Unable to load roles.')
+      if (!controller.signal.aborted && error.code !== 'ERR_CANCELED') setRolesError(errorMessage(error, 'Unable to load roles.'))
     })
     return () => controller.abort()
-  }, [isOwner, rolesReady, loadRoles, toast])
+  }, [isOwner, rolesReady, loadRoles, rolesAttempt])
   const [users, setUsers] = useState(() => extractList(cachedUsers?.data))
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -368,7 +371,12 @@ export default function TeamPage() {
         </nav>
       )}
       {isOwner && tab === 'roles' ? (rolesReady
-        ? <RoleManagement catalog={catalog} onSaved={async () => { await loadRoles(); await loadUsers() }} />
+        ? <>
+          {rolesError && <div className="alert alert-error" role="alert">
+            {rolesError} <button type="button" className="button button-sm button-secondary" onClick={() => setRolesAttempt((attempt) => attempt + 1)}>Retry</button>
+          </div>}
+          {(!rolesError || catalog) && <RoleManagement catalog={catalog} onSaved={async () => { await loadRoles(); await loadUsers() }} />}
+        </>
         : <div className="alert alert-info" role="status">Role management requires the database role migration. Your Owner access is active.</div>) : <>
       {error && <div className="alert alert-error">{error}</div>}
       {notice && <div className="alert alert-success">{notice}</div>}

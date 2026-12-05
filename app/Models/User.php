@@ -173,6 +173,11 @@ class User extends Authenticatable
         return in_array($action, $this->permissionActions()[$module] ?? [], true);
     }
 
+    public function canViewWorkspaceInbox(): bool
+    {
+        return $this->isOwner() || ($this->permissionActions()['inbox'] ?? []) === ['view'];
+    }
+
     public function organizationIdForOwner(): ?int
     {
         if (! $this->isOwner()) {

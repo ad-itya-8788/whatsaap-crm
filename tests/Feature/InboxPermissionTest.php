@@ -18,10 +18,10 @@ class InboxPermissionTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_inbox_view_loads_assigned_threads_and_blocks_mutations(): void
+    public function test_inbox_view_loads_workspace_threads_and_blocks_mutations(): void
     {
         PlatformPermissionBootstrap::sync();
-        [$owner, $organization] = $this->workspace('first');
+        [$owner] = $this->workspace('first');
         [$otherOwner] = $this->workspace('second');
         $view = PermissionDefinition::query()->where(['module_key' => 'inbox', 'action_key' => 'view'])->firstOrFail();
 
@@ -35,20 +35,28 @@ class InboxPermissionTest extends TestCase
         ]);
         [$assigned, $message] = $this->thread($owner, $viewer->id, 'Assigned contact');
         [$unassigned] = $this->thread($owner, null, 'Unassigned contact');
+        [$assignedToOwner] = $this->thread($owner, $owner->id, 'Owner contact');
         [$foreign] = $this->thread($otherOwner, null, 'Foreign contact');
 
         $this->actingAs($viewer)->get('/inbox')->assertOk();
         $this->getJson('/api/user')->assertOk()->assertJsonPath('user.permissions.inbox', ['view']);
-        $this->getJson('/api/app/conversations')->assertOk()->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $assigned->id)->assertJsonPath('data.0.contact.name', 'Assigned contact');
+        $this->getJson('/api/app/conversations')->assertOk()->assertJsonCount(3, 'data')
+            ->assertJsonFragment(['name' => 'Assigned contact'])
+            ->assertJsonFragment(['name' => 'Unassigned contact'])
+            ->assertJsonFragment(['name' => 'Owner contact'])
+            ->assertJsonMissing(['name' => 'Foreign contact']);
         $path = "/api/app/conversations/{$assigned->id}";
-        $this->getJson($path)->assertOk();
-        $this->getJson("$path/messages")->assertOk()->assertJsonFragment(['content_text' => 'Visible message']);
-        $this->getJson("$path/notes")->assertOk();
-        foreach ([$unassigned, $foreign] as $invisible) {
-            $this->getJson("/api/app/conversations/{$invisible->id}")->assertNotFound();
-            $this->getJson("/api/app/conversations/{$invisible->id}/messages")->assertNotFound();
+        foreach ([$assigned, $unassigned, $assignedToOwner] as $visible) {
+            $this->getJson("/api/app/conversations/{$visible->id}")->assertOk();
+            $this->getJson("/api/app/conversations/{$visible->id}/messages")->assertOk()
+                ->assertJsonFragment(['content_text' => 'Visible message']);
+            $this->getJson("/api/app/conversations/{$visible->id}/notes")->assertOk();
         }
+        $this->getJson("/api/app/realtime/sync?conversation_id={$unassigned->id}")->assertOk()
+            ->assertJsonCount(3, 'conversations')->assertJsonCount(1, 'messages');
+        $this->getJson("/api/app/conversations/{$foreign->id}")->assertNotFound();
+        $this->getJson("/api/app/conversations/{$foreign->id}/messages")->assertNotFound();
+        $this->getJson("/api/app/realtime/sync?conversation_id={$foreign->id}")->assertUnprocessable();
 
         foreach ([
             ['POST', "$path/messages"], ['POST', "$path/typing"], ['POST', "$path/read"],
@@ -90,13 +98,45 @@ class InboxPermissionTest extends TestCase
             'owner_id' => $owner->id, 'role_id' => $role->id, 'is_active' => true,
         ]);
         [$conversation] = $this->thread($owner, $agent->id, 'Assigned contact');
+        [$unassigned] = $this->thread($owner, null, 'Unassigned contact');
         $path = "/api/app/conversations/{$conversation->id}/assign";
 
         $this->assertTrue($agent->hasPermission('inbox', 'assign'));
         $this->actingAs($agent)->getJson('/api/app/agents?assignment_picker=1')->assertForbidden();
         $this->patchJson($path, ['assignee_id' => null])->assertForbidden();
+        $this->getJson('/api/app/conversations')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson("/api/app/conversations/{$unassigned->id}/messages")->assertNotFound();
         $this->actingAs($owner)->getJson('/api/app/agents?assignment_picker=1')->assertOk();
         $this->patchJson($path, ['assignee_id' => null])->assertOk();
+    }
+
+    public function test_owner_role_catalog_reads_scoped_roles_without_writing(): void
+    {
+        PlatformPermissionBootstrap::sync();
+        [$owner] = $this->workspace('roles');
+        [$other] = $this->workspace('foreign-roles');
+        $agent = Role::query()->whereNull('owner_id')->where('slug', 'agent')->firstOrFail();
+        User::create([
+            'name' => 'Member', 'email' => 'member-for-count@example.test', 'password' => 'some-test-password',
+            'owner_id' => $other->id, 'role_id' => $agent->id, 'is_active' => true,
+        ]);
+        Role::create(['name' => 'Foreign role', 'slug' => 'foreign_role', 'module_access' => [], 'owner_id' => $other->id]);
+
+        $connection = \Illuminate\Support\Facades\DB::connection();
+        $connection->flushQueryLog();
+        $connection->enableQueryLog();
+        try {
+            $roles = $this->actingAs($owner)->getJson('/api/app/roles')->assertOk()
+                ->assertJsonMissing(['name' => 'Foreign role'])->json('roles');
+            $this->assertSame(1, collect($roles)->firstWhere('slug', 'owner')['users_count']);
+            $this->assertSame(0, collect($roles)->firstWhere('slug', 'agent')['users_count']);
+            $writes = collect($connection->getQueryLog())->filter(fn (array $entry) =>
+                preg_match('/^\s*(insert|update|delete|replace)\b/i', $entry['query']));
+
+            $this->assertCount(0, $writes);
+        } finally {
+            $connection->disableQueryLog();
+        }
     }
 
     private function workspace(string $label): array
