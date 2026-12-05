@@ -1,7 +1,5 @@
 <?php
 
-// Ye team member ka role aur module permissions define karta hai. Isse pata chalta hai user app ke kaunse sections access kar sakta hai.
-
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
@@ -25,33 +23,46 @@ class Role extends Model
         'settings' => ['label' => 'Settings', 'path' => '/settings'],
     ];
 
-    protected $fillable = ['owner_id', 'name', 'slug', 'module_access'];
+    protected $fillable = ['owner_id', 'name', 'slug', 'description', 'module_access', 'is_active', 'is_system'];
 
-    public function scopeVisibleTo(Builder $query, int $ownerId): Builder
+    protected function casts(): array
     {
         try {
-            return $query->where(fn (Builder $inner) => $inner->where('owner_id', $ownerId)
-                ->orWhere(fn (Builder $shared) => $shared->whereNull('owner_id')->whereIn('slug', ['owner', 'agent', 'viewer'])));
+            return [
+                'module_access' => 'array',
+                'is_active' => 'boolean',
+                'is_system' => 'boolean',
+            ];
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    public function scopeVisibleTo(Builder $query, int $ownerId): Builder
+    {
+        try {
+            // Global roles are available to every organization; custom owner roles remain visible to that owner.
+            return $query->where(fn (Builder $inner) => $inner->where('owner_id', $ownerId)
+                ->orWhereNull('owner_id'))
+                ->where(function (Builder $inner) {
+                    $inner->where('is_active', true)->orWhereNull('is_active');
+                });
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
+    public function scopeGlobal(Builder $query): Builder
+    {
+        return $query->whereNull('owner_id');
     }
 
     public function owner(): BelongsTo
     {
         try {
             return $this->belongsTo(User::class, 'owner_id');
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
-
-    protected function casts(): array
-    {
-        try {
-            return ['module_access' => 'array'];
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

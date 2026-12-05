@@ -1,101 +1,152 @@
 <?php
 
-// Ye workspace ke roles aur unke module permissions dekhna, banana, edit karna aur delete karna handle karta hai.
-
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\AccountInvitation;
+use App\Models\Organization;
+use App\Models\OrganizationModuleEntitlement;
+use App\Models\OrganizationRolePermission;
+use App\Models\PermissionDefinition;
 use App\Models\Role;
+use App\Services\PlatformPermissionBootstrap;
 use App\Support\AccountContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class RoleController extends Controller
 {
     public function index()
     {
-        try {
-            $ownerId = AccountContext::currentOwnerId();
-            abort_unless($ownerId, 403);
+        $ownerId = AccountContext::currentOwnerId();
+        abort_unless($ownerId, 403);
+        $user = request()->user();
+        abort_unless($user && $user->isOwner(), 403);
 
-            $roles = Role::query()->visibleTo($ownerId)
-                ->withCount(['users' => fn ($query) => $query->inWorkspace($ownerId)])
-                ->orderBy('name')
-                ->get();
+        PlatformPermissionBootstrap::sync();
+        $organization = Organization::query()->firstOrCreate(
+            ['owner_user_id' => $ownerId],
+            ['name' => $user->name ?: 'Organization', 'status' => Organization::STATUS_ACTIVE]
+        );
 
-            return response()->json(['roles' => $roles, 'modules' => Role::MODULES]);
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
+        $entitledIds = OrganizationModuleEntitlement::query()
+            ->where('organization_id', $organization->id)
+            ->pluck('permission_definition_id');
+
+        // Backward-compatible fallback: if entitlements not configured yet, expose full catalog.
+        if ($entitledIds->isEmpty()) {
+            $entitledIds = PermissionDefinition::query()->where('is_active', true)->pluck('id');
         }
+
+        $definitions = PermissionDefinition::query()
+            ->whereIn('id', $entitledIds)
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->get(['id', 'module_key', 'action_key', 'label']);
+
+        $roles = Role::query()
+            ->visibleTo($ownerId) // global + legacy owner-custom roles
+            ->where('slug', '!=', 'super_admin')
+            ->where(function ($q) { $q->where('is_active', true)->orWhereNull('is_active'); })
+            ->withCount(['users' => fn ($q) => $q->where('owner_id', $ownerId)->orWhere('id', $ownerId)])
+            ->orderByRaw("CASE WHEN slug='owner' THEN 0 WHEN owner_id IS NULL THEN 1 ELSE 2 END")
+            ->orderBy('name')
+            ->get(['id', 'name', 'slug', 'description', 'module_access', 'is_system', 'is_active', 'owner_id']);
+
+        $assignments = OrganizationRolePermission::query()
+            ->where('organization_id', $organization->id)
+            ->whereIn('permission_definition_id', $entitledIds)
+            ->get(['role_id', 'permission_definition_id'])
+            ->groupBy('role_id')
+            ->map(fn ($rows) => $rows->pluck('permission_definition_id')->map(fn ($id) => (int) $id)->values());
+
+        $roles->each(function ($role) use ($assignments, $definitions) {
+            $assigned = $assignments->get($role->id);
+            // Legacy fallback: if no assignment rows yet, derive from module_access within entitlements.
+            if ($assigned === null) {
+                $modules = array_values((array) ($role->module_access ?? []));
+                $assigned = $definitions->whereIn('module_key', $modules)->pluck('id')->map(fn ($id) => (int) $id)->values();
+            }
+            $role->setAttribute('permission_ids', $assigned);
+            $role->setAttribute('module_access', $definitions->whereIn('id', $assigned)->pluck('module_key')->unique()->values());
+        });
+
+        return response()->json([
+            'roles' => $roles,
+            'modules' => Role::MODULES,
+            'definitions' => $definitions,
+            'entitled_permission_ids' => $entitledIds->map(fn ($id) => (int) $id)->values(),
+            'organization' => ['id' => $organization->id, 'name' => $organization->name],
+        ]);
     }
 
     public function store(Request $request)
     {
-        try {
-            $ownerId = AccountContext::currentOwnerId();
-            abort_unless($ownerId, 403);
-
-            return response()->json(Role::create($this->validated($request) + [
-                'owner_id' => $ownerId,
-                'slug' => 'custom-'.Str::lower((string) Str::ulid()),
-            ]), 201);
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
+        abort(403, 'Global roles are created by Super Admin.');
     }
 
     public function update(Request $request, Role $role)
     {
-        try {
-            $ownerId = AccountContext::currentOwnerId();
-            abort_unless($ownerId, 403);
-            abort_if(in_array($role->slug, ['owner', 'agent', 'viewer'], true) || (int) $role->owner_id !== $ownerId, 403);
-            $role->update($this->validated($request));
+        $ownerId = AccountContext::currentOwnerId();
+        abort_unless($ownerId, 403);
+        $user = $request->user();
+        abort_unless($user && $user->isOwner(), 403);
+        abort_if($role->slug === 'super_admin', 403);
+        abort_unless($role->owner_id === null || (int) $role->owner_id === (int) $ownerId, 403);
 
-            return response()->json($role);
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
+        PlatformPermissionBootstrap::sync();
+        $organization = Organization::query()->where('owner_user_id', $ownerId)->firstOrFail();
+
+        $entitledIds = OrganizationModuleEntitlement::query()
+            ->where('organization_id', $organization->id)
+            ->pluck('permission_definition_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        if ($entitledIds === []) {
+            $entitledIds = PermissionDefinition::query()->where('is_active', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
         }
+
+        $data = $request->validate([
+            'permission_ids' => ['present', 'array'],
+            'permission_ids.*' => ['integer', 'distinct', Rule::in($entitledIds)],
+        ]);
+
+        $ids = collect($data['permission_ids'])->map(fn ($id) => (int) $id)->unique()->values();
+
+        DB::transaction(function () use ($organization, $role, $ids, $request) {
+            OrganizationRolePermission::query()
+                ->where('organization_id', $organization->id)
+                ->where('role_id', $role->id)
+                ->whereNotIn('permission_definition_id', $ids->all())
+                ->delete();
+
+            $now = now();
+            $rows = $ids->map(fn ($id) => [
+                'organization_id' => $organization->id,
+                'role_id' => $role->id,
+                'permission_definition_id' => $id,
+                'assigned_by_user_id' => $request->user()->id,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ])->all();
+            foreach (array_chunk($rows, 500) as $chunk) {
+                DB::table('organization_role_permissions')->upsert(
+                    $chunk,
+                    ['organization_id', 'role_id', 'permission_definition_id'],
+                    ['assigned_by_user_id', 'updated_at']
+                );
+            }
+
+            // Keep legacy module_access in sync for compatibility/UI.
+            $modules = PermissionDefinition::query()->whereIn('id', $ids->all())->where('action_key', 'view')->pluck('module_key')->unique()->values()->all();
+            $role->forceFill(['module_access' => $modules])->save();
+        });
+
+        return response()->json(['ok' => true]);
     }
 
     public function destroy(Role $role)
     {
-        try {
-            $ownerId = AccountContext::currentOwnerId();
-            abort_unless($ownerId, 403);
-            abort_if(in_array($role->slug, ['owner', 'agent', 'viewer'], true) || (int) $role->owner_id !== $ownerId, 403);
-
-            DB::transaction(function () use ($role, $ownerId) {
-                $locked = Role::lockForUpdate()->findOrFail($role->id);
-                abort_if($locked->users()->exists() || AccountInvitation::pending()->where('owner_id', $ownerId)->where('role', $locked->slug)->exists(),
-                    409, 'Reassign members and revoke pending invitations before deleting this role.');
-                $locked->delete();
-            }, 3);
-
-            return response()->noContent();
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
-
-    private function validated(Request $request): array
-    {
-        try {
-            return $request->validate([
-                'name' => ['required', 'string', 'max:100'],
-                'module_access' => ['present', 'array', 'list', 'max:11'],
-                'module_access.*' => ['required', 'distinct', Rule::in(array_keys(Role::MODULES))],
-            ]);
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
+        abort(403, 'Global roles are managed by Super Admin.');
     }
 }

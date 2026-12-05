@@ -1,9 +1,8 @@
 <?php
 
-// Ye workspace owner ya team member ka account hai. Login, profile, role aur workspace access ke liye use hota hai.
-
 namespace App\Models;
 
+use App\Services\PermissionCatalog;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -134,7 +133,34 @@ class User extends Authenticatable
                 return array_keys(Role::MODULES);
             }
 
-            return $this->isOwner() ? array_keys(Role::MODULES) : ($this->assignedRole?->module_access ?? []);
+            if ($this->isOwner()) {
+                // Owner access is still bounded by Super Admin org entitlements when configured.
+                $organizationId = $this->organizationIdForOwner();
+                if ($organizationId && PermissionCatalog::ready()) {
+                    $entitled = PermissionCatalog::definitions()
+                        ->filter(fn ($p) => $p->action_key === 'view')
+                        ->pluck('module_key', 'id');
+                    $entitledIds = \App\Models\OrganizationModuleEntitlement::query()
+                        ->where('organization_id', $organizationId)
+                        ->pluck('permission_definition_id');
+                    if ($entitledIds->isNotEmpty()) {
+                        return PermissionCatalog::definitions()
+                            ->whereIn('id', $entitledIds)
+                            ->where('action_key', 'view')
+                            ->pluck('module_key')->unique()->values()->all();
+                    }
+                }
+
+                return array_keys(Role::MODULES);
+            }
+
+            $role = $this->assignedRole;
+            if (! $role) {
+                return [];
+            }
+
+            $organizationId = $this->organizationIdForMember();
+            return PermissionCatalog::effectiveModulesForRole($role, $organizationId);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -143,11 +169,72 @@ class User extends Authenticatable
 
     public function hasModuleAccess(string $module): bool
     {
+        return $this->hasPermission($module, 'view');
+    }
+
+    public function hasPermission(string $module, string $action = 'view'): bool
+    {
         try {
-            return $this->is_active && ($this->isOwner() || in_array($module, $this->allowedModules(), true));
+            if (! $this->is_active) {
+                return false;
+            }
+
+            if ($this->isSuperAdmin()) {
+                return true;
+            }
+
+            if ($this->isOwner()) {
+                $organizationId = $this->organizationIdForOwner();
+                if ($organizationId && PermissionCatalog::ready()) {
+                    $permission = PermissionCatalog::definitions()->first(fn ($p) => $p->module_key === $module && $p->action_key === $action);
+                    if ($permission) {
+                        $hasEntitlement = \App\Models\OrganizationModuleEntitlement::query()
+                            ->where('organization_id', $organizationId)
+                            ->where('permission_definition_id', $permission->id)
+                            ->exists();
+                        // If entitlements were configured for org, owner is bounded by them.
+                        $orgHasAny = \App\Models\OrganizationModuleEntitlement::query()->where('organization_id', $organizationId)->exists();
+                        if ($orgHasAny) {
+                            return $hasEntitlement;
+                        }
+                    }
+                }
+                return array_key_exists($module, Role::MODULES);
+            }
+
+            $role = $this->assignedRole;
+            if (! $role || $role->is_active === false) {
+                return false;
+            }
+
+            $organizationId = $this->organizationIdForMember();
+            return PermissionCatalog::roleHasPermission($role, $organizationId, $module, $action);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    public function organizationIdForOwner(): ?int
+    {
+        if (! $this->isOwner()) {
+            return null;
+        }
+
+        if (! \Illuminate\Support\Facades\Schema::hasTable('organizations')) {
+            return null;
+        }
+
+        return \App\Models\Organization::query()->where('owner_user_id', $this->id)->value('id');
+    }
+
+    public function organizationIdForMember(): ?int
+    {
+        $ownerId = $this->accountOwnerId();
+        if (! $ownerId || ! \Illuminate\Support\Facades\Schema::hasTable('organizations')) {
+            return null;
+        }
+
+        return \App\Models\Organization::query()->where('owner_user_id', $ownerId)->value('id');
     }
 }

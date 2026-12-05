@@ -1,7 +1,4 @@
-<?php
-
-// Ye service platform organizations ko unke existing owner user/owner_id data ke saath read-only enrich karti hai.
-// Sab aggregate queries explicit owner_id par filter karti hain, isliye cross-organization leakage nahi hoti.
+﻿<?php
 
 namespace App\Services\SuperAdmin;
 
@@ -135,16 +132,6 @@ class OrganizationService
             'stats' => $stats,
             'users' => $users,
             'whatsapp' => $whatsapp,
-            'quota' => [
-                'limit' => $organization->message_quota,
-                'used' => $stats['messages'],
-                'remaining' => $organization->message_quota === null
-                    ? null
-                    : max(0, (int) $organization->message_quota - (int) $stats['messages']),
-                'percent' => $organization->message_quota
-                    ? min(100, round(($stats['messages'] / max(1, (int) $organization->message_quota)) * 100, 1))
-                    : null,
-            ],
             'trend' => $trend,
             'recent_activity' => $this->auditLogs->forOrganization($organization->id, 12),
         ];

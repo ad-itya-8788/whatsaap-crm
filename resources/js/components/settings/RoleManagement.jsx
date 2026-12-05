@@ -1,11 +1,8 @@
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import api from '../../api/client.js'
 import Icon from '../common/Icon.jsx'
 import { errorMessage } from '../../lib/utils.js'
 import { useToast } from '../common/ToastProvider.jsx'
-
-const blankRole = { name: '', module_access: [] }
-const defaults = ['owner', 'agent', 'viewer']
 
 export default function RoleManagement({ catalog, onSaved }) {
   const toast = useToast()
@@ -13,36 +10,49 @@ export default function RoleManagement({ catalog, onSaved }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  async function save(event) {
-    event.preventDefault()
-    if (busy) return
-    setBusy(true)
+  const definitions = catalog?.definitions ?? []
+  const grouped = Object.entries(catalog?.modules ?? {}).map(([key, module]) => ({
+    key,
+    label: module.label,
+    actions: definitions.filter((d) => d.module_key === key),
+  })).filter((g) => g.actions.length > 0)
+
+  function open(role) {
     setError('')
-    try {
-      const payload = { name: draft.name, module_access: draft.module_access }
-      if (draft.id) await api.patch('/api/app/roles/' + draft.id, payload)
-      else await api.post('/api/app/roles', payload)
-      setDraft(null)
-      await onSaved()
-      toast.success(draft.id ? 'Role updated successfully.' : 'Role created successfully.')
-    } catch (failure) {
-      setError(errorMessage(failure, 'Unable to save role.'))
-    } finally {
-      setBusy(false)
-    }
+    setDraft({ id: role.id, name: role.name, slug: role.slug, description: role.description, permission_ids: [...(role.permission_ids ?? [])] })
   }
 
-  async function remove(role) {
-    if (busy || !window.confirm('Delete the ' + role.name + ' role?')) return
+  function togglePermission(id, checked) {
+    setDraft((current) => {
+      if (!current) return current
+      const ids = new Set(current.permission_ids)
+      if (checked) ids.add(id); else ids.delete(id)
+      return { ...current, permission_ids: [...ids] }
+    })
+  }
+
+  function setModule(moduleKey, checked) {
+    const ids = grouped.find((g) => g.key === moduleKey)?.actions.map((a) => a.id) ?? []
+    setDraft((current) => {
+      if (!current) return current
+      const next = new Set(current.permission_ids)
+      ids.forEach((id) => checked ? next.add(id) : next.delete(id))
+      return { ...current, permission_ids: [...next] }
+    })
+  }
+
+  async function save(event) {
+    event.preventDefault()
+    if (busy || !draft) return
     setBusy(true)
     setError('')
     try {
-      await api.delete('/api/app/roles/' + role.id)
-      if (draft?.id === role.id) setDraft(null)
+      await api.patch('/api/app/roles/' + draft.id, { permission_ids: draft.permission_ids })
+      setDraft(null)
       await onSaved()
-      toast.success('Role deleted.')
+      toast.success('Role permissions updated.')
     } catch (failure) {
-      setError(errorMessage(failure, 'Unable to delete role.'))
+      setError(errorMessage(failure, 'Unable to save role permissions.'))
     } finally {
       setBusy(false)
     }
@@ -56,45 +66,63 @@ export default function RoleManagement({ catalog, onSaved }) {
     </div>
   )
 
-  const modules = Object.entries(catalog.modules)
   return <div className="team-grid">
     <section className="team-card">
       <header className="team-card-head">
-        <h2>Roles</h2>
-        <button type="button" className="button button-primary" disabled={busy} onClick={() => setDraft(blankRole)}>New role</button>
+        <div>
+          <h2>Roles</h2>
+          <p className="muted">Global roles are created by Super Admin. You can only assign permissions that were granted to this organization.</p>
+        </div>
       </header>
       {error && <div className="alert alert-error" role="alert">{error}</div>}
       <div className="table-wrap"><table className="data-table">
-        <thead><tr><th>Role</th><th>Modules</th><th>Members</th><th>Actions</th></tr></thead>
-        <tbody>{catalog.roles.map((role) => <tr key={role.id}>
-          <td>{role.name}</td>
-          <td>{role.slug === 'owner' ? 'All' : role.module_access.length}</td>
-          <td>{role.users_count}</td>
+        <thead><tr><th>Role</th><th>Permissions</th><th>Members</th><th>Actions</th></tr></thead>
+        <tbody>{(catalog.roles || []).map((role) => <tr key={role.id}>
+          <td>
+            <div style={{display:'grid'}}>
+              <strong>{role.name}</strong>
+              <span className="muted">{role.description || role.slug}</span>
+            </div>
+          </td>
+          <td>{(role.permission_ids || []).length}</td>
+          <td>{role.users_count ?? 0}</td>
           <td><div className="team-actions">
-            {role.slug === 'owner' ? <span className="muted">Protected</span> :
-              <button type="button" className="button button-secondary button-sm" disabled={busy} onClick={() => setDraft(role)}>Edit</button>}
-            {!defaults.includes(role.slug) && role.users_count === 0 &&
-              <button type="button" className="button button-danger button-sm" disabled={busy} onClick={() => remove(role)}>Delete</button>}
+            <button type="button" className="button button-secondary button-sm" disabled={busy} onClick={() => open(role)}>Configure</button>
           </div></td>
         </tr>)}</tbody>
       </table></div>
     </section>
+
     {draft && <form className="team-card team-form" onSubmit={save}>
-      <h2>{draft.id ? 'Edit role' : 'New role'}</h2>
-      <label className="field">Role name<input className="input" required maxLength={100} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
-      <fieldset className="team-module-options" disabled={busy}>
-        <legend>Module access</legend>
-        <div className="team-actions">
-          <button type="button" className="button button-secondary button-sm" onClick={() => setDraft({ ...draft, module_access: modules.map(([key]) => key) })}>Select all</button>
-          <button type="button" className="button button-secondary button-sm" onClick={() => setDraft({ ...draft, module_access: [] })}>Deselect all</button>
-        </div>
-        {modules.map(([key, module]) => <label className="team-module-option" key={key}>
-          <input type="checkbox" checked={draft.module_access.includes(key)} onChange={(event) => setDraft({ ...draft, module_access: event.target.checked ? [...draft.module_access, key] : draft.module_access.filter((value) => value !== key) })} />
-          {module.label}
-        </label>)}
-      </fieldset>
+      <h2>Configure: {draft.name}</h2>
+      <p className="muted">Only permissions granted to this organization by Super Admin are shown.</p>
       <div className="team-actions">
-        <button className="button button-primary" disabled={busy}>{busy ? 'Saving...' : 'Save role'}</button>
+        <button type="button" className="button button-secondary button-sm" onClick={() => setDraft({...draft, permission_ids: definitions.map((d) => d.id)})}>Select all granted</button>
+        <button type="button" className="button button-secondary button-sm" onClick={() => setDraft({...draft, permission_ids: []})}>Clear</button>
+      </div>
+      <div className="team-module-options">
+        {grouped.map((group) => {
+          const allSelected = group.actions.every((a) => draft.permission_ids.includes(a.id))
+          return <fieldset key={group.key} style={{border:'1px solid var(--line, #e5e7eb)', borderRadius:12, padding:12, marginBottom:10}}>
+            <legend style={{padding:'0 6px'}}>
+              <label className="team-module-option" style={{margin:0}}>
+                <input type="checkbox" checked={allSelected} onChange={(e) => setModule(group.key, e.target.checked)} />
+                <strong>{group.label}</strong>
+              </label>
+            </legend>
+            <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))', gap:8}}>
+              {group.actions.map((action) => (
+                <label className="team-module-option" key={action.id}>
+                  <input type="checkbox" checked={draft.permission_ids.includes(action.id)} onChange={(e) => togglePermission(action.id, e.target.checked)} />
+                  {action.action_key}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        })}
+      </div>
+      <div className="team-actions">
+        <button className="button button-primary" disabled={busy}>{busy ? 'Saving...' : 'Save permissions'}</button>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
       </div>
     </form>}

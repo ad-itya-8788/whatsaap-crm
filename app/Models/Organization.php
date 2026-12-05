@@ -1,8 +1,5 @@
 <?php
 
-// Ye platform organization registry ka model hai. Har organization maujooda owner user se 1:1 mapped hai.
-// CRM data ownership users.owner_id aur har owned table ke owner_id se hi resolve hoti hai.
-
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
@@ -22,12 +19,10 @@ class Organization extends Model
         'status',
         'suspended_at',
         'suspended_reason',
-        'message_quota',
     ];
 
     protected $casts = [
         'suspended_at' => 'datetime',
-        'message_quota' => 'integer',
     ];
 
     public function ownerUser(): BelongsTo
@@ -38,6 +33,11 @@ class Organization extends Model
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class);
+    }
+
+    public function entitlements(): HasMany
+    {
+        return $this->hasMany(OrganizationModuleEntitlement::class);
     }
 
     public function scopeSearch(Builder $query, ?string $term): Builder

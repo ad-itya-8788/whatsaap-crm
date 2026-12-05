@@ -1,12 +1,10 @@
-<?php
-
-// Ye service platform-wide dashboard metrics read-only aggregate karti hai.
-// Har aggregate query explicit owner_id/organization mapping use karti hai aur koi secret expose nahi karti.
+﻿<?php
 
 namespace App\Services\SuperAdmin;
 
 use App\Models\Organization;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class DashboardService
 {
@@ -66,14 +64,17 @@ class DashboardService
             ->first();
 
         $contacts = DB::table('contacts')->count();
-
-        $quota = $this->quotaOverview();
         $trend = $this->messageTrend(7);
         $recentOrganizations = Organization::query()
             ->with('ownerUser:id,name,email')
             ->latest('id')
             ->limit(5)
             ->get();
+
+        $roleCount = Schema::hasTable('roles') ? DB::table('roles')->count() : 0;
+        $entitledOrgs = Schema::hasTable('organization_module_entitlements')
+            ? DB::table('organization_module_entitlements')->distinct()->count('organization_id')
+            : 0;
 
         return [
             'generated_at' => now()->toIso8601String(),
@@ -101,42 +102,12 @@ class DashboardService
                 'open' => (int) ($conversations->open ?? 0),
             ],
             'contacts' => (int) $contacts,
-            'quota' => $quota,
+            'roles' => $roleCount,
+            'entitled_organizations' => (int) $entitledOrgs,
             'trend' => $trend,
             'recent_organizations' => $recentOrganizations,
             'recent_activity' => $this->auditLogs->recent(8),
             'integration_errors' => $this->integrationErrors(5),
-        ];
-    }
-
-    public function quotaOverview(): array
-    {
-        $quotas = DB::table('organizations')
-            ->whereNotNull('message_quota')
-            ->pluck('message_quota', 'owner_user_id');
-
-        $ownerIds = $quotas->keys()->map(fn ($id) => (int) $id)->all();
-        $usage = $ownerIds === []
-            ? collect()
-            : DB::table('messages')
-                ->whereIn('owner_id', $ownerIds)
-                ->selectRaw('owner_id, COUNT(*) AS aggregate')
-                ->groupBy('owner_id')
-                ->pluck('aggregate', 'owner_id');
-
-        $allocated = 0;
-        $used = 0;
-        foreach ($quotas as $ownerId => $limit) {
-            $allocated += (int) $limit;
-            $used += (int) ($usage->get((int) $ownerId) ?? 0);
-        }
-
-        return [
-            'organizations_with_quota' => $quotas->count(),
-            'allocated' => $allocated,
-            'used' => $used,
-            'remaining' => max(0, $allocated - $used),
-            'percent' => $allocated > 0 ? min(100, round(($used / $allocated) * 100, 1)) : null,
         ];
     }
 
