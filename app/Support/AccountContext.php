@@ -101,7 +101,12 @@ class AccountContext
 
         $owner = null;
         if ($user->is_active) {
-            if ($user->isOwner()) {
+            if ($user->isSuperAdmin()) {
+                // Platform administrators sign in through the normal users table. Their
+                // workspace scope resolves to themselves; tenant rows are only readable
+                // through the bounded Super Admin panel queries.
+                $owner = $user;
+            } elseif ($user->isOwner()) {
                 $owner = $user;
             } elseif ($user->owner_id && ($role = $user->assignedRole)
                 && ((int) $role->owner_id === (int) $user->owner_id

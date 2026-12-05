@@ -18,6 +18,7 @@ class SessionUser
                 'email' => $user->email,
                 'account_owner_id' => $user->accountOwnerId(),
                 'is_owner' => $user->isOwner(),
+                'is_super_admin' => $user->isSuperAdmin(),
                 'role' => $user->isOwner() ? 'owner' : $user->assignedRole?->slug,
                 'role_id' => $user->role_id,
                 'role_name' => $user->assignedRole?->name ?? ($user->isOwner() ? 'Owner' : null),

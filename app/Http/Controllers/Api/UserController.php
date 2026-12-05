@@ -193,6 +193,20 @@ class UserController extends Controller
                 DB::table('roles')->where('owner_id', $ownerId)->update(['owner_id' => $memberId]);
                 DB::table('users')->where('owner_id', $ownerId)->update(['owner_id' => $memberId]);
 
+                // Keep the platform organization registry aligned with ownership changes.
+                if (\Illuminate\Support\Facades\Schema::hasTable('organizations')) {
+                    $organization = \App\Models\Organization::query()->where('owner_user_id', $ownerId)->first();
+                    if ($organization) {
+                        $organization->forceFill(['owner_user_id' => $memberId])->save();
+                    } else {
+                        \App\Models\Organization::create([
+                            'owner_user_id' => $memberId,
+                            'name' => $member->name,
+                            'status' => \App\Models\Organization::STATUS_ACTIVE,
+                        ]);
+                    }
+                }
+
                 $actor->forceFill(['role_id' => $agentRoleId, 'owner_id' => $memberId])->save();
                 $member->forceFill(['role_id' => $ownerRoleId, 'owner_id' => null])->save();
 

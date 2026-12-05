@@ -7,6 +7,7 @@ use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\EnsureConversationAccess;
 use App\Http\Middleware\EnsureModuleAccess;
 use App\Http\Middleware\EnsureRole;
+use App\Http\Middleware\EnsureSuperAdmin;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\StartStatefulApiSession;
 use Illuminate\Console\Scheduling\Schedule;
@@ -14,6 +15,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -24,6 +26,14 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
         channels: __DIR__.'/../routes/channels.php',
         health: '/up',
+        then: function () {
+            try {
+                Route::middleware('web')->group(base_path('routes/super-admin.php'));
+            } catch (\Throwable $unexpectedError) {
+                \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+                throw $unexpectedError;
+            }
+        },
     )
     ->withMiddleware(function (Middleware $middleware) {
         try {
@@ -57,12 +67,14 @@ return Application::configure(basePath: dirname(__DIR__))
                 EnsureRole::class,
             );
             $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, EnsureModuleAccess::class);
+            $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, EnsureSuperAdmin::class);
             $middleware->alias([
                 'module' => EnsureModuleAccess::class,
                 'active' => EnsureActiveUser::class,
                 'account' => EnsureAccountAccess::class,
                 'role' => EnsureRole::class,
                 'conversation.access' => EnsureConversationAccess::class,
+                'super_admin' => EnsureSuperAdmin::class,
             ]);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);

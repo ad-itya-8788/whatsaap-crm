@@ -8,9 +8,9 @@ import { subscribeToRealtime } from '../../lib/realtime.js'
 import ChatAvatar from '../chat/ChatAvatar.jsx'
 import Icon from './Icon.jsx'
 
-const EXPAND_DELAY = 280
-const COLLAPSE_DELAY = 5200
-const DISMISS_DELAY = 6000
+const EXPAND_DELAY = 60
+const COLLAPSE_DELAY = 3200
+const DISMISS_DELAY = 4000
 
 function viewportWidth() {
   return typeof window === 'undefined' ? 1280 : window.innerWidth
@@ -147,8 +147,8 @@ export default function DynamicIslandMessageListener() {
     setPhase('compact')
     const timers = [
       window.setTimeout(() => setPhase('expanded'), reducedMotion ? 0 : EXPAND_DELAY),
-      window.setTimeout(() => setPhase('compact'), reducedMotion ? 3000 : COLLAPSE_DELAY),
-      window.setTimeout(() => setQueue((items) => items.slice(1)), reducedMotion ? 3400 : DISMISS_DELAY),
+      window.setTimeout(() => setPhase('compact'), reducedMotion ? 2200 : COLLAPSE_DELAY),
+      window.setTimeout(() => setQueue((items) => items.slice(1)), reducedMotion ? 2600 : DISMISS_DELAY),
     ]
     return () => timers.forEach((timer) => window.clearTimeout(timer))
   }, [current, reducedMotion])

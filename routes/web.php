@@ -17,6 +17,11 @@ Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('sitemap.xml
 Route::get('/', function (Request $request) {
     try {
         $user = $request->user();
+
+        if ($user?->is_active && $user->isSuperAdmin()) {
+            return redirect('/super-admin');
+        }
+
         $module = $user?->allowedModules()[0] ?? null;
 
         return redirect($user?->is_active ? (Role::MODULES[$module]['path'] ?? '/dashboard') : '/login');

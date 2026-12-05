@@ -113,11 +113,25 @@ class User extends Authenticatable
         }
     }
 
+    public function isSuperAdmin(): bool
+    {
+        try {
+            return $this->assignedRole?->slug === 'super_admin';
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
+
     public function allowedModules(): array
     {
         try {
             if (! $this->is_active) {
                 return [];
+            }
+
+            if ($this->isSuperAdmin()) {
+                return array_keys(Role::MODULES);
             }
 
             return $this->isOwner() ? array_keys(Role::MODULES) : ($this->assignedRole?->module_access ?? []);

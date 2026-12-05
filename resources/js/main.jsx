@@ -12,6 +12,7 @@ import { initializeAppInstall } from './lib/appInstall.js'
 import './styles/index.css'
 
 const workspacePages = import.meta.glob('./pages/*Page.jsx')
+const adminPages = import.meta.glob('./admin/pages/**/*.jsx')
 configurePageComponentPrefetcher((name) => {
   const loadPage = workspacePages[`./pages/${name}.jsx`]
   if (!loadPage) throw new Error(`Unknown workspace page component: ${name}`)
@@ -42,6 +43,16 @@ createInertiaApp({
   async resolve(name) {
     if (Object.hasOwn(authPages, name)) return authPages[name]
 
+    if (name.startsWith('SuperAdmin/')) {
+      const pagePath = name.slice('SuperAdmin/'.length)
+      const [{ default: Page }, { default: SuperAdminLayout }] = await Promise.all([
+        resolvePageComponent(`./admin/pages/${pagePath}.jsx`, adminPages),
+        import('./admin/layouts/SuperAdminLayout.jsx'),
+      ])
+      Page.layout = (page) => <SuperAdminLayout>{page}</SuperAdminLayout>
+      return Page
+    }
+
     const [{ default: Page }, layout] = await Promise.all([
       resolvePageComponent(`./pages/${name}.jsx`, workspacePages),
       loadWorkspaceLayout(),
@@ -65,6 +76,7 @@ createInertiaApp({
       </StrictMode>,
     )
     if (hasModuleAccess(props.initialPage.props.auth?.user, 'inbox')
+      && !String(props.initialPage.component).startsWith('SuperAdmin/')
       && props.initialPage.component !== 'ChatsPage'
       && !navigator.connection?.saveData
       && typeof window.requestIdleCallback === 'function') {

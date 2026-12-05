@@ -12,6 +12,7 @@ class DatabaseSeeder extends Seeder
     {
         try {
             $this->call(AdityaOwnerSeeder::class);
+            $this->call(SuperAdminSeeder::class);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
