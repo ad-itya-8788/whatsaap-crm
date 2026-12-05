@@ -90,11 +90,11 @@ class TemplateController extends Controller
         try {
             abort_unless(strtoupper((string) $message_template->header_type) === 'IMAGE', 422, 'Only image templates can have an image preview.');
 
-            $disk = Storage::disk('local');
+            $disk = Storage::disk(TemplateHeaderMediaService::diskName());
             $path = $request->file('file')->storeAs(
                 'workspaces/'.$message_template->owner_id.'/template-previews',
                 Str::uuid().'.'.$request->file('file')->guessExtension(),
-                'local',
+                ['disk' => TemplateHeaderMediaService::diskName(), 'visibility' => 'private'],
             );
 
             if (! $path) {
@@ -140,18 +140,18 @@ class TemplateController extends Controller
         }
     }
 
-    public function preview(Request $request, MessageTemplate $message_template): BinaryFileResponse
+    public function preview(Request $request, MessageTemplate $message_template): BinaryFileResponse|\Symfony\Component\HttpFoundation\StreamedResponse
     {
         try {
             if (! $request->boolean('stored')) {
                 abort_unless($message_template->mediaHeaderType() === 'image', 404);
 
-                $disk = Storage::disk('local');
+                $disk = Storage::disk(TemplateHeaderMediaService::diskName());
                 $path = $message_template->header_preview_path;
                 if ($path && $disk->exists($path)) {
-                    return response()->file($disk->path($path), [
-                        'Content-Type' => $disk->mimeType($path) ?: 'application/octet-stream',
+                    return $disk->response($path, headers: [
                         'Cache-Control' => 'private, no-store',
+                        'X-Content-Type-Options' => 'nosniff',
                     ]);
                 }
             }
@@ -190,7 +190,6 @@ class TemplateController extends Controller
     {
         try {
             $data = $request->validated();
-            $data['user_id'] = $request->user()->id;
             $data['status'] = 'DRAFT';
             $this->mapHeader($data);
 
@@ -223,9 +222,13 @@ class TemplateController extends Controller
     {
         try {
             $previewPath = $message_template->header_preview_path;
+            $version = $message_template->header_media_version;
             $message_template->delete();
 
-            $disk = Storage::disk('local');
+            $disk = Storage::disk(TemplateHeaderMediaService::diskName());
+            if ($version) {
+                $disk->delete(TemplateHeaderMediaService::objectPath($message_template->id, $version));
+            }
             if ($previewPath && $disk->exists($previewPath) && ! $disk->delete($previewPath)) {
                 throw new RuntimeException('The template was deleted, but its preview image could not be removed.');
             }
@@ -318,7 +321,7 @@ class TemplateController extends Controller
 
             $conversation = Conversation::firstOrCreate(
                 ['contact_id' => $request->integer('contact_id')],
-                ['owner_id' => AccountContext::currentOwnerId(), 'user_id' => $request->user()->id, 'assigned_agent_id' => $request->user()->isOwner() ? null : $request->user()->id, 'status' => 'open'],
+                ['owner_id' => AccountContext::currentOwnerId(), 'assigned_agent_id' => $request->user()->isOwner() ? null : $request->user()->id, 'status' => 'open'],
             );
             abort_unless($request->user()->isOwner() || (int) $conversation->assigned_agent_id === $request->user()->id, 404);
 

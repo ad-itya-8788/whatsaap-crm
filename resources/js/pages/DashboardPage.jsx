@@ -1,4 +1,4 @@
-import { hasModuleAccess, moduleForPath } from '../lib/moduleAccess.js'
+import { hasModuleAccess, hasPermission, moduleForPath } from '../lib/moduleAccess.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link as InertiaLink } from '@inertiajs/react'
 import { createPortal } from 'react-dom'
@@ -1024,6 +1024,13 @@ export default function DashboardPage() {
           />
           <div className="dash-wallpaper">
             <span className="dash-date-pill">{datePill}</span>
+            {metaAccountInfo?.connection_status === 'disconnected' && (
+              <section className="dash-card">
+                <h2>Connect WhatsApp to start messaging</h2>
+                {user?.is_owner && hasPermission(user, 'settings', 'edit') &&
+                  <InertiaLink className="button button-primary" href="/onboarding/whatsapp">Connect WhatsApp</InertiaLink>}
+              </section>
+            )}
             <AccountLimitBubble info={metaAccountInfo} loading={metaAccountLoading} error={metaAccountError} />
             <MessageVolume
               series={volume}

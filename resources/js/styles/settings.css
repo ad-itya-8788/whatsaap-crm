@@ -67,6 +67,13 @@
   transition: background-color 160ms ease, color 160ms ease;
 }
 .settings-page .settings-rail-item > svg { flex: none; }
+.settings-page .settings-rail-item[data-section="overview"] > svg { color: light-dark(#047857, #34d399); }
+.settings-page .settings-rail-item[data-section="profile"] > svg { color: light-dark(#1d4ed8, #60a5fa); }
+.settings-page .settings-rail-item[data-section="security"] > svg { color: light-dark(#be123c, #fb7185); }
+.settings-page .settings-rail-item[data-section="appearance"] > svg { color: light-dark(#7e22ce, #c084fc); }
+.settings-page .settings-rail-item[data-section="whatsapp"] > svg { color: light-dark(#15803d, #4ade80); }
+.settings-page .settings-rail-item[data-section="inbox"] > svg { color: light-dark(#1d4ed8, #60a5fa); }
+.settings-page .settings-rail-item[data-section="api"] > svg { color: light-dark(#a16207, #fbbf24); }
 .settings-page .settings-rail-item:hover { background: var(--settings-tile); }
 .settings-page .settings-rail-item.is-active { background: var(--settings-active); color: var(--settings-active-ink); font-weight: 700; }
 .settings-section-select { display: none; }

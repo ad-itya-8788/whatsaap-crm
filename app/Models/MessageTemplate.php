@@ -15,7 +15,7 @@ class MessageTemplate extends Model
     use BelongsToAccount;
 
     protected $fillable = [
-        'owner_id', 'user_id', 'name', 'category', 'language', 'header_type', 'header_content', 'header_media_url', 'header_handle',
+        'owner_id', 'name', 'category', 'language', 'header_type', 'header_content', 'header_media_url', 'header_handle',
         'body_text', 'footer_text', 'buttons', 'sample_values', 'status',
         'meta_template_id', 'rejection_reason', 'quality_score', 'submission_error', 'last_submitted_at', 'last_synced_at',
     ];

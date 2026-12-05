@@ -11,6 +11,8 @@ class SessionUser
     public static function payload(User $user): array
     {
         try {
+            $verified = ! $user->requiresSignupVerification();
+
             return [
                 'id' => $user->id,
                 'name' => $user->name,
@@ -22,8 +24,8 @@ class SessionUser
                 'role' => $user->isOwner() ? 'owner' : $user->assignedRole?->slug,
                 'role_id' => $user->role_id,
                 'role_name' => $user->assignedRole?->name ?? ($user->isOwner() ? 'Owner' : null),
-                'module_access' => $user->allowedModules(),
-                'permissions' => $user->permissionActions(),
+                'module_access' => $verified ? $user->allowedModules() : [],
+                'permissions' => $verified ? $user->permissionActions() : [],
                 'modules' => \App\Models\Role::MODULES,
                 'avatar_url' => $user->avatar_url,
                 'email_verified_at' => $user->email_verified_at,

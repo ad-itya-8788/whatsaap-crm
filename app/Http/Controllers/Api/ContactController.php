@@ -79,7 +79,6 @@ class ContactController extends Controller
             unset($data['tags']);
 
             $data['phone_normalized'] = Phone::normalize($data['phone']);
-            $data['user_id'] = $request->user()->id;
 
             if (! $data['phone_normalized']) {
                 return response()->json(['message' => 'A valid phone number is required.'], 422);
@@ -339,7 +338,6 @@ class ContactController extends Controller
                         $errors,
                         $rowNumber,
                         $dryRun,
-                        $request->user()->id,
                     );
                 } catch (\Throwable $e) {
                     \App\Support\BackendExceptionLog::write($e, __METHOD__);
@@ -406,7 +404,6 @@ class ContactController extends Controller
         array &$errors,
         int $rowNumber,
         bool $dryRun,
-        int $userId,
     ): void {
         try {
             $phoneRaw = $get('phone');
@@ -449,10 +446,10 @@ class ContactController extends Controller
             $tagNames = preg_split('/[;,|]/', (string) ($get('tags') ?: '')) ?: [];
             $tagNames = array_values(array_unique(array_filter(array_map('trim', $tagNames))));
 
-            $created = DB::transaction(function () use ($normalized, $attributes, $name, $tagNames, $userId) {
+            $created = DB::transaction(function () use ($normalized, $attributes, $name, $tagNames) {
                 $contact = Contact::query()->lockForUpdate()->firstOrCreate(
                     ['phone_normalized' => $normalized],
-                    $attributes + ['name' => $name, 'user_id' => $userId],
+                    $attributes + ['name' => $name],
                 );
                 if (! $contact->wasRecentlyCreated) {
                     $contact->update($attributes);

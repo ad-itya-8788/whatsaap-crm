@@ -18,6 +18,11 @@ class EnsureAccountAccess
             $user = $request->user();
             abort_unless($user, 401);
             $owner = AccountContext::resolve($user);
+            if ($owner->requiresSignupVerification()) {
+                abort_if($request->is('api/*') || $request->expectsJson(), 403, 'Verify your email to access your workspace.');
+
+                return redirect()->route('verification.notice');
+            }
             $expected = $request->header('X-CRM-Session');
             abort_if($expected !== null && $expected !== $user->id.':'.$owner->id, 401);
 

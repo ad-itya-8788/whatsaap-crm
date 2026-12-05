@@ -92,7 +92,6 @@ class PublicApiController extends Controller
             $contact = DB::transaction(function () use ($request, $attributes, $digits) {
                 $contact = Contact::firstOrCreate(['phone_normalized' => $digits], [
                     'owner_id' => $this->key($request)->owner_id,
-                    'user_id' => $this->key($request)->created_by,
                     'phone' => '+'.$digits,
                     'name' => $attributes['name'] ?? null,
                     'email' => $attributes['email'] ?? null,
@@ -218,7 +217,7 @@ class PublicApiController extends Controller
             [$contact, $conversation] = DB::transaction(function () use ($digits, $key, $data, $log) {
                 $contact = Contact::firstOrCreate(['phone_normalized' => $digits], [
                     'owner_id' => $key->owner_id,
-                    'phone' => '+'.$digits, 'user_id' => $key->created_by,
+                    'phone' => '+'.$digits,
                     'name' => Contact::providedName($data['name'] ?? null, $digits),
                 ]);
                 if ($log->wasRecentlyCreated) {

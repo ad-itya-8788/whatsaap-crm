@@ -97,7 +97,7 @@ class DirectoryController extends Controller
                         'footer_text' => ['nullable', 'string', 'max:2048'],
                     ]);
                     if (! $id) {
-                        $data += ['user_id' => $request->user()->id, 'status' => 'DRAFT'];
+                        $data += ['status' => 'DRAFT'];
                     }
                     $template->fill($data)->save();
 
@@ -170,10 +170,6 @@ class DirectoryController extends Controller
                     $data['phone_normalized'] = $normalized;
                 }
 
-                if (! $id) {
-                    $data['user_id'] = $request->user()->id;
-                }
-
                 $contact->fill($data)->save();
             });
         });
@@ -187,7 +183,7 @@ class DirectoryController extends Controller
             DB::transaction(function () use ($directory, $record): void {
                 if ($directory === 'templates') {
                     $template = MessageTemplate::query()->lockForUpdate()->findOrFail($record);
-                    if ($template->status !== 'DRAFT' || $template->meta_template_id || $template->header_preview_path
+                    if ($template->status !== 'DRAFT' || $template->meta_template_id || $template->header_preview_path || $template->header_media_version
                         || Broadcast::query()->where('template_id', $record)->exists()
                         || DB::table('enquiry_template_mappings')->where('message_template_id', $record)->exists()) {
                         throw ValidationException::withMessages(['record' => 'Only unused local drafts without preview media can be deleted here.']);

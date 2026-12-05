@@ -89,7 +89,7 @@ class SendBroadcastRecipient implements ShouldQueue
 
                     $conversation = Conversation::firstOrCreate(
                         ['contact_id' => $contact->id],
-                        ['owner_id' => $broadcast->owner_id, 'user_id' => $broadcast->user_id, 'status' => 'open'],
+                        ['owner_id' => $broadcast->owner_id, 'status' => 'open'],
                     );
 
                     $idempotencyKey = 'broadcast:'.$broadcast->id.':recipient:'.$recipient->id;

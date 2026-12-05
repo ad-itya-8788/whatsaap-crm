@@ -651,6 +651,44 @@ class MetaCloudApiService
         }
     }
 
+    public function exchangeEmbeddedSignupCode(string $code): ?string
+    {
+        $appId = (string) config('services.whatsapp.app_id');
+        $appSecret = (string) config('services.whatsapp.app_secret');
+
+        try {
+            $response = Http::withoutRedirecting()->connectTimeout(5)->timeout(12)->get($this->url('oauth/access_token'), [
+                'client_id' => $appId,
+                'client_secret' => $appSecret,
+                'code' => $code,
+            ]);
+        } catch (ConnectionException) {
+            return null;
+        }
+
+        $token = $response->successful() ? $response->json('access_token') : null;
+
+        return is_string($token) && $token !== '' ? $token : null;
+    }
+
+    public function embeddedSignupPhone(WhatsappConfig $config): ?array
+    {
+        $errors = [];
+        $permissions = $this->fetchAccountPermissions($config, $config->access_token, $errors);
+        if (! $permissions['available'] || ($permissions['app_id_matches'] ?? false) !== true
+            || ! $permissions['metadata_access'] || ! $permissions['messaging_access']
+            || $this->verifyWabaPhoneNumber($config) !== null) {
+            return null;
+        }
+
+        $phone = $this->requestAccountInformation($config, $config->access_token, $config->phone_number_id, [
+            'fields' => 'id,display_phone_number,verified_name,platform_type,status',
+        ], $errors, 'phone');
+
+        return is_array($phone) && (string) ($phone['id'] ?? '') === (string) $config->phone_number_id
+            ? $phone : null;
+    }
+
     public function verifyWabaPhoneNumber(WhatsappConfig $config): ?string
     {
         try {

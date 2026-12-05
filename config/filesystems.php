@@ -17,6 +17,8 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    'template_media_disk' => env('TEMPLATE_MEDIA_DISK', env('APP_ENV') === 'production' ? 's3' : 'local'),
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks

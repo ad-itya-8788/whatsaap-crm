@@ -18,6 +18,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
@@ -25,8 +26,6 @@ use Throwable;
 
 class TemplateHeaderMediaService
 {
-    private const CHUNK_BYTES = 512 * 1024;
-
     public function __construct(
         private MetaCloudApiService $meta,
         private OutboundWebhookTarget $publicTarget,
@@ -50,28 +49,57 @@ class TemplateHeaderMediaService
                 $this->validateUrl($url, $type);
             }
 
-            return DB::transaction(function () use ($template, $file, $url, $type) {
-                $current = MessageTemplate::query()->lockForUpdate()->findOrFail($template->id);
-                if (! $current->isApproved() || $current->mediaHeaderType() !== $type) {
-                    throw new MessagingException('The template changed. Reload it before saving header media.');
+            $disk = Storage::disk(self::diskName());
+            $version = $file ? (string) Str::uuid() : null;
+            $newPath = $version ? self::objectPath($template->id, $version) : null;
+            if ($file) {
+                $stream = fopen($file->getPathname(), 'rb');
+                if ($stream === false) {
+                    throw new MessagingException('The uploaded header file could not be read.');
                 }
-
-                $chunks = DB::table('template_header_media_chunks')->where('message_template_id', $current->id);
-                $chunks->delete();
-                if ($file) {
-                    $this->storeChunks($current, $file);
+                try {
+                    if (! $disk->put($newPath, $stream, ['visibility' => 'private'])) {
+                        throw new MessagingException('Could not save the header file.', 503);
+                    }
+                } finally {
+                    fclose($stream);
                 }
+            }
 
-                $current->forceFill([
-                    'header_media_url' => $url,
-                    'header_media_type' => $file || $url !== null ? $type : null,
-                    'header_media_filename' => $file ? Str::limit($file->getClientOriginalName(), 255, '') : null,
-                    'header_media_mime' => $file?->getMimeType(),
-                    'header_media_version' => $file ? (string) Str::uuid() : null,
-                ])->save();
+            try {
+                return DB::transaction(function () use ($template, $file, $url, $type, $version, $disk) {
+                    $current = MessageTemplate::query()->lockForUpdate()->findOrFail($template->id);
+                    if (! $current->isApproved() || $current->mediaHeaderType() !== $type) {
+                        throw new MessagingException('The template changed. Reload it before saving header media.');
+                    }
 
-                return $current;
-            });
+                    $previous = $current->header_media_version;
+                    $current->forceFill([
+                        'header_media_url' => $url,
+                        'header_media_type' => $file || $url !== null ? $type : null,
+                        'header_media_filename' => $file ? Str::limit($file->getClientOriginalName(), 255, '') : null,
+                        'header_media_mime' => $file?->getMimeType(),
+                        'header_media_version' => $version,
+                    ])->save();
+
+                    if ($previous) {
+                        DB::afterCommit(function () use ($disk, $template, $previous): void {
+                            try {
+                                $disk->delete(self::objectPath($template->id, $previous));
+                            } catch (Throwable $exception) {
+                                \App\Support\BackendExceptionLog::write($exception, __METHOD__);
+                            }
+                        });
+                    }
+
+                    return $current;
+                });
+            } catch (Throwable $exception) {
+                if ($newPath) {
+                    $disk->delete($newPath);
+                }
+                throw $exception;
+            }
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -188,109 +216,64 @@ class TemplateHeaderMediaService
      */
     public function openStoredFile(MessageTemplate $template, ?string $path = null)
     {
+        if (! $template->hasStoredHeaderMedia()) {
+            throw $this->unavailableStoredFile();
+        }
+
+        $disk = Storage::disk(self::diskName());
+        $source = $disk->readStream(self::objectPath($template->id, $template->header_media_version));
+        if (! is_resource($source)) {
+            throw $this->unavailableStoredFile();
+        }
+
+        $target = $path === null ? tmpfile() : fopen($path, 'w+b');
+        if ($target === false) {
+            fclose($source);
+            throw new MessagingException('Could not open temporary storage for the header media.', 503, errorCode: 'temporary_unavailable');
+        }
+
         try {
-            if (! $template->hasStoredHeaderMedia()) {
+            $limit = WhatsappMedia::maxBytes($template->mediaHeaderType());
+            $bytes = stream_copy_to_stream($source, $target, $limit + 1);
+            fflush($target);
+            $localPath = stream_get_meta_data($target)['uri'];
+            if (! $bytes || $bytes > $limit || (new \finfo(FILEINFO_MIME_TYPE))->file($localPath) !== $template->header_media_mime) {
                 throw $this->unavailableStoredFile();
             }
 
-            $type = $template->mediaHeaderType();
-            $stream = $path === null ? tmpfile() : fopen($path, 'w+b');
-            if ($stream === false) {
-                throw new MessagingException('Could not open temporary storage for the header media.', 503, errorCode: 'temporary_unavailable');
-            }
+            rewind($target);
 
-            try {
-                DB::transaction(function () use ($template, $stream, $type): void {
-                    $current = MessageTemplate::query()
-                        ->where('header_media_version', $template->header_media_version)
-                        ->sharedLock()
-                        ->find($template->id, ['id']);
-                    if (! $current) {
-                        throw $this->unavailableStoredFile();
-                    }
-
-                    $chunks = DB::table('template_header_media_chunks')
-                        ->where('message_template_id', $template->id)
-                        ->lazyById(4, 'position');
-
-                    $position = 0;
-                    $totalBytes = 0;
-                    foreach ($chunks as $chunk) {
-                        $bytes = base64_decode($chunk->contents, true);
-                        if ($bytes === false || $bytes === '' || (int) $chunk->position !== $position++) {
-                            throw $this->unavailableStoredFile();
-                        }
-                        $length = strlen($bytes);
-                        $totalBytes += $length;
-                        if ($totalBytes > WhatsappMedia::maxBytes($type)) {
-                            throw $this->unavailableStoredFile();
-                        }
-                        if (fwrite($stream, $bytes) !== $length) {
-                            throw new MessagingException('Could not read the saved header file.', 503, errorCode: 'temporary_unavailable');
-                        }
-                    }
-                });
-                fflush($stream);
-                $path = stream_get_meta_data($stream)['uri'];
-                if (ftell($stream) === 0 || (new \finfo(FILEINFO_MIME_TYPE))->file($path) !== $template->header_media_mime) {
-                    throw $this->unavailableStoredFile();
-                }
-
-                rewind($stream);
-
-                return $stream;
-            } catch (Throwable $exception) {
-                \App\Support\BackendExceptionLog::write($exception, __METHOD__);
-                fclose($stream);
-                throw $exception;
-            }
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
+            return $target;
+        } catch (Throwable $exception) {
+            fclose($target);
+            throw $exception;
+        } finally {
+            fclose($source);
         }
+    }
+
+    public static function diskName(): string
+    {
+        $disk = config('filesystems.template_media_disk');
+        if (app()->isProduction() && config("filesystems.disks.{$disk}.driver") !== 's3') {
+            throw new RuntimeException('Production template media requires a private S3-compatible disk.');
+        }
+
+        return $disk;
+    }
+
+    public static function objectPath(int $templateId, string $version): string
+    {
+        if (! Str::isUuid($version)) {
+            throw new RuntimeException('Invalid template media version.');
+        }
+
+        return "template-headers/{$templateId}/{$version}";
     }
 
     private function unavailableStoredFile(): MessagingException
     {
         return new MessagingException('The saved header file is unavailable or invalid. Upload it again.', 422, errorCode: 'template_media_unavailable');
-    }
-
-    private function storeChunks(MessageTemplate $template, UploadedFile $file): void
-    {
-        try {
-            $stream = fopen($file->getPathname(), 'rb');
-            if ($stream === false) {
-                throw new MessagingException('The uploaded header file could not be read.');
-            }
-
-            try {
-                $position = 0;
-                while (! feof($stream)) {
-                    $bytes = fread($stream, self::CHUNK_BYTES);
-                    if ($bytes === false) {
-                        throw new MessagingException('The uploaded header file could not be read.');
-                    }
-                    if ($bytes === '') {
-                        break;
-                    }
-
-                    // Keep each read and database write small enough for the queue worker and MySQL.
-                    DB::table('template_header_media_chunks')->insert([
-                        'message_template_id' => $template->id,
-                        'position' => $position++,
-                        'contents' => base64_encode($bytes),
-                    ]);
-                }
-                if ($position === 0) {
-                    throw new MessagingException('The uploaded header file is empty.');
-                }
-            } finally {
-                fclose($stream);
-            }
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
     }
 
     private function storedMediaId(MessageTemplate $template, WhatsappConfig $config, string $type, ?string $rejectedId): string

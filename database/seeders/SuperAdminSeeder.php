@@ -25,6 +25,12 @@ class SuperAdminSeeder extends Seeder
             $password = (string) env('SUPER_ADMIN_PASSWORD');
             $name = trim((string) env('SUPER_ADMIN_NAME', 'Super Admin')) ?: 'Super Admin';
 
+            $localDefault = app()->environment(['local', 'testing']) && $email === '' && $password === '';
+            if ($localDefault) {
+                $email = 'super@gmail.com';
+                $password = 'password';
+            }
+
             if ($email === '' || $password === '') {
                 $this->command?->warn('Set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD to bootstrap Super Admin.');
 
@@ -40,7 +46,7 @@ class SuperAdminSeeder extends Seeder
                 return;
             }
 
-            if (! filter_var($email, FILTER_VALIDATE_EMAIL) || $this->isWeakPassword($password)) {
+            if (! filter_var($email, FILTER_VALIDATE_EMAIL) || (! $localDefault && $this->isWeakPassword($password))) {
                 throw new \RuntimeException('Provide a valid Super Admin email and a strong password of at least 12 characters.');
             }
 

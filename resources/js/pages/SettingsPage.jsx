@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, router } from '@inertiajs/react'
 import { ChevronRight, Crown, ExternalLink, House, Palette, Wrench } from 'lucide-react'
-import { hasModuleAccess } from '../lib/moduleAccess.js'
+import { hasModuleAccess, hasPermission } from '../lib/moduleAccess.js'
 import { useSearchParams } from '../lib/navigation.js'
 import api, { getCachedApiResponse } from '../api/client.js'
 import Icon from '../components/common/Icon.jsx'
@@ -100,6 +100,7 @@ function countLoader(tone) {
 function SettingsRail({ sections, active, params }) {
   const [pendingSection, setPendingSection] = useState(null)
   const selectedSection = pendingSection || active
+  const railSections = sections.filter((section) => !section.to)
 
   useEffect(() => {
     setPendingSection(null)
@@ -117,7 +118,7 @@ function SettingsRail({ sections, active, params }) {
       <label className="settings-section-select">
         <span>Settings section</span>
         <select className="select" value={selectedSection} onChange={(event) => {
-          const section = sections.find((item) => item.id === event.target.value)
+          const section = railSections.find((item) => item.id === event.target.value)
           if (section) {
             setPendingSection(section.id)
             router.visit(hrefFor(section), {
@@ -129,7 +130,7 @@ function SettingsRail({ sections, active, params }) {
         }}>
           {['Account', 'Workspace'].map((group) => (
             <optgroup key={group} label={group}>
-              {sections.filter((section) => section.group === group).map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
+              {railSections.filter((section) => section.group === group).map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
             </optgroup>
           ))}
         </select>
@@ -137,8 +138,8 @@ function SettingsRail({ sections, active, params }) {
       {['Account', 'Workspace'].map((group) => (
         <div className="settings-rail-group" key={group}>
           <span className="settings-rail-label">{group}</span>
-          {sections.filter((section) => section.group === group).map((section) => (
-            <Link key={section.id} className={`settings-rail-item${selectedSection === section.id ? ' is-active' : ''}`}
+          {railSections.filter((section) => section.group === group).map((section) => (
+            <Link key={section.id} data-section={section.id} className={`settings-rail-item${selectedSection === section.id ? ' is-active' : ''}`}
               href={hrefFor(section)}
               onClick={(event) => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
@@ -714,6 +715,9 @@ export default function SettingsPage() {
                   </header>
                   <div className="connection-body">
                     <div className="status-row"><span className={`status-dot ${connected ? 'is-online' : 'is-offline'}`} /> {connected ? 'Connected to WhatsApp' : 'Not connected'}</div>
+                    {canManage && hasPermission(user, 'settings', 'edit') && <Link className="button button-primary" href="/onboarding/whatsapp">
+                      {connected ? 'Reconnect with Facebook' : 'Connect with Facebook'}
+                    </Link>}
                     {connectionError && <div className="alert alert-error alert-inline">{connectionError}</div>}
                     <h3 className="settings-section-title">Webhook callback URL</h3>
                     <div className="webhook-box">

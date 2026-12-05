@@ -89,7 +89,6 @@ class BroadcastService
                     $contact = Contact::firstOrCreate(['phone_normalized' => (string) $digits], [
                         'owner_id' => $template->owner_id,
                         'phone' => '+'.$digits,
-                        'user_id' => $userId,
                         'name' => Contact::providedName($recipientNames[$digits] ?? null, (string) $digits),
                     ]);
                     $recipient = $broadcast->recipients()->create(['owner_id' => $broadcast->owner_id, 'contact_id' => $contact->id, 'variables' => $values]);

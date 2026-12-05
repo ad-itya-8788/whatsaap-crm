@@ -27,15 +27,14 @@ class WhatsappController extends Controller
             ]);
             $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
 
-            if (! $config) {
+            if (! $config || $config->status !== 'connected') {
                 return response()->json([
-                    'configured' => false,
-                    'message' => 'WhatsApp is not configured.',
-                ], 404);
+                    'configured' => $config !== null,
+                    'connection_status' => 'disconnected',
+                ]);
             }
 
-            $cacheKey = 'meta.whatsapp_account_information.'
-                .hash('sha256', $config->owner_id.'|'.$config->getKey().'|'.$config->phone_number_id);
+            $cacheKey = $config->accountInformationCacheKey();
             $refresh = (bool) ($validated['refresh'] ?? false);
             $cachedValue = $refresh ? Cache::get($cacheKey) : null;
             $wasCached = ! $refresh && Cache::has($cacheKey);
@@ -163,7 +162,6 @@ class WhatsappController extends Controller
             }
 
             $config->owner_id = AccountContext::currentOwnerId();
-            $config->user_id = $request->user()->id;
             $config->phone_number_id = $data['phone_number_id'];
             $config->waba_id = array_key_exists('waba_id', $data) ? $data['waba_id'] : $config->waba_id;
             if (! empty($data['verify_token'])) {
@@ -283,6 +281,7 @@ class WhatsappController extends Controller
             $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
             if ($config) {
                 $config->update(['status' => 'disconnected', 'connected_at' => null]);
+                Cache::forget($config->accountInformationCacheKey());
             }
 
             return response()->json(['ok' => true, 'status' => 'disconnected']);

@@ -54,13 +54,14 @@ class PermissionCatalog
             return collect();
         }
 
-        return Cache::remember('permission_definitions.active.v1', 300, function () {
+        return Cache::remember('permission_definitions.active.v2', 300, function () {
             return PermissionDefinition::query()
                 ->where('is_active', true)
-                ->orderBy('sort_order')
-                ->orderBy('module_key')
-                ->orderBy('action_key')
-                ->get();
+                ->get(['id', 'module_key', 'action_key', 'label'])
+                ->sortBy(fn ($definition) => [
+                    array_search($definition->module_key, array_keys(self::MODULE_ACTIONS), true),
+                    array_search($definition->action_key, self::MODULE_ACTIONS[$definition->module_key] ?? [], true),
+                ])->values();
         });
     }
 
@@ -72,7 +73,6 @@ class PermissionCatalog
 
         $now = now();
         $rows = [];
-        $sort = 0;
         foreach (self::MODULE_ACTIONS as $module => $actions) {
             $moduleLabel = Role::MODULES[$module]['label'] ?? ucfirst(str_replace('_', ' ', $module));
             foreach ($actions as $action) {
@@ -80,8 +80,6 @@ class PermissionCatalog
                     'module_key' => $module,
                     'action_key' => $action,
                     'label' => $moduleLabel.' - '.(self::ACTIONS[$action] ?? ucfirst($action)),
-                    'description' => null,
-                    'sort_order' => $sort++,
                     'is_active' => true,
                     'created_at' => $now,
                     'updated_at' => $now,
@@ -92,10 +90,10 @@ class PermissionCatalog
         DB::table('permission_definitions')->upsert(
             $rows,
             ['module_key', 'action_key'],
-            ['label', 'sort_order', 'is_active', 'updated_at']
+            ['label', 'is_active', 'updated_at']
         );
 
-        Cache::forget('permission_definitions.active.v1');
+        Cache::forget('permission_definitions.active.v2');
     }
 
     public static function organizationEntitledPermissionIds(int $organizationId): Collection

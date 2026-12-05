@@ -69,6 +69,7 @@ export default function PublicHeader({
         >
           Contact
         </Link>
+        <Link href="/register" onClick={closeMobileMenu}>Get started</Link>
       </nav>
 
       <a className="ping-login-signin" href={signInHref} onClick={closeMobileMenu}>

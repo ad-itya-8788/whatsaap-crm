@@ -11,9 +11,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         try {
-            $this->call(AdityaOwnerSeeder::class);
-            $this->call(SuperAdminSeeder::class);
-            $this->call(PermissionCatalogSeeder::class);
+            $this->call([PermissionCatalogSeeder::class, SuperAdminSeeder::class]);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

@@ -62,7 +62,7 @@ class AuthController extends Controller
 
             $request->session()->regenerate();
 
-            return response()->json(['user' => SessionUser::payload($request->user())]);
+            return response()->json(['user' => SessionUser::payload($request->user())])->header('Cache-Control', 'private, no-store');
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -76,27 +76,60 @@ class AuthController extends Controller
             abort_if($request->user(), 409, 'Sign out before creating a new account.');
 
             $request->merge([
-                'name' => trim((string) $request->input('name')),
-                'email' => Str::lower(trim((string) $request->input('email'))),
+                'name' => is_string($request->input('name')) ? trim($request->input('name')) : $request->input('name'),
+                'business_name' => is_string($request->input('business_name')) ? trim($request->input('business_name')) : $request->input('business_name'),
+                'email' => is_string($request->input('email')) ? Str::lower(trim($request->input('email'))) : $request->input('email'),
             ]);
 
             $validated = $request->validate([
                 'name' => ['required', 'string', 'max:120'],
+                'business_name' => ['required', 'string', 'max:120'],
+                'terms' => ['accepted'],
                 'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')],
-                'password' => ['required', 'confirmed', PasswordRule::defaults()],
+                'password' => ['required', 'confirmed', 'max:72', PasswordRule::min(8)->letters()->numbers()],
             ]);
 
-            $ownerRole = Role::query()->where('slug', 'owner')->firstOrFail();
+            if (strlen($validated['password']) > 72) {
+                throw ValidationException::withMessages(['password' => 'The password is too long.']);
+            }
+
+            \App\Services\PlatformPermissionBootstrap::sync();
+            $ownerRole = Role::query()->whereNull('owner_id')->where('slug', 'owner')->where('is_active', true)->firstOrFail();
 
             try {
-                $user = DB::transaction(fn () => User::create([
-                    'name' => $validated['name'],
-                    'email' => $validated['email'],
-                    'password' => $validated['password'],
-                    'role_id' => $ownerRole->id,
-                    'owner_id' => null,
-                    'is_active' => true,
-                ]));
+                $user = DB::transaction(function () use ($validated, $ownerRole) {
+                    $user = new User([
+                        'name' => $validated['name'],
+                        'email' => $validated['email'],
+                        'password' => $validated['password'],
+                        'role_id' => $ownerRole->id,
+                        'owner_id' => null,
+                        'is_active' => true,
+                    ]);
+                    $fill = ['email_verified_at' => now()];
+                    if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'signup_terms_accepted_at')) {
+                        $fill['signup_terms_accepted_at'] = now();
+                    }
+                    $user->forceFill($fill)->save();
+
+                    $organization = \App\Models\Organization::create([
+                        'owner_user_id' => $user->id,
+                        'name' => trim($validated['business_name']),
+                        'status' => \App\Models\Organization::STATUS_ACTIVE,
+                    ]);
+                    $now = now();
+                    $grants = \App\Services\PermissionCatalog::definitions()->map(fn ($permission) => [
+                        'organization_id' => $organization->id,
+                        'permission_definition_id' => $permission->id,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ])->all();
+                    if ($grants !== []) {
+                        DB::table('organization_module_entitlements')->insert($grants);
+                    }
+
+                    return $user;
+                });
             } catch (UniqueConstraintViolationException) {
                 throw ValidationException::withMessages([
                     'email' => ['An account with this email already exists.'],
@@ -107,7 +140,10 @@ class AuthController extends Controller
             AccountContext::resolve($user);
             $request->session()->regenerate();
 
-            return response()->json(['user' => SessionUser::payload($user)], 201);
+            return response()->json([
+                'user' => SessionUser::payload($user),
+                'verification_sent' => false,
+            ], 201);
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -132,7 +168,7 @@ class AuthController extends Controller
     public function user(Request $request)
     {
         try {
-            return response()->json(['user' => SessionUser::payload($request->user())]);
+            return response()->json(['user' => SessionUser::payload($request->user())])->header('Cache-Control', 'private, no-store');
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

@@ -202,7 +202,7 @@ class OrganizationController extends Controller
 
     private function entitlementsPayload(Organization $organization): array
     {
-        $definitions = PermissionDefinition::query()->where('is_active', true)->orderBy('sort_order')->get();
+        $definitions = \App\Services\PermissionCatalog::definitions();
         $selected = OrganizationModuleEntitlement::query()->where('organization_id', $organization->id)->pluck('permission_definition_id')->map(fn ($id) => (int) $id)->all();
         return [
             'selected_permission_ids' => $selected,

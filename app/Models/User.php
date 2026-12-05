@@ -158,6 +158,11 @@ class User extends Authenticatable
             : [];
     }
 
+    public function requiresSignupVerification(): bool
+    {
+        return $this->signup_terms_accepted_at !== null && ! $this->hasVerifiedEmail();
+    }
+
     public function allowedModules(): array
     {
         return array_keys($this->permissionActions());

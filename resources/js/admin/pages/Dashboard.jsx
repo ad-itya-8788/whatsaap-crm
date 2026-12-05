@@ -1,5 +1,4 @@
 ﻿import { Link } from '@inertiajs/react'
-import { useEffect, useState } from 'react'
 import {
   ChartNoAxesColumn,
   CircleAlert,
@@ -76,43 +75,25 @@ const errorColumns = [
     key: 'error',
     header: 'Error',
     render: (row) => (
-      <span className="sa-muted">
-        Registration needs attention
+      <span className="sa-muted" title={row.last_registration_error}>
+        {String(row.last_registration_error || '').slice(0, 80)}{String(row.last_registration_error || '').length > 80 ? '…' : ''}
       </span>
     ),
   },
   { key: 'updated_at', header: 'Updated', render: (row) => relativeTime(row.updated_at) },
 ]
 
-export default function Dashboard({ widgets }) {
-  const [dashboard, setDashboard] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    setLoading(true)
-    fetch('/super-admin/dashboard-data', { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin', signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) throw new Error('Failed to load dashboard data.')
-        return res.json()
-      })
-      .then((data) => { if (!controller.signal.aborted) setDashboard(data.dashboard || null) })
-      .catch((e) => { if (!controller.signal.aborted && e.name !== 'AbortError') setError(e.message || 'Failed to load dashboard.') })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-    return () => controller.abort()
-  }, []) // initial load only
-
+export default function Dashboard({ dashboard }) {
+  const loading = !dashboard
   const organizations = dashboard?.organizations || {}
   const users = dashboard?.users || {}
   const whatsapp = dashboard?.whatsapp || {}
   const messages = dashboard?.messages || {}
   const conversations = dashboard?.conversations || {}
-  const val = (v) => (dashboard ? formatNumber(v) : (loading ? '…' : '—'))
+  const val = (v) => (dashboard ? formatNumber(v) : '…')
 
   return (
     <div className="sa-stack">
-      {error && <div className="sa-table-state sa-table-state--error" role="alert"><strong>Could not load dashboard</strong><span>{error}</span></div>}
       <div className="sa-grid sa-grid--stats">
         <StatCard label="Organizations" value={val(organizations.total)} hint={dashboard ? `${formatNumber(organizations.active)} active · ${formatNumber(organizations.suspended)} suspended` : 'Loading...'} icon={UsersRound} tone="info" />
         <StatCard label="Users" value={val(users.total)} hint={dashboard ? `${formatNumber(users.active)} active · ${formatNumber(users.platform_admins)} platform admins` : 'Loading...'} icon={Users} tone="purple" />
@@ -131,7 +112,7 @@ export default function Dashboard({ widgets }) {
             </div>
           </div>
           <div className="sa-panel__body">
-            {!widgets ? <div className="sa-empty-note">Loading chart…</div> : (widgets?.trend?.length ? <TrendBars trend={widgets.trend} /> : <div className="sa-empty-note">No message activity yet.</div>)}
+            {loading ? <div className="sa-empty-note">Loading chart…</div> : (dashboard?.trend?.length ? <TrendBars trend={dashboard.trend} /> : <div className="sa-empty-note">No message activity yet.</div>)}
           </div>
         </section>
 
@@ -164,11 +145,41 @@ export default function Dashboard({ widgets }) {
           <Link className="sa-panel__link" href="/super-admin/organizations">View all</Link>
         </div>
         <div className="sa-panel__body sa-panel__body--flush">
-          <DataTable columns={organizationColumns} rows={widgets?.recent_organizations || []} loading={!widgets} emptyTitle="No organizations yet" emptyMessage="Organizations appear here after owners sign up." caption="Recently added organizations" />
+          <DataTable columns={organizationColumns} rows={dashboard?.recent_organizations || []} loading={loading} emptyTitle="No organizations yet" emptyMessage="Organizations appear here after owners sign up." caption="Recently added organizations" />
         </div>
       </section>
 
       <div className="sa-grid sa-grid--2">
+        <section className="sa-panel">
+          <div className="sa-panel__header">
+            <div>
+              <h2 className="sa-panel__title">Recent platform activity</h2>
+              <p className="sa-panel__subtitle">Latest super-admin audit entries</p>
+            </div>
+            <Link className="sa-panel__link" href="/super-admin/audit-logs">Audit logs</Link>
+          </div>
+          <div className="sa-panel__body">
+            {loading ? <div className="sa-empty-note">Loading activity…</div> : (dashboard?.recent_activity?.length ? (
+              <ul className="sa-activity">
+                {dashboard.recent_activity.map((item) => (
+                  <li className="sa-activity__item" key={item.id}>
+                    <span className="sa-activity__dot" aria-hidden="true" />
+                    <div className="sa-activity__body">
+                      <strong>{humanize(item.action)}</strong>
+                      <span>
+                        {item.actor?.name || 'System'}
+                        {item.organization?.name ? ` · ${item.organization.name}` : ''}
+                        {item.target_type ? ` · ${humanize(item.target_type)}` : ''}
+                      </span>
+                    </div>
+                    <span className="sa-activity__time">{relativeTime(item.created_at)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <div className="sa-empty-note">No admin activity recorded yet.</div>)}
+          </div>
+        </section>
+
         <section className="sa-panel">
           <div className="sa-panel__header">
             <div>
@@ -178,14 +189,14 @@ export default function Dashboard({ widgets }) {
             <Link className="sa-panel__link" href="/super-admin/whatsapp/accounts">WhatsApp accounts</Link>
           </div>
           <div className="sa-panel__body sa-panel__body--flush">
-            <DataTable columns={errorColumns} rows={widgets?.integration_errors || []} loading={!widgets} emptyTitle="No integration errors" emptyMessage="WhatsApp registration errors will appear here." caption="Integration errors" />
+            <DataTable columns={errorColumns} rows={dashboard?.integration_errors || []} loading={loading} emptyTitle="No integration errors" emptyMessage="WhatsApp registration errors will appear here." caption="Integration errors" />
           </div>
         </section>
       </div>
 
       <div className="sa-note" role="status">
         <ShieldCheck size={16} aria-hidden="true" />
-        <span>Super Admin data is read for monitoring and control. </span>
+        <span>Super Admin data is read for monitoring and control. Cross-organization access is explicit and audited.</span>
       </div>
     </div>
   )

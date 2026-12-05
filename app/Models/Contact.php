@@ -15,7 +15,7 @@ class Contact extends Model
     use BelongsToAccount;
 
     protected $fillable = [
-        'owner_id', 'user_id', 'phone', 'phone_normalized', 'wa_user_id', 'wa_username',
+        'owner_id', 'phone', 'phone_normalized', 'wa_user_id', 'wa_username',
         'name', 'email', 'company', 'avatar_url',
     ];
 

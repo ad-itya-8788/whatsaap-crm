@@ -4,6 +4,8 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\EnquiryTestProxyController;
+use App\Http\Controllers\SignupVerificationController;
+use App\Http\Controllers\WhatsAppOnboardingController;
 use App\Http\Controllers\SeoController;
 use App\Models\Role;
 use App\Support\BackendExceptionLog;
@@ -22,6 +24,9 @@ Route::get('/', function (Request $request) {
             return redirect('/super-admin');
         }
 
+        if ($user?->is_active && $user->isOwner() && $user->signup_terms_accepted_at && ! $user->signup_completed_at) {
+            return redirect()->route('whatsapp.onboarding');
+        }
         $module = $user?->allowedModules()[0] ?? null;
 
         return redirect($user?->is_active ? (Role::MODULES[$module]['path'] ?? '/dashboard') : '/login');
@@ -50,7 +55,7 @@ Route::inertia('/terms-and-conditions', 'TermsAndConditionsPage');
 Route::inertia('/contact-us', 'ContactUsPage');
 
 Route::get('/session/user', [AuthController::class, 'user'])
-    ->middleware(['auth', 'active', 'account']);
+    ->middleware(['auth', 'active']);
 
 Route::get('/register', function (Request $request) {
     try {
@@ -64,6 +69,21 @@ Route::get('/register', function (Request $request) {
         throw $unexpectedError;
     }
 })->name('register');
+
+Route::middleware(['auth', 'active'])->group(function () {
+    Route::get('/email/verify', [SignupVerificationController::class, 'notice'])->name('verification.notice');
+    Route::post('/email/verification-notification', [SignupVerificationController::class, 'resend'])->middleware('throttle:3,1');
+});
+Route::get('/email/verify/{id}/{hash}', [SignupVerificationController::class, 'verify'])
+    ->whereNumber('id')->middleware(['signed', 'throttle:10,1'])->name('verification.verify');
+
+Route::middleware(['auth', 'active', 'account', 'role:owner', 'module:settings.edit'])
+    ->prefix('/onboarding/whatsapp')->controller(WhatsAppOnboardingController::class)->group(function () {
+        Route::get('/', 'show')->name('whatsapp.onboarding');
+        Route::post('/attempt', 'attempt')->middleware('throttle:6,1')->block(90, 3);
+        Route::post('/connect', 'connect')->middleware('throttle:6,1')->block(90, 3);
+        Route::post('/skip', 'skip');
+    });
 
 Route::inertia('/forgot-password', 'ForgotPasswordPage');
 Route::inertia('/reset-password', 'ResetPasswordPage')->name('password.reset');

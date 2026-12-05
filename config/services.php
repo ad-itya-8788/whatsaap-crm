@@ -54,10 +54,11 @@ return [
 
     'whatsapp' => [
         'host' => env('WHATSAPP_BASE_HOST', 'graph.facebook.com'),
-        'api_version' => env('WHATSAPP_API_VERSION', 'v27.0'),
-        'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
+        'api_version' => env('META_GRAPH_API_VERSION') ?: env('WHATSAPP_API_VERSION', 'v27.0'),
+        'verify_token' => env('META_WEBHOOK_VERIFY_TOKEN') ?: env('WHATSAPP_VERIFY_TOKEN'),
         'app_secret' => env('META_APP_SECRET') ?: env('WHATSAPP_APP_SECRET'),
         'app_id' => env('META_APP_ID'),
+        'embedded_signup_config_id' => env('META_EMBEDDED_SIGNUP_CONFIG_ID'),
         'business_id' => env('META_BUSINESS_ID'),
     ],
 

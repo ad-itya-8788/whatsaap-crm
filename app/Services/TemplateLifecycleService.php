@@ -69,7 +69,6 @@ class TemplateLifecycleService
                 ['owner_id' => $config->owner_id, 'name' => $name, 'language' => $language],
                 [
                     'owner_id' => $config->owner_id,
-                    'user_id' => $config->user_id,
                     'category' => $item['category'] ?? 'UTILITY',
                     'status' => self::status($item['status'] ?? '') ?? 'PENDING',
                     'meta_template_id' => $item['id'] ?? null,
@@ -126,7 +125,7 @@ class TemplateLifecycleService
             if (! $template && is_string($name) && preg_match('/\A[a-z0-9_]{1,255}\z/', $name)) {
                 $template = MessageTemplate::firstOrCreate(
                     ['owner_id' => $config->owner_id, 'name' => $name, 'language' => $language ?: 'en_US'],
-                    ['owner_id' => $config->owner_id, 'meta_template_id' => $id, 'user_id' => $config->user_id, 'body_text' => '', ...$updates],
+                    ['owner_id' => $config->owner_id, 'meta_template_id' => $id, 'body_text' => '', ...$updates],
                 );
             }
 

@@ -67,7 +67,7 @@ class AccountContext
         try {
             $owner = self::verifiedOwner($user);
 
-            return $owner ? (int) $owner->id : null;
+            return $owner && ! $owner->requiresSignupVerification() ? (int) $owner->id : null;
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

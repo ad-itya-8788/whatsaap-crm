@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Conversation extends Model {
     use BelongsToAccount;
     protected $fillable = [
-        'owner_id','user_id','contact_id','status','assigned_agent_id','last_message_text','last_message_at',
+        'owner_id','contact_id','status','assigned_agent_id','last_message_text','last_message_at',
         'unread_count','last_inbound_at','last_reply_at','closed_at','first_inbound_at',
         'ai_autoreply_disabled','ai_reply_count','ai_handoff_summary'
     ];

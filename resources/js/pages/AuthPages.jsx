@@ -8,6 +8,8 @@ import AuthShell from '../components/common/AuthShell.jsx'
 import LoginExperience from '../components/auth/LoginExperience.jsx'
 import { errorMessage } from '../lib/utils.js'
 
+export { SignupVerificationPage, WhatsAppOnboardingPage } from '../components/auth/SignupOnboarding.jsx'
+
 export { FeaturesPage } from '../components/public/FeaturesPage.jsx'
 export { ContactUsPage } from '../components/public/ContactUsPage.jsx'
 export { PrivacyPolicyPage, TermsAndConditionsPage } from '../components/public/PublicLegalPages.jsx'
@@ -64,15 +66,23 @@ export function LoginPage() {
 
 export function RegisterPage() {
   const { register } = useAuth()
-  const [values, setValues] = useState({ name: '', email: '', password: '', password_confirmation: '' })
+  const [values, setValues] = useState({ name: '', business_name: '', email: '', password: '', password_confirmation: '', terms: false })
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
+  const strength = [values.password.length >= 8, /[a-z]/i.test(values.password),
+    /[0-9]/.test(values.password), /[^a-z0-9]/i.test(values.password) || values.password.length >= 12]
+    .filter(Boolean).length
+
   const submit = async (event) => {
     event.preventDefault()
-    setSaving(true)
     setError('')
+    if (values.password !== values.password_confirmation) {
+      setError('Passwords do not match.')
+      return
+    }
+    setSaving(true)
     try {
       await register(values)
       window.location.replace('/')
@@ -92,8 +102,13 @@ export function RegisterPage() {
       <form className="auth-form ping-login-form" onSubmit={submit}>
         {error && <div className="alert alert-error" role="alert">{error}</div>}
         <div className="field">
-          <label className="field-label" htmlFor="register-name">Your name</label>
+          <label className="field-label" htmlFor="register-name">Full name</label>
           <input id="register-name" className="input" type="text" autoComplete="name" maxLength={120} required value={values.name} onChange={(event) => setValues({ ...values, name: event.target.value })} />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="register-business">Business name</label>
+          <input id="register-business" className="input" autoComplete="organization" required maxLength={120}
+            value={values.business_name} onChange={(event) => setValues({ ...values, business_name: event.target.value })} />
         </div>
         <div className="field">
           <label className="field-label" htmlFor="register-email">Email address</label>
@@ -102,15 +117,24 @@ export function RegisterPage() {
         <div className="field">
           <label className="field-label" htmlFor="register-password">Password</label>
           <div className="password-field">
-            <input id="register-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required value={values.password} onChange={(event) => setValues({ ...values, password: event.target.value })} />
+            <input id="register-password" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength={8} maxLength={72} required value={values.password} onChange={(event) => setValues({ ...values, password: event.target.value })} />
             <button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? 'Hide' : 'Show'}</button>
           </div>
         </div>
         <div className="field">
-          <label className="field-label" htmlFor="register-password-confirmation">Confirm password</label>
-          <input id="register-password-confirmation" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required value={values.password_confirmation} onChange={(event) => setValues({ ...values, password_confirmation: event.target.value })} />
+          <label htmlFor="signup-strength">Password strength</label>
+          <meter id="signup-strength" min={0} max={4} value={strength} />
+          <small>Use at least 8 characters, including a letter and a number.</small>
         </div>
-        <button className="button button-primary button-block" disabled={saving}>{saving ? 'Creating account...' : 'Create account'}</button>
+        <div className="field">
+          <label className="field-label" htmlFor="register-password-confirmation">Confirm password</label>
+          <input id="register-password-confirmation" className="input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength={8} maxLength={72} required value={values.password_confirmation} onChange={(event) => setValues({ ...values, password_confirmation: event.target.value })} />
+        </div>
+        <label className="check">
+          <input type="checkbox" required checked={values.terms} onChange={(event) => setValues({ ...values, terms: event.target.checked })} />
+          <span>I accept the <Link href="/terms-and-conditions">Terms</Link> and <Link href="/privacy-policy">Privacy Policy</Link>.</span>
+        </label>
+        <button className="button button-primary button-block" disabled={saving} aria-busy={saving}>{saving ? 'Creating account...' : 'Create account'}</button>
       </form>
     </LoginExperience>
   )

@@ -322,7 +322,6 @@ class ConversationController extends Controller
                 ['contact_id' => $data['contact_id']],
                 [
                     'owner_id' => AccountContext::currentOwnerId(),
-                    'user_id' => $user->id,
                     'status' => 'open',
                     'assigned_agent_id' => $user->isOwner() ? null : $user->id,
                 ],
