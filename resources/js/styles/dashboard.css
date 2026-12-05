@@ -573,9 +573,14 @@ button.dash-row:disabled { cursor: default; }
   animation: spin .8s linear infinite;
 }
 
-.dash-badge .dash-count-spinner { color: #fff; }
 .dash-count-spinner.tone-blue { color: var(--accent-blue); }
 .dash-count-spinner.tone-purple { color: var(--accent-purple); }
+
+.dash-badge .dash-count-spinner {
+  color: #fff;
+  border-color: rgb(0 0 0 / 25%);
+  border-top-color: currentColor;
+}
 
 .dash-page :is(a, button):focus-visible { outline: 2px solid var(--accent-green); outline-offset: -2px; }
 
