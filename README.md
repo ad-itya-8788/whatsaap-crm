@@ -35,12 +35,3 @@ php artisan schedule:work
 ```
 
 Open <http://127.0.0.1:8000>. The queue worker is required for broadcasts and other background jobs. For frontend hot reload, use `npm run dev` instead of `npm run build`.
-
-## Production (Render)
-
-- Deploy using the repository `Dockerfile`. The container starts Apache, the database queue worker, Reverb and scheduled tasks.
-- Set `APP_KEY`, database connection values, Meta credentials and required `MAIL_*` values in Render's environment settings. Never commit secrets.
-- After deploying a release with migrations, run `php artisan migrate --force` in the Render Shell. Back up the database first.
-- Keep the same `APP_KEY` across deployments. Do not run `php artisan key:generate` on an existing production app.
-
-For local mail or environment changes, update `.env` and run `php artisan config:clear`.
