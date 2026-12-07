@@ -292,7 +292,7 @@ class WhatsappWebhookController extends Controller
                 $message = $matchingMessage();
                 if ($message) {
                     $this->statuses->apply($message, $statusData);
-                } else {
+                } elseif (! $this->statuses->applyCorrelated($wamid, $statusData, (int) $config->owner_id, $phoneNumberId)) {
                     $this->statuses->buffer($wamid, $statusData, $phoneNumberId);
                     // The send request may have saved the provider ID while we buffered the event.
                     $message = $matchingMessage();
@@ -300,7 +300,6 @@ class WhatsappWebhookController extends Controller
                         $this->statuses->flushPending($message);
                     }
                 }
-                Log::info('whatsapp.webhook.status_processed', ['event_type' => 'statuses', 'wamid' => $wamid] + $context);
             } catch (\Throwable $error) {
                 $retry = true;
                 $this->logProcessingFailure($error, ['event_type' => 'statuses', 'wamid' => $wamid] + $context);

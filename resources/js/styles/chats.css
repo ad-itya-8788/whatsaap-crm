@@ -628,3 +628,48 @@
 @media (width < 390px) {
   .inbox-workspace .side-panel-tabs > button:not(.icon-button) svg { display: none; }
 }
+
+.message-upload {
+  display: inline-flex;
+  position: relative;
+  width: 24px;
+  height: 24px;
+  color: #128c7e;
+}
+.message-upload-cancel {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.message-upload svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  transform-origin: center;
+  animation: message-upload-spin 900ms linear infinite;
+}
+.message-upload circle:first-child { opacity: .24; }
+.message-upload-arc { stroke-dasharray: 28 100; stroke-linecap: round; transition: stroke-dasharray 120ms linear; }
+.message-upload-file { display: block; overflow-wrap: anywhere; }
+.message .status-read { color: #53bdeb; }
+.message .status-failed,
+.message .status-unconfirmed { color: #ea0038; }
+.message.is-local-send { animation: message-appear 150ms ease-out; }
+.message-meta .status-label svg { animation: message-status-appear 140ms ease-out; }
+.composer-send:active { transform: scale(.94); }
+@keyframes message-upload-spin { to { transform: rotate(360deg); } }
+@keyframes message-status-appear { from { opacity: .4; } to { opacity: 1; } }
+@keyframes message-appear {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .message-upload svg, .message.is-local-send, .message-meta .status-label svg { animation: none; }
+  .message-upload-arc { transition: none; }
+  .composer-send:active { transform: none; }
+}

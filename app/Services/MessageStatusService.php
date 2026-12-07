@@ -16,6 +16,40 @@ class MessageStatusService
 
     public function __construct(private RealtimeBroadcaster $realtime) {}
 
+    public function callbackReference(Message $message): string
+    {
+        $id = (string) $message->id;
+        $signature = hash_hmac('sha256', "whatsapp-message:{$message->owner_id}:{$id}", config('app.key'));
+
+        return "crm:{$id}:{$signature}";
+    }
+
+    public function applyCorrelated(string $wamid, array $statusData, int $ownerId, string $phoneNumberId): bool
+    {
+        $reference = $statusData['biz_opaque_callback_data'] ?? null;
+        if (! is_string($reference) || ! preg_match('/^crm:([1-9][0-9]{0,18}):[a-f0-9]{64}$/D', $reference, $matches)
+            || ! in_array($statusData['status'] ?? null, ['sent', 'delivered', 'read', 'failed'], true)) {
+            return false;
+        }
+
+        return DB::transaction(function () use ($matches, $reference, $wamid, $statusData, $ownerId, $phoneNumberId) {
+            $message = Message::query()->where('owner_id', $ownerId)->lockForUpdate()->find($matches[1]);
+            if (! $message || $message->sender_type === 'customer'
+                || ($message->meta['phone_number_id'] ?? null) !== $phoneNumberId
+                || ! hash_equals($this->callbackReference($message), $reference)
+                || ($message->message_id && $message->message_id !== $wamid)) {
+                return false;
+            }
+
+            if (! $message->message_id) {
+                $message->update(['message_id' => $wamid]);
+            }
+            $this->apply($message, $statusData);
+
+            return true;
+        });
+    }
+
     public function apply(Message $message, array $statusData): void
     {
         try {

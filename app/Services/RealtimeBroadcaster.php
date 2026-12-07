@@ -15,6 +15,7 @@ use App\Events\NotificationCreated;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\Notification;
+use App\Models\Organization;
 use App\Models\User;
 use App\Support\BackendExceptionLog;
 use App\Support\InboxResponseCache;
@@ -41,7 +42,7 @@ class RealtimeBroadcaster
             ));
         } catch (Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
+            return false;
         }
     }
 
@@ -58,7 +59,6 @@ class RealtimeBroadcaster
             ));
         } catch (Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
         }
     }
 
@@ -75,7 +75,6 @@ class RealtimeBroadcaster
             ));
         } catch (Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
         }
     }
 
@@ -98,11 +97,17 @@ class RealtimeBroadcaster
     public function conversationUpdated(Conversation $conversation, array $extraRecipients = []): void
     {
         try {
+            $recipients = $this->recipients($conversation);
             $this->dispatch(new ConversationUpdated(
                 (int) $conversation->owner_id,
                 $this->payload->conversation($conversation),
-                $this->recipients($conversation, $extraRecipients),
+                $recipients,
             ));
+            $removed = User::query()->where('is_active', true)->inWorkspace($conversation->owner_id)
+                ->whereIn('id', array_diff(array_filter($extraRecipients), $recipients))->pluck('id')->all();
+            if ($removed) {
+                $this->dispatch(new ConversationDeleted((int) $conversation->owner_id, $conversation->id, $removed));
+            }
         } catch (Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -173,29 +178,29 @@ class RealtimeBroadcaster
         }
     }
 
-    public function recipients(Conversation $conversation, array $extra = []): array
+    public function recipients(Conversation $conversation): array
     {
         try {
-            $ids = User::query()->where('is_active', true)
-                ->inWorkspace($conversation->owner_id)
-                ->where(fn ($query) => $query
-                    ->whereHas('assignedRole', fn ($role) => $role->where('slug', 'owner'))
-                    ->orWhere(fn ($assigned) => $assigned->whereKey($conversation->assigned_agent_id)
-                        ->whereHas('assignedRole', fn ($role) => $role->whereJsonContains('module_access', 'inbox'))))
-                ->pluck('id')
-                ->all();
-
-            $extra = User::query()->where('is_active', true)
-                ->inWorkspace($conversation->owner_id)
-                ->whereIn('id', array_filter($extra))
-                ->pluck('id')
-                ->all();
-
-            foreach ($extra as $id) {
-                $ids[] = (int) $id;
+            $members = User::query()->where('is_active', true)->inWorkspace($conversation->owner_id)
+                ->with('assignedRole')->get();
+            $owner = $members->find($conversation->owner_id);
+            if (! $owner?->isOwner() || $owner->requiresSignupVerification()) {
+                return [];
             }
 
-            return array_values(array_unique(array_map(fn ($id) => (int) $id, $ids)));
+            $roles = $members->reject(fn (User $user) => $user->isOwner())
+                ->pluck('assignedRole')->filter()->unique('id');
+            $actions = $roles->isEmpty() ? [] : PermissionCatalog::actionsForRoles($roles,
+                Organization::query()->where('owner_user_id', $owner->id)->value('id'));
+
+            return $members->filter(function (User $user) use ($conversation, $actions) {
+                if ($user->isOwner()) {
+                    return $user->hasModuleAccess('inbox');
+                }
+                $inbox = $actions[$user->role_id]['inbox'] ?? [];
+
+                return $inbox === ['view'] || ((int) $conversation->assigned_agent_id === $user->id && in_array('view', $inbox, true));
+            })->pluck('id')->values()->all();
         } catch (Throwable $error) {
             BackendExceptionLog::write($error, __METHOD__);
             Log::warning('realtime.recipients_failed', ['error_type' => $error::class]);

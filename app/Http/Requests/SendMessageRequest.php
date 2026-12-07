@@ -37,7 +37,9 @@ class SendMessageRequest extends FormRequest
                     function (string $attribute, mixed $value, \Closure $fail): void {
                         try {
                             $type = (string) $this->input('content_type');
-                            if (! in_array($type, ['text', 'image', 'video', 'audio', 'document'], true) && is_string($value) && mb_strlen($value) > 1024) {
+                            if ($type === 'audio' && filled($value)) {
+                                $fail('WhatsApp audio does not support captions. Send the text separately.');
+                            } elseif (! in_array($type, ['text', 'image', 'video', 'audio', 'document'], true) && is_string($value) && mb_strlen($value) > 1024) {
                                 $fail('Interactive message text cannot exceed 1024 characters.');
                             } elseif (! in_array($type, ['text', 'interactive'], true) && is_string($value) && mb_strlen($value) > 1024) {
                                 $fail('Attachment captions cannot exceed 1024 characters.');

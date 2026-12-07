@@ -59,7 +59,7 @@ export function sortConversations(conversations, filter = 'all') {
 
 function mergeMessage(previous, row) {
   const merged = { ...previous, ...row }
-  const statusOrder = { sending: 0, queued: 0, pending: 0, sent: 1, failed: 2, delivered: 3, read: 4 }
+  const statusOrder = { uploading: 0, sending: 0, queued: 0, pending: 1, unconfirmed: 1, accepted: 2, sent: 2, failed: 3, delivered: 4, read: 5 }
   if (statusOrder[previous.status] > statusOrder[row.status]) {
     for (const field of ['status', 'provider_timestamp', 'error_code', 'error_title', 'error_details']) {
       merged[field] = previous[field]

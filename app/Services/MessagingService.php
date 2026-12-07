@@ -28,7 +28,7 @@ class MessagingService
         private TemplateHeaderMediaService $templateMedia,
     ) {}
 
-    public function send(Conversation $conversation, array $data, ?int $senderId, ?MessageTemplate $template = null, ?WhatsappConfig $config = null): Message
+    public function send(Conversation $conversation, array $data, ?int $senderId, ?MessageTemplate $template = null, ?WhatsappConfig $config = null, ?\Closure $recordStage = null): Message
     {
         try {
             $ownerId = \App\Support\AccountContext::currentOwnerId();
@@ -36,7 +36,7 @@ class MessagingService
             abort_if($config && (int) $config->owner_id !== $ownerId, 404);
             abort_if($template && (int) $template->owner_id !== $ownerId, 404);
 
-            $conversation->load('contact');
+            $conversation->loadMissing('contact');
 
             $type = $data['content_type'] ?? 'text';
             $senderType = $data['sender_type'] ?? 'agent';
@@ -45,6 +45,11 @@ class MessagingService
             }
             $file = $data['file'] ?? $data['header_file'] ?? $data['header_media_file'] ?? null;
             $enquiry = ($data['meta']['source'] ?? null) === 'api_enquiry';
+            $fileMetadata = $file instanceof UploadedFile ? [
+                'filename' => $file->getClientOriginalName(),
+                'media_type' => $file->getMimeType(),
+                'file_size' => $file->getSize(),
+            ] : [];
             $fileHash = $file instanceof UploadedFile ? hash_file('sha256', $file->getRealPath()) : null;
             $idempotencyKey = $data['idempotency_key'] ?? null;
             $replyTo = null;
@@ -128,8 +133,9 @@ class MessagingService
                 }
             }
 
+            $recordStage?->__invoke('prepare');
             try {
-                $message = DB::transaction(function () use ($conversation, $senderId, $senderType, $type, $data, $idempotencyKey, $idempotencyHash, $replyTo, $config) {
+                $message = DB::transaction(function () use ($conversation, $senderId, $senderType, $type, $data, $idempotencyKey, $idempotencyHash, $replyTo, $config, $fileMetadata) {
                     $message = Message::create([
                         'owner_id' => $conversation->owner_id,
                         'conversation_id' => $conversation->id,
@@ -143,14 +149,18 @@ class MessagingService
                         'reply_to_message_id' => $replyTo?->id,
                         'interactive_reply_id' => $data['interactive_reply_id'] ?? null,
                         'interactive_payload' => $data['interactive_payload'] ?? null,
-                        'meta' => array_merge($data['meta'] ?? [], ['phone_number_id' => (string) $config->phone_number_id]),
-                        'filename' => $data['filename'] ?? null,
+                        'meta' => array_merge($data['meta'] ?? [], [
+                            'phone_number_id' => (string) $config->phone_number_id,
+                            ...isset($fileMetadata['file_size']) ? ['file_size' => $fileMetadata['file_size']] : [],
+                        ]),
+                        'filename' => $fileMetadata['filename'] ?? $data['filename'] ?? null,
+                        'media_type' => $fileMetadata['media_type'] ?? null,
                         'idempotency_key' => $idempotencyKey,
                         'idempotency_hash' => $idempotencyKey ? $idempotencyHash : null,
                     ]);
 
                     $conversation->update([
-                        'last_message_text' => ($data['content_text'] ?? '') ?: (($data['template_name'] ?? '') ?: $this->mediaLabel($type)),
+                        'last_message_text' => ($data['content_text'] ?? '') ?: (($data['template_name'] ?? '') ?: ($fileMetadata['filename'] ?? $this->mediaLabel($type))),
                         'last_message_at' => now(),
                         'last_reply_at' => now(),
                     ]);
@@ -170,18 +180,19 @@ class MessagingService
                 return $this->replay($existing, $conversation, $idempotencyHash);
             }
 
-            $this->realtime->messageCreated($message->fresh());
+            $recordStage?->__invoke('persist');
+            $this->realtime->messageCreated($message, conversation: $conversation);
+            $recordStage?->__invoke('broadcast_created');
 
+            $submitted = false;
             try {
                 $mediaId = null;
                 if ($file instanceof UploadedFile) {
                     $mediaId = $this->meta->uploadMessageMedia($config, $file);
-                    $message->update([
-                        'media_url' => $mediaId,
-                        'media_type' => $file->getMimeType(),
-                        'filename' => $file->getClientOriginalName(),
-                    ]);
-                    $this->realtime->messageUpdated($message->fresh());
+                    $recordStage?->__invoke('meta_upload');
+                    $message->update(['media_url' => $mediaId]);
+                    $this->realtime->messageUpdated($message);
+                    $recordStage?->__invoke('publish_media');
                 }
 
                 if (is_array($data['payload'] ?? null)) {
@@ -237,6 +248,9 @@ class MessagingService
                     $payload['context'] = ['message_id' => $replyTo->message_id];
                 }
 
+                $payload['biz_opaque_callback_data'] = $this->statuses->callbackReference($message);
+                $recordStage?->__invoke('build_payload');
+                $submitted = true;
                 try {
                     $result = $this->meta->sendMessage($config, $phone, $payload);
                 } catch (MetaApiException $rejection) {
@@ -246,14 +260,17 @@ class MessagingService
                         throw $rejection;
                     }
 
+                    $submitted = false;
                     $headerMedia = $this->templateMedia->refreshStored($template, $config, $headerMedia['id']);
                     $payload['template']['components'] = $this->templateBuilder->components($template, $templateParams, $headerMedia);
+                    $submitted = true;
                     $result = $this->meta->sendMessage($config, $phone, $payload);
                 }
+                $recordStage?->__invoke('meta_send');
                 $timestamp = $result['timestamp'] ?? null;
                 $initialStatus = empty($data['track_api_status']) ? null : data_get($result, 'response.messages.0.message_status');
 
-                $message->update([
+                $this->updateBeforeReceipt($message, [
                     'status' => 'sent',
                     'message_id' => $result['wamid'],
                     ...match ($initialStatus) {
@@ -265,16 +282,21 @@ class MessagingService
                         ? Carbon::createFromTimestamp((int) $timestamp)
                         : null,
                 ]);
-                $this->realtime->messageStatusChanged($message->fresh());
+                $this->realtime->messageStatusChanged($message);
+                $recordStage?->__invoke('publish_status');
             } catch (ConnectionException $caughtException) {
                 \App\Support\BackendExceptionLog::write($caughtException, __METHOD__);
-                $message->update([
-                    'status' => 'pending',
-                    'error_title' => 'Delivery unconfirmed',
-                    'error_details' => 'The provider response was not received. Check the message status before retrying.',
-                ]);
+                if (! $this->updateBeforeReceipt($message, [
+                    'status' => $submitted ? 'pending' : 'failed',
+                    'error_title' => $submitted ? 'Delivery unconfirmed' : 'Upload failed',
+                    'error_details' => $submitted
+                        ? 'The provider response was not received. Check the message status before retrying.'
+                        : 'WhatsApp did not confirm the attachment upload. Retry the attachment.',
+                ])) {
+                    return $message;
+                }
 
-                $this->realtime->messageStatusChanged($message->fresh());
+                $this->realtime->messageStatusChanged($message);
 
                 Log::warning('whatsapp.message.outcome_unknown', [
                     'conversation_id' => $conversation->id,
@@ -282,14 +304,14 @@ class MessagingService
                 ]);
 
                 throw new MessagingException(
-                    'WhatsApp did not confirm whether this message was sent. It remains pending; do not retry yet.',
+                    $message->error_details,
                     502,
-                    $message->fresh(),
+                    $message,
                     'temporary_unavailable',
                 );
             } catch (MetaApiException $e) {
                 \App\Support\BackendExceptionLog::write($e, __METHOD__);
-                $status = $e->acceptanceUnknown ? 'pending' : 'failed';
+                $status = $submitted && $e->acceptanceUnknown ? 'pending' : 'failed';
                 $error = $e->getMessage();
                 if ($type === 'template' && $template->mediaHeaderType() && $e->providerCode === 131052) {
                     $error = 'WhatsApp could not download the template header media. Check the public URL or replace the saved header media.';
@@ -306,29 +328,33 @@ class MessagingService
                     $e->acceptanceUnknown || $e->httpStatus >= 500 => 'temporary_unavailable',
                     default => 'meta_error',
                 };
-                $message->update([
+                if (! $this->updateBeforeReceipt($message, [
                     'status' => $status,
                     'error_code' => $e->providerCode ?? $e->httpStatus,
-                    'error_title' => $e->acceptanceUnknown ? 'Delivery unconfirmed' : 'Send failed',
+                    'error_title' => $status === 'pending' ? 'Delivery unconfirmed' : 'Send failed',
                     'error_details' => $error,
-                ]);
-                $this->realtime->messageStatusChanged($message->fresh());
+                ])) {
+                    return $message;
+                }
+                $this->realtime->messageStatusChanged($message);
 
                 throw new MessagingException(
-                    $e->acceptanceUnknown
-                        ? 'WhatsApp did not confirm whether this message was sent. It remains pending; do not retry yet.'
+                    $status === 'pending'
+                        ? 'WhatsApp did not confirm whether this message was sent. Check its status before retrying.'
                         : 'WhatsApp could not send the message: '.$error,
                     502,
                     $message->fresh(),
                     $errorCode,
                 );
             } catch (MessagingException $e) {
-                $message->update([
-                    'status' => 'failed',
-                    'error_title' => 'Send failed',
+                if (! $this->updateBeforeReceipt($message, [
+                    'status' => $submitted ? 'pending' : 'failed',
+                    'error_title' => $submitted ? 'Delivery unconfirmed' : 'Send failed',
                     'error_details' => $e->getMessage(),
-                ]);
-                $this->realtime->messageStatusChanged($message->fresh());
+                ])) {
+                    return $message;
+                }
+                $this->realtime->messageStatusChanged($message);
 
                 throw new MessagingException($e->getMessage(), $e->status, $message->fresh(), $e->errorCode);
             } catch (\Throwable $e) {
@@ -336,12 +362,14 @@ class MessagingService
                 if ($enquiry && isset($result)) {
                     throw $e;
                 }
-                $message->update([
-                    'status' => 'failed',
-                    'error_title' => 'Send failed',
+                if (! $this->updateBeforeReceipt($message, [
+                    'status' => $submitted ? 'pending' : 'failed',
+                    'error_title' => $submitted ? 'Delivery unconfirmed' : 'Send failed',
                     'error_details' => 'An unexpected error occurred while sending.',
-                ]);
-                $this->realtime->messageStatusChanged($message->fresh());
+                ])) {
+                    return $message;
+                }
+                $this->realtime->messageStatusChanged($message);
 
                 throw new MessagingException(
                     'WhatsApp could not send the message.',
@@ -352,12 +380,30 @@ class MessagingService
             }
 
             $this->statuses->flushPending($message);
+            $recordStage?->__invoke('reconcile_receipts');
 
             return $message->refresh();
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    private function updateBeforeReceipt(Message $message, array $attributes): bool
+    {
+        $updated = DB::transaction(function () use ($message, $attributes) {
+            $current = Message::query()->lockForUpdate()->findOrFail($message->id);
+            if ($current->message_id) {
+                return false;
+            }
+
+            $current->update($attributes);
+
+            return true;
+        });
+        $message->refresh();
+
+        return $updated;
     }
 
     private function resolveTemplateHeader(MessageTemplate $template, WhatsappConfig $config, ?UploadedFile $file, array $data): ?array

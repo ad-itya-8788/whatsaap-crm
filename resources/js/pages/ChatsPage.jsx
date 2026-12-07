@@ -170,7 +170,8 @@ export default function ChatsPage() {
   const [draft, setDraft] = useState(() => restoredUi.drafts?.[String(initialSelectedId)] || '')
   const [selectedFile, setSelectedFile] = useState(null)
   const [replyTo, setReplyTo] = useState(null)
-  const [uploadProgress, setUploadProgress] = useState(0)
+  const [outgoing, setOutgoing] = useState({})
+  const [statusCheckAt, setStatusCheckAt] = useState(Date.now)
 
   const [loadingList, setLoadingList] = useState(() => !hasCachedConversationList)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -179,7 +180,6 @@ export default function ChatsPage() {
   const [showScrollToBottom, setShowScrollToBottom] = useState(false)
   const [newMessagesAvailable, setNewMessagesAvailable] = useState(false)
   const [sending, setSending] = useState(false)
-  const [retryingId, setRetryingId] = useState('')
   const [reactingId, setReactingId] = useState(null)
   const [busyAction, setBusyAction] = useState('')
   const [listError, setListError] = useState('')
@@ -200,7 +200,35 @@ export default function ChatsPage() {
   const listRequestSeqRef = useRef(0)
   const listRealtimeChangesRef = useRef(null)
   const threadAbortRef = useRef(null)
-  const sendAttemptRef = useRef(null)
+  const outgoingRef = useRef(new Map())
+  const outgoingScopeRef = useRef(inboxScope)
+  outgoingScopeRef.current = inboxScope
+
+  useEffect(() => {
+    const attempts = outgoingRef.current
+    setOutgoing((current) => {
+      if (Object.values(current).every((attempt) => attempt.scope === inboxScope)) return current
+      return Object.fromEntries(Object.entries(current).filter(([, attempt]) => attempt.scope === inboxScope))
+    })
+    return () => {
+      for (const [key, attempt] of attempts) {
+        if (attempt.scope !== inboxScope) continue
+        if (attempt.preview) URL.revokeObjectURL(attempt.preview)
+        attempts.delete(key)
+      }
+    }
+  }, [inboxScope])
+  const forgetAttempt = useCallback((attempt) => {
+    const key = attempt.message.idempotency_key
+    if (outgoingRef.current.get(key) !== attempt) return
+    outgoingRef.current.delete(key)
+    if (attempt.preview) URL.revokeObjectURL(attempt.preview)
+    setOutgoing((current) => {
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+  }, [])
   const richSendAttemptRef = useRef(null)
   const selectedIdRef = useRef(selectedId)
   const messagesConversationRef = useRef(selectedId)
@@ -213,6 +241,7 @@ export default function ChatsPage() {
   )
   const scrollRestoreRef = useRef(null)
   const scrollToBottomRef = useRef(true)
+  const smoothSendScrollRef = useRef(false)
   const statusFilterRef = useRef(statusFilter)
   const assigneeFilterRef = useRef(assigneeFilter)
   const debouncedQueryRef = useRef(debouncedQuery)
@@ -258,7 +287,65 @@ export default function ChatsPage() {
   const windowOpen = Date.now() - Date.parse(selected?.last_inbound_at) < 24 * 60 * 60 * 1000
   const contactTags = selected?.contact?.tags || []
 
-  const mediaItems = useMemo(() => messages.map(mediaItem).filter(Boolean), [messages])
+  const visibleMessages = useMemo(() => {
+    const rows = Object.values(outgoing).filter(({ scope, message }) =>
+      scope === inboxScope && String(message.conversation_id) === String(selectedId)
+      && (!debouncedMessageSearch || [message.content_text, message.filename].some((value) =>
+        String(value || '').toLowerCase().includes(debouncedMessageSearch.toLowerCase()))))
+    const local = rows.map(({ message }) => message)
+    const active = new Map(rows.map((entry) => [entry.message.idempotency_key, entry]))
+    const persisted = messages.filter((message) => !message.conversation_id || String(message.conversation_id) === String(selectedId))
+    const combined = local.length ? mergeMessageList(local, persisted) : persisted
+    return combined.map((message) => {
+      const attempt = active.get(message.idempotency_key)
+      if (!attempt) {
+        const stale = message.sender_type !== 'customer' && !message.message_id
+          && ['sending', 'pending', 'queued'].includes(message.status)
+          && (message.error_title || statusCheckAt - Date.parse(message.created_at) >= 120_000)
+        return stale ? { ...message, status: 'unconfirmed', error_details: message.error_details || 'Waiting for WhatsApp confirmation.' } : message
+      }
+      return {
+        ...message,
+        ...(!message.media_url && attempt.preview ? { local_media_url: attempt.preview } : {}),
+        ...(attempt.message.status === 'uploading' && String(message.id).startsWith('tmp-')
+          && ['uploading', 'sending'].includes(message.status)
+          ? { status: 'uploading', upload_progress: attempt.message.upload_progress } : {}),
+        ...(attempt.message.status === 'unconfirmed' && ['sending', 'pending'].includes(message.status)
+          ? { status: 'unconfirmed', error_details: attempt.message.error_details, can_resume: true } : {}),
+        ...(message.status === 'unconfirmed' ? { can_resume: true } : {}),
+      }
+    })
+  }, [outgoing, messages, selectedId, inboxScope, debouncedMessageSearch, statusCheckAt])
+  useEffect(() => {
+    for (const message of messages) {
+      const attempt = outgoingRef.current.get(message.idempotency_key)
+      if (attempt?.scope === inboxScope && !attempt.inFlight && ['sent', 'delivered', 'read'].includes(message.status)) {
+        forgetAttempt(attempt)
+      }
+    }
+  }, [forgetAttempt, inboxScope, messages, outgoing])
+  useEffect(() => {
+    const oldestDeadline = messages.reduce((deadline, message) => {
+      const expiry = Date.parse(message.created_at) + 120_000
+      return !message.message_id && ['sending', 'pending', 'queued'].includes(message.status) && expiry > statusCheckAt
+        ? Math.min(deadline, expiry) : deadline
+    }, Infinity)
+    if (!Number.isFinite(oldestDeadline)) return
+    const timer = window.setTimeout(() => setStatusCheckAt(Date.now()), Math.max(0, oldestDeadline - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [messages, statusCheckAt])
+  const mediaItems = useMemo(() => visibleMessages.map(mediaItem).filter(Boolean), [visibleMessages])
+  const inboxConversations = useMemo(() => {
+    const recent = new Map(conversations.map((conversation) => [String(conversation.id), conversation]))
+    for (const { scope, message } of Object.values(outgoing)) {
+      const id = String(message.conversation_id)
+      const conversation = recent.get(id)
+      if (scope !== inboxScope || !conversation
+        || Date.parse(message.created_at) < (Date.parse(conversation.last_message_at) || 0)) continue
+      recent.set(id, { ...conversation, last_message_text: messagePreview(message), last_message_at: message.created_at })
+    }
+    return sortConversations([...recent.values()], statusFilter)
+  }, [conversations, outgoing, inboxScope, statusFilter])
 
   const loadConversations = useCallback(async (page = 1, append = false, background = false) => {
     if (listAbortRef.current && background) return false
@@ -573,7 +660,8 @@ export default function ChatsPage() {
     setMessages((current) => {
       if (conversationId && String(conversationId) !== String(selectedIdRef.current)) return current
       const matching = existingOnly || messageSearchRef.current
-        ? rows.filter((row) => current.some((message) => String(message.id) === String(row.id)
+        ? rows.filter((row) => outgoingRef.current.has(row.idempotency_key)
+          || current.some((message) => String(message.id) === String(row.id)
           || (row.idempotency_key && row.idempotency_key === message.idempotency_key))
           || (!existingOnly && [row.content_text, row.filename, row.template_name].some((value) => String(value || '').toLowerCase().includes(messageSearchRef.current.toLowerCase()))))
         : rows
@@ -584,7 +672,7 @@ export default function ChatsPage() {
     })
   }, [])
 
-  const applyConversations = useCallback((incoming) => {
+  const applyConversations = useCallback((incoming, preserveLatest = false) => {
     const rows = Array.isArray(incoming) ? incoming : [incoming]
     if (!rows.length) return
 
@@ -600,7 +688,9 @@ export default function ChatsPage() {
         if (!row?.id) return
         const id = String(row.id)
         const previous = next.find((item) => String(item.id) === id)
-        const merged = previous ? mergeConversations([previous], [row])[0] : row
+        const stalePreview = preserveLatest && Date.parse(row.last_message_at) < Date.parse(previous?.last_message_at)
+        const update = stalePreview ? { ...row, last_message_at: previous.last_message_at, last_message_text: previous.last_message_text } : row
+        const merged = previous ? mergeConversations([previous], [update])[0] : update
         const visible = conversationMatchesFilters(
           merged,
           statusFilterRef.current,
@@ -966,7 +1056,7 @@ export default function ChatsPage() {
       }
       if (payload?.message) applyMessages(payload.message, false, isActiveConversation && isNearBottom)
       if (payload?.conversation) {
-        applyConversations(payload.conversation)
+        applyConversations(payload.conversation, true)
         if (payload.message.sender_type === 'customer') markIncomingRead(payload.conversation)
       } else {
         void recoverRealtime()
@@ -1031,9 +1121,9 @@ export default function ChatsPage() {
     const recoverVisible = () => {
       if (document.visibilityState === 'visible') void recoverRealtime()
     }
-    const needsPolling = !realtimeConnected || pollWorkspaceInbox
-    if (needsPolling) recoverVisible()
-    const timer = needsPolling ? window.setInterval(recoverVisible, 5_000) : null
+    const pollDelay = !realtimeConnected || pollWorkspaceInbox ? 5_000 : 15_000
+    if (!realtimeConnected || pollWorkspaceInbox) recoverVisible()
+    const timer = window.setInterval(recoverVisible, pollDelay)
     document.addEventListener('visibilitychange', recoverVisible)
     return () => {
       window.clearInterval(timer)
@@ -1056,14 +1146,20 @@ export default function ChatsPage() {
       node.scrollTop = top + node.scrollHeight - height
       scrollRestoreRef.current = null
     } else if (scrollToBottomRef.current) {
-      node.scrollTop = node.scrollHeight
+      if (smoothSendScrollRef.current && node.scrollTo
+        && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
+      } else {
+        node.scrollTop = node.scrollHeight
+      }
       scrollToBottomRef.current = false
     }
+    smoothSendScrollRef.current = false
     const nearBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 120
     nearBottomRef.current = nearBottom
     if (nearBottom) setNewMessagesAvailable(false)
     setShowScrollToBottom(!nearBottom)
-  }, [messages, loadingMessages, selectedId, selectedConversation])
+  }, [visibleMessages, loadingMessages, selectedId, selectedConversation])
 
   useEffect(() => {
     const node = threadRef.current
@@ -1145,7 +1241,7 @@ export default function ChatsPage() {
   const scrollToLatest = () => {
     const node = threadRef.current
     if (!node) return
-    node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
+    node.scrollTo({ top: node.scrollHeight, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     nearBottomRef.current = true
     setShowScrollToBottom(false)
     setNewMessagesAvailable(false)
@@ -1334,108 +1430,153 @@ export default function ChatsPage() {
     toast.info('Conversation refreshed.')
   }
 
-  const send = async (event) => {
-    if (event?.preventDefault) event.preventDefault()
-    const text = draft.trim()
-    if ((!text && !selectedFile) || !selectedId || sending) return
-    const conversationId = selectedId
-    setSending(true)
-    setThreadError('')
-    setUploadProgress(0)
-    const signature = `${conversationId}|${text}|${selectedFile?.name || ''}|${selectedFile?.size || ''}|${replyTo?.id || ''}`
-    if (sendAttemptRef.current?.signature !== signature) {
-      sendAttemptRef.current = { signature, key: createIdempotencyKey() }
-    }
-    const idempotencyKey = sendAttemptRef.current.key
-    const optimistic = {
-      id: `tmp-${idempotencyKey}`,
-      conversation_id: Number(conversationId),
-      sender_type: 'agent',
-      sender_id: user?.id,
-      content_type: selectedFile ? fileType(selectedFile) : 'text',
-      content_text: text || null,
-      filename: selectedFile?.name || null,
-      media_type: selectedFile?.type || null,
-      media_url: null,
-      status: 'sending',
-      created_at: new Date().toISOString(),
-      provider_timestamp: null,
-      reactions: [],
-      idempotency_key: idempotencyKey,
-      reply_to_message_id: replyTo?.id || null,
-      replyTo: replyTo ? {
-        id: replyTo.id,
-        content_text: messageText(replyTo),
-        sender_type: replyTo.sender_type,
-        content_type: replyTo.content_type,
-        filename: replyTo.filename,
-      } : null,
-    }
-    applyMessages([optimistic], false, true)
-    applyConversations([{
-      id: Number(conversationId),
-      last_message_text: messagePreview(optimistic),
-      last_message_at: optimistic.created_at,
-      last_reply_at: optimistic.created_at,
-    }])
+  const publishAttempt = (attempt, patch) => {
+    const key = attempt.message.idempotency_key
+    if (outgoingScopeRef.current !== attempt.scope || outgoingRef.current.get(key) !== attempt) return false
+    attempt.message = { ...attempt.message, ...patch }
+    const snapshot = { scope: attempt.scope, message: attempt.message, preview: attempt.preview }
+    setOutgoing((current) => ({ ...current, [key]: snapshot }))
+    return true
+  }
 
-    const finishSend = (saved) => {
-      sendAttemptRef.current = null
-      applyMessages([saved], false, true)
-      const activityAt = saved?.created_at
-      applyConversations([{
-        id: Number(conversationId),
-        last_message_text: messagePreview(saved),
-        last_message_at: activityAt,
-        last_reply_at: activityAt,
-      }])
-      changeDraft('')
-      setSelectedFile(null)
-      setReplyTo(null)
-      setUploadProgress(100)
-      if (saved?.status !== 'failed') toast.success('Message sent successfully.')
+  const submitAttempt = async (attempt) => {
+    if (attempt.inFlight) return
+    const { file, payload, scope } = attempt
+    const { conversation_id: conversationId, idempotency_key: key } = attempt.message
+    if (!publishAttempt(attempt, { status: file ? 'uploading' : 'sending', upload_progress: null, error_details: null })) return
+    attempt.inFlight = true
+    const controller = new AbortController()
+    attempt.controller = controller
+
+    const reconcile = (saved) => {
+      if (!saved?.id || !publishAttempt(attempt, saved)) return
+      applyInboxRealtimeEvent(scope, 'message.updated', { message: saved }, user)
+      applyMessages(saved)
+      const persisted = getInboxMessages(scope, conversationId)?.messages
+      if (['sent', 'delivered', 'read'].includes(saved.status)
+        && (String(selectedIdRef.current) === String(conversationId)
+          || persisted?.some((row) => row.idempotency_key === key))) {
+        forgetAttempt(attempt)
+      } else if (['sent', 'delivered', 'read'].includes(saved.status) && saved.media_url && attempt.preview) {
+        URL.revokeObjectURL(attempt.preview)
+        attempt.preview = null
+        attempt.file = null
+        publishAttempt(attempt, {})
+      }
     }
 
     try {
-      if (selectedFile) {
-        const payload = new FormData()
-        payload.append('content_type', fileType(selectedFile))
-        payload.append('file', selectedFile)
-        if (text) payload.append('content_text', text)
-        if (replyTo?.id) payload.append('reply_to_message_id', replyTo.id)
-        payload.append('idempotency_key', idempotencyKey)
-        const { data } = await api.post(`/api/app/conversations/${conversationId}/messages`, payload, {
-          onUploadProgress: (progressEvent) => {
-            if (progressEvent.total) setUploadProgress(Math.round((progressEvent.loaded * 100) / progressEvent.total))
-          },
-        })
-        finishSend(data)
-      } else {
-        const { data } = await api.post(`/api/app/conversations/${conversationId}/messages`, {
-          content_type: 'text',
-          content_text: text,
-          ...(replyTo?.id ? { reply_to_message_id: replyTo.id } : {}),
-          idempotency_key: idempotencyKey,
-        })
-        finishSend(data)
+      let body = { ...payload, idempotency_key: key }
+      if (file) {
+        body = new FormData()
+        Object.entries({ ...payload, idempotency_key: key, file }).forEach(([field, value]) => body.append(field, value))
+      }
+      const { data } = await api.post('/api/app/conversations/' + conversationId + '/messages', body, {
+        signal: controller.signal,
+        timeout: file ? 240_000 : 45_000,
+        ...(file ? { onUploadProgress: ({ loaded, total }) => {
+          if (!attempt.inFlight || attempt.message.status !== 'uploading' || !total) return
+          publishAttempt(attempt, loaded >= total
+            ? { status: 'sending', upload_progress: null }
+            : { upload_progress: loaded / total })
+        } } : {}),
+      })
+      reconcile(data)
+      if (['sending', 'pending'].includes(data.status)) {
+        publishAttempt(attempt, { status: 'unconfirmed', error_details: data.error_details || 'Waiting for WhatsApp confirmation.' })
       }
     } catch (requestError) {
-      const failed = requestError.response?.data?.data
-      if (failed?.id) applyMessages([failed])
-      else failOptimisticMessage(optimistic.id)
-      // If the network outcome is unknown, keep the idempotency key so the
-      // next retry replays the same attempt instead of sending twice.
-      if (requestError.response || failed) sendAttemptRef.current = null
-      const message = errorMessage(requestError, 'Unable to send message. Please try again.')
-      setThreadError(message)
-      toast.error(message)
+      const saved = requestError.response?.data?.data
+      if (saved?.id) reconcile(saved)
+      const uncertain = saved ? ['pending', 'sending'].includes(saved.status)
+        : !requestError.response || requestError.response.status >= 500 || requestError.response.status === 409
+      const detail = controller.signal.aborted
+        ? 'Upload stopped in this browser. WhatsApp delivery is unconfirmed.'
+        : uncertain
+        ? 'Delivery is unconfirmed. Check or resume the same send safely.'
+        : errorMessage(requestError, 'Unable to send message. Please try again.')
+      if (publishAttempt(attempt, { status: uncertain ? 'unconfirmed' : 'failed', error_details: detail })) {
+        toast.error(detail)
+        if (uncertain) void recoverRealtime()
+      }
     } finally {
-      setSending(false)
-      window.setTimeout(() => setUploadProgress(0), 600)
+      attempt.inFlight = false
+      attempt.controller = null
     }
   }
 
+  const startSend = (conversationId, payload, file, quote) => {
+    const key = createIdempotencyKey()
+    const message = {
+      id: 'tmp-' + key,
+      conversation_id: Number(conversationId),
+      sender_type: 'agent',
+      sender_id: user?.id,
+      content_type: payload.content_type,
+      content_text: payload.content_text || null,
+      filename: file?.name || null,
+      media_type: file?.type || null,
+      meta: file ? { file_size: file.size } : null,
+      created_at: new Date().toISOString(),
+      reactions: [],
+      idempotency_key: key,
+      reply_to_message_id: payload.reply_to_message_id || null,
+      reply_to: quote,
+    }
+    const attempt = { scope: inboxScope, message, file, payload, preview: file ? URL.createObjectURL(file) : null }
+    outgoingRef.current.set(key, attempt)
+    smoothSendScrollRef.current = true
+    scrollToBottomRef.current = true
+    applyConversations([{
+      id: Number(conversationId),
+      last_message_text: messagePreview(message),
+      last_message_at: message.created_at,
+      last_reply_at: message.created_at,
+    }])
+    void submitAttempt(attempt)
+  }
+
+  const send = (event) => {
+    event?.preventDefault()
+    const text = draft.trim()
+    if ((!text && !selectedFile) || !selectedId || !canSend || !windowOpen) return
+    if (Array.from(text).length > (selectedFile ? 1024 : 4096)) {
+      toast.error(selectedFile ? 'Attachment captions can contain up to 1024 characters.' : 'Messages can contain up to 4096 characters.')
+      return
+    }
+    const file = selectedFile
+    const quote = replyTo
+    if (text && file && fileType(file) === 'audio') {
+      toast.error('WhatsApp audio does not support captions. Send the text separately.')
+      return
+    }
+    const payload = {
+      content_type: file ? fileType(file) : 'text',
+      ...(text ? { content_text: text } : {}),
+      ...(quote?.id ? { reply_to_message_id: quote.id } : {}),
+    }
+    changeDraft('')
+    setSelectedFile(null)
+    setReplyTo(null)
+    startSend(selectedId, payload, file, quote)
+  }
+
   const retryMessage = async (message) => {
+    const attempt = outgoingRef.current.get(message.idempotency_key)
+    if (attempt?.scope === inboxScope) {
+      if (attempt.inFlight) return
+      if (message.status === 'unconfirmed') {
+        await submitAttempt(attempt)
+      } else {
+        forgetAttempt(attempt)
+        startSend(message.conversation_id, attempt.payload, attempt.file, message.reply_to || message.replyTo)
+      }
+      return
+    }
+    if (message.status === 'unconfirmed') {
+      await recoverRealtime()
+      return
+    }
     if (message.content_type === 'template') {
       toast.info('Open the template picker to send this template again.')
       return
@@ -1445,52 +1586,19 @@ export default function ChatsPage() {
       return
     }
     const text = messageText(message)
-    if (message?.media_url) {
+    const quote = message.reply_to || message.replyTo
+    if (['image', 'video', 'audio', 'document'].includes(message.content_type)) {
       toast.info('Select the attachment again to retry this media message.')
       changeDraft(text)
+      setReplyTo(quote || null)
       return
     }
-    if (!text || !selectedId) return
-    const conversationId = selectedId
-    const key = createIdempotencyKey()
-    const optimistic = {
-      id: `tmp-${key}`,
-      conversation_id: Number(conversationId),
-      sender_type: 'agent',
-      sender_id: user?.id,
+    if (!text) return
+    startSend(message.conversation_id, {
       content_type: 'text',
       content_text: text,
-      status: 'sending',
-      created_at: new Date().toISOString(),
-      reactions: [],
-      idempotency_key: key,
-    }
-    removeMessageItems(message.id)
-    applyMessages([optimistic], false, true)
-    applyConversations([{
-      id: Number(conversationId),
-      last_message_text: messagePreview(optimistic),
-      last_message_at: optimistic.created_at,
-      last_reply_at: optimistic.created_at,
-    }])
-    setRetryingId(String(optimistic.id))
-    try {
-      const { data } = await api.post(`/api/app/conversations/${conversationId}/messages`, {
-        content_type: 'text',
-        content_text: text,
-        idempotency_key: key,
-      })
-      applyMessages([data], false, true)
-      const activityAt = data?.created_at
-      applyConversations([{ id: Number(conversationId), last_message_text: messagePreview(data), last_message_at: activityAt, last_reply_at: activityAt }])
-    } catch (requestError) {
-      const failed = requestError.response?.data?.data
-      if (failed?.id) applyMessages([failed])
-      else failOptimisticMessage(optimistic.id)
-      toast.error(errorMessage(requestError, 'Retry failed.'))
-    } finally {
-      setRetryingId('')
-    }
+      ...(message.reply_to_message_id ? { reply_to_message_id: message.reply_to_message_id } : {}),
+    }, null, quote)
   }
 
   const sendRichMessage = async (signature, buildPayload) => {
@@ -1577,20 +1685,21 @@ export default function ChatsPage() {
     }
   }
 
-  const openMediaViewer = (index) => setMediaViewer({ items: mediaItems, index })
+  const openMediaViewer = (index) => setMediaViewer(mediaItems[index]?.id || null)
+  const mediaViewerIndex = mediaViewer ? mediaItems.findIndex(({ id }) => id === mediaViewer) : -1
 
   const unreadSeparatorIndex = useMemo(() => {
     const unread = Number(selected?.unread_count || 0)
-    if (!unread || messageCursor.hasMore || !messages.length) return -1
+    if (!unread || messageCursor.hasMore || !visibleMessages.length) return -1
     let seen = 0
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      if (isIncoming(messages[index])) {
+    for (let index = visibleMessages.length - 1; index >= 0; index -= 1) {
+      if (isIncoming(visibleMessages[index])) {
         seen += 1
         if (seen === unread) return index
       }
     }
     return -1
-  }, [selected?.unread_count, messageCursor.hasMore, messages])
+  }, [selected?.unread_count, messageCursor.hasMore, visibleMessages])
 
   const selectedName = selected?.contact?.name || selected?.contact?.phone || 'Conversation'
   const selectedTagIds = contactTags.map((tag) => Number(tag.id))
@@ -1637,7 +1746,7 @@ export default function ChatsPage() {
     <div className={`chats-shell inbox-workspace${selected ? ' has-contact' : ''}${mobileView === 'thread' ? ' is-thread' : ''}`}>
       <ConversationList
         total={Math.max(pagination.total, conversations.length)}
-        conversations={conversations}
+        conversations={inboxConversations}
         agents={agents}
         selectedId={selectedId}
         listScrollTop={listScrollTop}
@@ -1758,12 +1867,12 @@ export default function ChatsPage() {
                 </div>
               )}
               {threadError && <div className="alert alert-error alert-inline thread-error"><span>{threadError}</span><button type="button" className="button button-sm button-secondary" onClick={() => loadMessages(selectedId)}>Retry</button></div>}
-              {!loadingMessages && !threadError && !messages.length && <div className="thread-empty"><Icon name="chat" size={28} /><span>{debouncedMessageSearch ? 'No messages match this search.' : 'No messages yet.'}</span></div>}
-              {messages.map((message, index) => {
+              {!loadingMessages && !threadError && !visibleMessages.length && <div className="thread-empty"><Icon name="chat" size={28} /><span>{debouncedMessageSearch ? 'No messages match this search.' : 'No messages yet.'}</span></div>}
+              {visibleMessages.map((message, index) => {
                 const incoming = isIncoming(message)
                 const currentDate = messageDate(message)
-                const previousDate = messageDate(messages[index - 1])
-                const previous = messages[index - 1]
+                const previousDate = messageDate(visibleMessages[index - 1])
+                const previous = visibleMessages[index - 1]
                 const grouped = previous && currentDate === messageDate(previous) && isIncoming(previous) === incoming
                   && Math.abs(new Date(message.provider_timestamp || message.created_at).getTime() - new Date(previous.provider_timestamp || previous.created_at).getTime()) < 5 * 60 * 1000
                 return (
@@ -1776,12 +1885,14 @@ export default function ChatsPage() {
                       incoming={incoming}
                       mediaItems={mediaItems}
                       onOpenMedia={openMediaViewer}
-                      onReply={canSend ? setReplyTo : undefined}
+                      onReply={canSend && !String(message.id).startsWith('tmp-') ? setReplyTo : undefined}
                       onRetry={canSend ? retryMessage : undefined}
+                      onCancelUpload={message.status === 'uploading' && canSend
+                        ? () => outgoingRef.current.get(message.idempotency_key)?.controller?.abort()
+                        : undefined}
                       onReact={canSend && reactingId == null && message.message_id ? reactToMessage : undefined}
-                      onDelete={canDelete ? setMessageToDelete : undefined}
+                      onDelete={canDelete && !String(message.id).startsWith('tmp-') ? setMessageToDelete : undefined}
                       reactions={message.reactions}
-                      retrying={retryingId === String(message.id)}
                       grouped={grouped}
                     />
                   </Fragment>
@@ -1807,7 +1918,6 @@ export default function ChatsPage() {
               file={selectedFile}
               onFileSelect={setSelectedFile}
               onFileRemove={() => setSelectedFile(null)}
-              uploadProgress={uploadProgress}
               quickReplies={quickReplies}
               conversationId={selectedId}
               windowOpen={windowOpen}
@@ -1904,11 +2014,11 @@ export default function ChatsPage() {
         </aside>
       )}
 
-      {mediaViewer && (
+      {mediaViewerIndex >= 0 && (
         <MediaViewer
-          items={mediaViewer.items}
-          index={mediaViewer.index}
-          onIndexChange={(index) => setMediaViewer((current) => ({ ...current, index }))}
+          items={mediaItems}
+          index={mediaViewerIndex}
+          onIndexChange={openMediaViewer}
           onClose={() => setMediaViewer(null)}
         />
       )}

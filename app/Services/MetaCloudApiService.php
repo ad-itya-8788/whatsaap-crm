@@ -1316,7 +1316,8 @@ class MetaCloudApiService
             $media = ['id' => $mediaId];
             if ($type === 'document') {
                 $media['filename'] = $filename;
-            } elseif ($caption !== null && $caption !== '') {
+            }
+            if ($type !== 'audio' && $caption !== null && $caption !== '') {
                 $media['caption'] = $caption;
             }
             if ($type === 'audio' && $mimeType && str_starts_with(strtolower($mimeType), 'audio/ogg')) {

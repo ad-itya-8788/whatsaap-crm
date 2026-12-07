@@ -77,17 +77,25 @@ class MessageController extends Controller
     public function store(SendMessageRequest $request, Conversation $conversation): JsonResponse
     {
         try {
+            $startedAt = hrtime(true);
+            $timings = [];
+            $record = static function (string $stage) use (&$startedAt, &$timings): void {
+                $finishedAt = hrtime(true);
+                $timings[] = $stage.';dur='.number_format(($finishedAt - $startedAt) / 1_000_000, 2, '.', '');
+                $startedAt = $finishedAt;
+            };
             try {
-                $message = $this->messaging->send($conversation, $request->validated(), $request->user()->id);
+                $message = $this->messaging->send($conversation, $request->validated(), $request->user()->id, recordStage: $record);
             } catch (MessagingException $e) {
                 \App\Support\BackendExceptionLog::write($e, __METHOD__);
                 return response()->json([
                     'message' => $e->getMessage(),
                     'data' => $e->failedMessage,
-                ], $e->status);
+                ], $e->status)->header('Server-Timing', implode(', ', $timings));
             }
 
-            return response()->json($message, $message->wasRecentlyCreated ? 201 : 200);
+            return response()->json($message, $message->wasRecentlyCreated ? 201 : 200)
+                ->header('Server-Timing', implode(', ', $timings));
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

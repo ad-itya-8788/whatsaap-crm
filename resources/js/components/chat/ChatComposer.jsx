@@ -74,7 +74,6 @@ function ConversationComposer({
   file = null,
   onFileSelect,
   onFileRemove,
-  uploadProgress = 0,
   quickReplies = [],
   conversationId = null,
   windowOpen = true,
@@ -352,9 +351,7 @@ function ConversationComposer({
           <button type="button" className="icon-button" onClick={onFileRemove} aria-label="Remove attachment" title="Remove attachment"><Icon name="close" size={16} /></button>
         </div>
       )}
-      {uploadProgress > 0 && uploadProgress < 100 && (
-        <div className="upload-progress"><span style={{ width: `${uploadProgress}%` }} /></div>
-      )}
+
       {recording && (
         <div className="recording-bar">
           <Icon name="mic" size={16} /> Recording {recordSeconds}s

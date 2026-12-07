@@ -115,22 +115,40 @@ function AudioMessage({ src, name, mediaId, onOpenMedia }) {
   )
 }
 
-function MessageStatus({ status, meta }) {
+function UploadProgress({ progress, onCancel }) {
+  const measurable = Number.isFinite(progress)
+  return (
+    <span className="message-upload">
+      <span role="progressbar" aria-label="Uploading attachment"
+        aria-valuenow={measurable ? Math.round(progress * 100) : undefined}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <circle className="message-upload-arc" cx="12" cy="12" r="9" pathLength="100"
+            style={{ strokeDasharray: measurable ? (progress * 100) + ' 100' : undefined }} />
+        </svg>
+      </span>
+      {onCancel && <button className="message-upload-cancel" type="button"
+        aria-label="Stop upload" title="Stop upload" onClick={onCancel}><Icon name="close" size={10} /></button>}
+    </span>
+  )
+}
+
+function MessageStatus({ status, meta, error, processingMedia }) {
   const value = String(status || '').toLowerCase()
-  const icons = { failed: 'alert', pending: 'clock', queued: 'clock', sending: 'clock', sent: 'check', delivered: 'checks', read: 'checks' }
-  const labels = { failed: 'Failed', pending: 'Pending', queued: 'Queued', sending: 'Sending', sent: 'Sent', delivered: 'Delivered', read: 'Read' }
+  const icons = { unconfirmed: 'alert', accepted: 'check', failed: 'alert', pending: 'clock', queued: 'clock', sending: 'clock', sent: 'check', delivered: 'checks', read: 'checks' }
+  const labels = { unconfirmed: 'Delivery unconfirmed', accepted: 'Accepted by WhatsApp', failed: 'Failed', pending: 'Pending', queued: 'Queued', sending: processingMedia ? 'Uploading attachment to WhatsApp' : 'Submitting to WhatsApp', sent: 'Sent', delivered: 'Delivered', read: 'Read' }
   const icon = icons[value]
   if (!icon) return null
   const timestamp = meta?.[`${value}_at`]
   const label = timestamp ? `${labels[value]} · ${new Date(timestamp).toLocaleString()}` : labels[value]
   return (
-    <span className={`status-label status-${value}`} title={label} aria-label={label} role="img">
-      <Icon name={icon} size={value === 'failed' ? 14 : 15} />
+    <span className={`status-label status-${value}`} title={error || label} aria-label={label} role="img">
+      <Icon key={value} name={icon} size={value === 'failed' ? 14 : 15} />
     </span>
   )
 }
 
-export default function MessageBubble({ message, incoming, mediaItems = [], onOpenMedia, onReply, onRetry, onReact, onDelete, reactions = [], retrying = false, grouped = false }) {
+export default function MessageBubble({ message, incoming, mediaItems = [], onOpenMedia, onReply, onRetry, onCancelUpload, onReact, onDelete, reactions = [], retrying = false, grouped = false }) {
   const toast = useToast()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
@@ -188,15 +206,27 @@ export default function MessageBubble({ message, incoming, mediaItems = [], onOp
     }
   }
 
-  const canRetry = failed && !incoming && Boolean(onRetry) && message?.content_type !== 'template'
+  const canRetry = (failed || message?.status === 'unconfirmed') && !incoming && Boolean(onRetry) && message?.content_type !== 'template'
 
   return (
-    <div className={`message${incoming ? ' in' : ' out'}${failed ? ' is-failed' : ''}${grouped ? ' is-grouped' : ''}`}>
+    <div className={`message${incoming ? ' in' : ' out'}${!incoming && String(message.id).startsWith('tmp-') ? ' is-local-send' : ''}${failed ? ' is-failed' : ''}${grouped ? ' is-grouped' : ''}`}>
       {quote && (
         <div className="message-quote">
           <strong>{quote.sender_type === 'agent' ? 'You' : 'Contact'}</strong>
           <span>{messageText(quote) || quote.filename || 'Attachment'}</span>
         </div>
+      )}
+      {!item && ['image', 'video', 'audio', 'document'].includes(message.content_type) && (
+        <div className="message-file">
+          <Icon name="file" size={20} />
+          <div className="message-file-info">
+            <span>{message.filename || 'Attachment'}</span>
+            <small>{message.meta?.file_size ? fileSize(message.meta.file_size) : 'Preview unavailable'}</small>
+          </div>
+        </div>
+      )}
+      {item && mediaType !== 'document' && message.local_media_url && (
+        <small className="message-upload-file">{item.name} ? {fileSize(message.meta?.file_size)}</small>
       )}
       {item && mediaType === 'image' && (
         <button type="button" className="message-media-button" onClick={openMedia} aria-label="Open image">
@@ -209,7 +239,7 @@ export default function MessageBubble({ message, incoming, mediaItems = [], onOp
           <button type="button" className="message-media-open" onClick={openMedia}>Open in viewer</button>
         </div>
       )}
-      {item && mediaType === 'audio' && <AudioMessage src={item.src} name={item.name} mediaId={item.id} onOpenMedia={onOpenMedia} />}
+      {item && mediaType === 'audio' && <AudioMessage src={item.src} name={item.name} mediaId={item.id} onOpenMedia={openMedia} />}
       {item && mediaType === 'document' && (
         <div className={`message-file${item.mime === 'application/pdf' || /\.pdf$/i.test(item.name) ? ' is-pdf' : ''}`}>
           <Icon name="file" size={20} />
@@ -249,13 +279,19 @@ export default function MessageBubble({ message, incoming, mediaItems = [], onOp
           </div>
         </div>
       )}
+      {message.status === 'unconfirmed' && <small className="message-upload-file">{errorDetails}</small>}
       <div className="message-meta">
         {!incoming && message?.ai_generated && <span title="Generated by the AI assistant">AI</span>}
         <span>{formatTime(message?.provider_timestamp || message?.created_at)}</span>
-        {!incoming && <MessageStatus status={message?.status} meta={message?.meta} />}
+        {!incoming && (message.status === 'uploading'
+          ? <UploadProgress progress={message.upload_progress} onCancel={onCancelUpload} />
+          : <MessageStatus status={message.status} meta={message.meta} error={message.error_details}
+            processingMedia={!message.media_url && ['image', 'video', 'audio', 'document'].includes(message.content_type)} />)}
         {canRetry && (
           <button type="button" className="message-retry" onClick={() => onRetry(message)} disabled={retrying}>
-            {retrying ? 'Retrying...' : 'Retry'}
+            {retrying ? 'Retrying...' : message.status === 'unconfirmed'
+              ? message.can_resume ? 'Retry safely' : 'Check status'
+              : 'Retry'}
           </button>
         )}
         <div className="message-action-wrap" ref={menuRef}>
