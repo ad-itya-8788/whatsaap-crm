@@ -407,6 +407,7 @@ class PublicApiController extends Controller
                 'header_text' => ['nullable', 'string', 'max:1024'],
                 'button_params' => ['nullable', 'array', 'max:10'],
                 'button_params.*' => ['nullable', 'string', 'max:1024'],
+                'opt_in_confirmed' => ['required', 'accepted'],
                 'recipients' => ['required', 'array', 'list', 'max:1000'],
                 'recipients.*' => ['array'],
                 'recipients.*.to' => ['nullable', 'string', 'max:50'],
@@ -445,7 +446,7 @@ class PublicApiController extends Controller
                 $broadcast = $service->sendToPhones($template, $data['name'], $recipients, $key->created_by, [
                     'header_text' => $data['header_text'] ?? null,
                     'button_params' => $data['button_params'] ?? [],
-                ], $key, $names);
+                ], $key, $names, (bool) $data['opt_in_confirmed']);
             } catch (MessagingException $error) {
                 \App\Support\BackendExceptionLog::write($error, __METHOD__);
                 $this->recordRejectedBroadcast($key, array_map(fn ($phone) => '+'.$phone, array_keys($recipients)),

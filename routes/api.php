@@ -157,11 +157,16 @@ Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
 
                 Route::get('/broadcasts/options', [BroadcastController::class, 'options'])->middleware('module:broadcasts');
                 Route::post('/broadcasts/preview', [BroadcastController::class, 'preview'])->middleware('module:broadcasts');
+                Route::post('/broadcasts/rejected-rows', [BroadcastController::class, 'rejectedRows'])->middleware('module:broadcasts');
                 Route::get('/broadcasts', [BroadcastController::class, 'index'])->middleware('module:broadcasts');
                 Route::post('/broadcasts', [BroadcastController::class, 'store'])->middleware('throttle:send')->middleware('module:broadcasts.create');
                 Route::get('/broadcasts/{broadcast}', [BroadcastController::class, 'show'])->middleware('module:broadcasts');
+                Route::get('/broadcasts/{broadcast}/progress', [BroadcastController::class, 'progress'])->middleware('module:broadcasts');
                 Route::get('/broadcasts/{broadcast}/export', [BroadcastController::class, 'export'])->middleware('module:broadcasts.export');
                 Route::post('/broadcasts/{broadcast}/send', [BroadcastController::class, 'send'])->middleware('throttle:send')->middleware('module:broadcasts.send');
+                Route::post('/broadcasts/{broadcast}/pause', [BroadcastController::class, 'pause'])->middleware('module:broadcasts.send');
+                Route::post('/broadcasts/{broadcast}/resume-campaign', [BroadcastController::class, 'resumeCampaign'])->middleware('throttle:send')->middleware('module:broadcasts.send');
+                Route::post('/broadcasts/{broadcast}/cancel', [BroadcastController::class, 'cancel'])->middleware('module:broadcasts.send');
                 Route::post('/broadcasts/{broadcast}/resume', [BroadcastController::class, 'resume'])->middleware('throttle:send')->middleware('module:broadcasts.send');
                 Route::post('/broadcasts/{broadcast}/retry-pending', [BroadcastController::class, 'retryPending'])->middleware('throttle:send')->middleware('module:broadcasts.send');
                 Route::delete('/broadcasts/{broadcast}', [BroadcastController::class, 'destroy'])->middleware('module:broadcasts.delete');

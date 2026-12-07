@@ -29,7 +29,7 @@ class SendBroadcastRecipient implements ShouldQueue
 
     public int $tries = 3;
 
-    public int $backoff = 30;
+    public array $backoff = [30, 120, 300];
 
     public function __construct(
         public int $recipientId,
@@ -57,11 +57,19 @@ class SendBroadcastRecipient implements ShouldQueue
             }
 
             AccountContext::runFor($this->ownerId, function () use ($messaging, $broadcasts) {
-                $recipient = BroadcastRecipient::with(['broadcast.template', 'contact'])->find($this->recipientId);
-                if (! $recipient || $recipient->status !== 'pending') {
+                $candidate = BroadcastRecipient::query()
+                    ->where('owner_id', $this->ownerId)
+                    ->with(['broadcast.template', 'contact'])
+                    ->find($this->recipientId);
+                if (! $candidate) {
                     return;
                 }
 
+                $recipient = $broadcasts->claimRecipient($candidate);
+                if (! $recipient) {
+                    return;
+                }
+                $recipient->load(['broadcast.template', 'contact']);
                 $broadcast = $recipient->broadcast;
                 $template = $broadcast?->template;
                 $contact = $recipient->contact;
@@ -72,13 +80,14 @@ class SendBroadcastRecipient implements ShouldQueue
                 $report = EnquiryApiLog::where('broadcast_recipient_id', $recipient->id)->first();
 
                 if (! $broadcast || ! $template || ! $contact || ! $config) {
-                    DB::transaction(function () use ($recipient, $report) {
-                        $error = 'Broadcast, template, contact, or WhatsApp connection is no longer available.';
-                        if ($report) {
-                            ApiMessageTracking::finish($report, null, $error, 'recipient_unavailable');
-                        }
-                        $recipient->update(['status' => 'failed', 'error' => $error]);
-                    });
+                    $error = 'Broadcast, template, contact, or WhatsApp connection is no longer available.';
+                    if ($report) {
+                        ApiMessageTracking::finish($report, null, $error, 'recipient_unavailable');
+                    }
+                    $broadcasts->transitionRecipientStatus($recipient, 'failed', [
+                        'error' => $error,
+                        'processing_at' => null,
+                    ]);
 
                     return;
                 }
@@ -108,24 +117,28 @@ class SendBroadcastRecipient implements ShouldQueue
                     ], $broadcast->user_id, $template, $config);
                 } catch (MessagingException $exception) {
                     BackendExceptionLog::write($exception, __METHOD__);
-                    DB::transaction(function () use ($exception, $report, $recipient, $broadcasts, $broadcast) {
-                        $failed = $exception->failedMessage;
-                        if ($report) {
-                            ApiMessageTracking::finish($report, $failed, $exception->getMessage(), $exception->status >= 500 ? 'meta_error' : 'bad_request');
-                        }
-
-                        $recipient->update([
-                            'status' => $failed?->status === 'pending' ? 'pending' : 'failed',
-                            'message_id' => $failed?->id,
-                            'error' => $exception->getMessage(),
-                            'provider_error' => $failed ? [
-                                'code' => $failed->error_code,
-                                'title' => $failed->error_title,
-                                'details' => $failed->error_details,
-                            ] : null,
-                        ]);
-                        $broadcasts->refreshCounters($broadcast);
-                    });
+                    $failed = $exception->failedMessage;
+                    if ($report) {
+                        ApiMessageTracking::finish($report, $failed, $exception->getMessage(), $exception->status >= 500 ? 'meta_error' : 'bad_request');
+                    }
+                    $unknownOutcome = $failed?->status === 'pending';
+                    $retryable = ! $unknownOutcome
+                        && ($exception->status === 408 || $exception->status === 429 || $exception->status >= 500)
+                        && $this->attempts() < $this->tries;
+                    $broadcasts->transitionRecipientStatus($recipient, $retryable ? 'queued' : 'failed', [
+                        'message_id' => $failed?->id,
+                        'error' => $exception->getMessage(),
+                        'provider_error' => $failed ? [
+                            'code' => $failed->error_code,
+                            'title' => $failed->error_title,
+                            'details' => $failed->error_details,
+                        ] : null,
+                        'processing_at' => null,
+                        'attempt_version' => $retryable ? $recipient->attempt_version + 1 : $recipient->attempt_version,
+                    ]);
+                    if ($retryable) {
+                        throw $exception;
+                    }
 
                     return;
                 } catch (Throwable $exception) {
@@ -136,31 +149,40 @@ class SendBroadcastRecipient implements ShouldQueue
                         'exception_type' => $exception::class,
                     ]);
 
-                    DB::transaction(function () use ($report, $recipient, $broadcasts, $broadcast) {
-                        $error = 'Unexpected error while sending.';
-                        if ($report) {
-                            ApiMessageTracking::finish($report, null, $error, 'send_failed');
-                        }
-                        $recipient->update(['status' => 'failed', 'error' => $error]);
-                        $broadcasts->refreshCounters($broadcast);
-                    });
+                    $error = 'Unexpected error while sending.';
+                    if ($report) {
+                        ApiMessageTracking::finish($report, null, $error, 'send_failed');
+                    }
+                    $broadcasts->transitionRecipientStatus($recipient, 'failed', [
+                        'error' => $error,
+                        'processing_at' => null,
+                    ]);
 
                     return;
                 }
 
-                DB::transaction(function () use ($report, $message, $recipient, $broadcasts, $broadcast) {
-                    if ($report) {
-                        ApiMessageTracking::finish($report, $message);
-                    }
-                    $recipient->update([
-                        'status' => in_array($message->status, ['sent', 'delivered', 'read'], true) ? $message->status : 'pending',
+                $message = $message->fresh() ?: $message;
+                if ($report) {
+                    ApiMessageTracking::finish($report, $message);
+                }
+                $accepted = in_array($message->status, ['sent', 'delivered', 'read'], true);
+                $broadcasts->transitionRecipientStatus(
+                    $recipient,
+                    $accepted ? $message->status : 'failed',
+                    [
                         'message_id' => $message->id,
                         'sent_at' => $message->message_id ? now() : null,
-                        'error' => null,
-                        'provider_error' => null,
-                    ]);
-                    $broadcasts->refreshCounters($broadcast);
-                });
+                        'error' => $accepted
+                            ? null
+                            : ($message->error_details ?: 'WhatsApp has not confirmed acceptance; this recipient was not retried automatically.'),
+                        'provider_error' => $accepted ? null : [
+                            'code' => $message->error_code,
+                            'title' => $message->error_title,
+                            'details' => $message->error_details,
+                        ],
+                        'processing_at' => null,
+                    ],
+                );
             });
         } catch (Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);

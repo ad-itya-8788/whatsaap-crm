@@ -7,16 +7,23 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\SaveWhatsappConfigRequest;
 use App\Exceptions\MetaApiException;
+use App\Models\Broadcast;
 use App\Models\WhatsappConfig;
 use App\Services\MetaCloudApiService;
 use App\Support\AccountContext;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class WhatsappController extends Controller
 {
+    private const DUPLICATE_PHONE_MESSAGE = 'This WhatsApp number is already connected to another account. Please disconnect it from that account before connecting it here.';
+
     public function __construct(private MetaCloudApiService $meta) {}
 
     public function accountInformation(Request $request): JsonResponse
@@ -62,6 +69,10 @@ class WhatsappController extends Controller
                 ? 'live'
                 : ($age >= 240 ? 'refreshing' : 'cached');
             $information['cache_age_seconds'] = $age;
+            $displayPhoneNumber = data_get($information, 'phone.display_phone_number');
+            if (is_string($displayPhoneNumber) && trim($displayPhoneNumber) !== '') {
+                Cache::put($this->displayPhoneNumberCacheKey($config), trim($displayPhoneNumber), now()->addHours(6));
+            }
 
             return response()->json($information);
         } catch (DecryptException $caughtException) {
@@ -144,70 +155,204 @@ class WhatsappController extends Controller
     {
         try {
             $data = $request->validated();
-            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first() ?: new WhatsappConfig;
+            $ownerId = (int) AccountContext::currentOwnerId();
 
-            $sameNumber = $config->phone_number_id === $data['phone_number_id'];
-
-            if (! empty($data['access_token'])) {
-                $config->access_token = $data['access_token'];
+            return Cache::lock('whatsapp-config-owner:'.$ownerId, 300)->block(5, fn () =>
+                Cache::lock('whatsapp-config-phone:'.$data['phone_number_id'], 300)->block(5, fn () =>
+                    $this->saveConfigData($data, $ownerId)));
+        } catch (LockTimeoutException) {
+            return response()->json([
+                'message' => 'A WhatsApp connection change is already in progress. Please wait and try again.',
+            ], 409);
+        } catch (UniqueConstraintViolationException $constraintError) {
+            if ($this->isPhoneNumberIdConflict($constraintError)) {
+                return response()->json([
+                    'message' => self::DUPLICATE_PHONE_MESSAGE,
+                    'errors' => ['phone_number_id' => [self::DUPLICATE_PHONE_MESSAGE]],
+                ], 409);
             }
 
-            try {
-                if (! $config->access_token) {
-                    return response()->json(['message' => 'An access token is required to connect WhatsApp.'], 422);
-                }
-            } catch (DecryptException $caughtException) {
-                \App\Support\BackendExceptionLog::write($caughtException, __METHOD__);
-                return response()->json(['message' => 'Enter a new access token to replace the unreadable saved token.'], 422);
-            }
+            return response()->json([
+                'message' => 'The WhatsApp configuration changed while saving. Refresh the page and try again.',
+            ], 409);
+        } catch (DecryptException $caughtException) {
+            return response()->json([
+                'message' => 'The saved access token cannot be read. Enter a new access token and try again.',
+                'errors' => ['access_token' => ['The saved token is unreadable. Enter a new access token.']],
+            ], 422);
+        } catch (\Throwable $unexpectedError) {
+            Log::error('whatsapp.config.save_failed', [
+                'owner_id' => AccountContext::currentOwnerId(),
+                'exception_type' => $unexpectedError::class,
+            ]);
 
-            $config->owner_id = AccountContext::currentOwnerId();
-            $config->phone_number_id = $data['phone_number_id'];
-            $config->waba_id = array_key_exists('waba_id', $data) ? $data['waba_id'] : $config->waba_id;
-            if (! empty($data['verify_token'])) {
-                $config->verify_token = $data['verify_token'];
-            }
+            return response()->json([
+                'message' => 'WhatsApp configuration could not be saved. Check the connection and try again.',
+            ], 500);
+        }
+    }
 
-            $error = $this->meta->verifyPhoneNumber($config);
-            if ($error) {
-                return response()->json(['message' => 'WhatsApp credentials could not be verified: '.$error], 422);
-            }
+    private function saveConfigData(array $data, int $ownerId): JsonResponse
+    {
+        $config = WhatsappConfig::query()->where('owner_id', $ownerId)->latest('id')->first();
+        $wasConfigured = $config !== null;
+        if ($this->phoneNumberBelongsToAnotherOwner($ownerId, $data['phone_number_id'])) {
+            return response()->json([
+                'message' => self::DUPLICATE_PHONE_MESSAGE,
+                'errors' => ['phone_number_id' => [self::DUPLICATE_PHONE_MESSAGE]],
+            ], 409);
+        }
 
-            if ($config->waba_id && ($error = $this->meta->verifyWabaPhoneNumber($config))) {
-                return response()->json(['message' => 'WhatsApp account could not be verified: '.$error], 422);
-            }
+        $oldAccountInfoKey = $config?->accountInformationCacheKey();
+        $oldDisplayPhoneKey = $config && $config->phone_number_id
+            ? $this->displayPhoneNumberCacheKey($config)
+            : null;
+        $config ??= new WhatsappConfig;
+        $sameNumber = (string) $config->phone_number_id === (string) $data['phone_number_id'];
+        if (! empty($data['access_token'])) {
+            $config->access_token = trim($data['access_token']);
+        }
+        if (! $config->access_token) {
+            return response()->json([
+                'message' => 'An access token is required to connect WhatsApp.',
+                'errors' => ['access_token' => ['Enter a WhatsApp Cloud API access token.']],
+            ], 422);
+        }
 
-            $pin = $data['pin'] ?? null;
-            $registeredAt = $sameNumber ? $config->registered_at : null;
-            $registrationError = null;
-            if ($pin) {
-                $registrationError = $this->meta->registerPhoneNumber($config, $pin);
-                $registeredAt = $registrationError ? null : now();
-            }
+        $config->owner_id = $ownerId;
+        $config->phone_number_id = $data['phone_number_id'];
+        $config->waba_id = array_key_exists('waba_id', $data) && $data['waba_id'] !== ''
+            ? $data['waba_id']
+            : $config->waba_id;
+        if (! $config->waba_id) {
+            return response()->json([
+                'message' => 'A WhatsApp Business Account ID is required.',
+                'errors' => ['waba_id' => ['Enter the WhatsApp Business Account ID that owns this phone number.']],
+            ], 422);
+        }
+        if (! empty($data['verify_token'])) {
+            $config->verify_token = $data['verify_token'];
+        }
 
-            $error = $this->meta->subscribeApp($config);
-            if ($error) {
-                return response()->json(['message' => 'WhatsApp app could not subscribe to the WABA: '.$error], 422);
-            }
+        $error = $this->meta->verifyPhoneNumber($config);
+        if ($error) {
+            return response()->json([
+                'message' => 'WhatsApp credentials could not be verified: '.$error,
+                'errors' => [
+                    'phone_number_id' => ['Verify that this Phone Number ID belongs to the supplied access token.'],
+                    'access_token' => ['Check that the token is valid and has WhatsApp permissions.'],
+                ],
+            ], 422);
+        }
 
-            $config->fill([
+        if ($error = $this->meta->verifyWabaPhoneNumber($config)) {
+            return response()->json([
+                'message' => 'WhatsApp account could not be verified: '.$error,
+                'errors' => ['waba_id' => [$error]],
+            ], 422);
+        }
+
+        $pin = $data['pin'] ?? null;
+        $registeredAt = $sameNumber ? $config->registered_at : null;
+        $registrationError = null;
+        if ($pin) {
+            $registrationError = $this->meta->registerPhoneNumber($config, $pin);
+            $registeredAt = $registrationError ? null : now();
+        }
+
+        if ($error = $this->meta->subscribeApp($config)) {
+            return response()->json([
+                'message' => 'WhatsApp app could not subscribe to the WABA: '.$error,
+                'errors' => ['waba_id' => [$error]],
+            ], 422);
+        }
+
+        $saved = DB::transaction(function () use ($config, $ownerId, $registrationError, $registeredAt, $oldAccountInfoKey, $oldDisplayPhoneKey): bool {
+            if ($this->phoneNumberBelongsToAnotherOwner($ownerId, (string) $config->phone_number_id)) {
+                return false;
+            }
+            $current = WhatsappConfig::query()
+                ->where('owner_id', $ownerId)
+                ->lockForUpdate()
+                ->first();
+            $target = $current ?? new WhatsappConfig;
+            $target->fill([
+                'owner_id' => $ownerId,
+                'phone_number_id' => $config->phone_number_id,
+                'waba_id' => $config->waba_id,
+                'access_token' => $config->access_token,
+                'verify_token' => $config->verify_token,
                 'status' => $registrationError ? 'disconnected' : 'connected',
                 'connected_at' => $registrationError ? null : now(),
                 'registered_at' => $registeredAt,
                 'last_registration_error' => $registrationError,
-                'subscribed_apps_at' => $config->waba_id ? now() : null,
+                'subscribed_apps_at' => now(),
             ])->save();
-            Cache::forget($this->displayPhoneNumberCacheKey($config));
+            $savedConfig = clone $target;
+            DB::afterCommit(function () use ($savedConfig, $oldAccountInfoKey, $oldDisplayPhoneKey): void {
+                try {
+                    Cache::forget($savedConfig->accountInformationCacheKey());
+                    Cache::forget($this->displayPhoneNumberCacheKey($savedConfig));
+                    if ($oldAccountInfoKey) {
+                        Cache::forget($oldAccountInfoKey);
+                    }
+                    if ($oldDisplayPhoneKey) {
+                        Cache::forget($oldDisplayPhoneKey);
+                    }
+                } catch (\Throwable $cacheError) {
+                    Log::warning('whatsapp.config.cache_invalidation_failed', [
+                        'owner_id' => $savedConfig->owner_id,
+                        'exception_type' => $cacheError::class,
+                    ]);
+                }
+            });
 
+            return true;
+        });
+        if (! $saved) {
             return response()->json([
-                ...$this->getConfig()->getData(true),
-                'success' => $registrationError === null,
-                'registration_skipped' => $registeredAt === null && $pin === null,
-            ]);
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
+                'message' => self::DUPLICATE_PHONE_MESSAGE,
+                'errors' => ['phone_number_id' => [self::DUPLICATE_PHONE_MESSAGE]],
+            ], 409);
         }
+
+        $responseConfig = WhatsappConfig::query()->where('owner_id', $ownerId)->firstOrFail();
+        $success = $registrationError === null;
+
+        return response()->json([
+            'configured' => true,
+            'status' => $responseConfig->status,
+            'connection_status' => $responseConfig->status,
+            'phone_number_id' => $responseConfig->phone_number_id,
+            'waba_id' => $responseConfig->waba_id,
+            'connected_at' => $responseConfig->connected_at,
+            'registered_at' => $responseConfig->registered_at,
+            'subscribed_apps_at' => $responseConfig->subscribed_apps_at,
+            'has_access_token' => true,
+            'has_verify_token' => ! empty($responseConfig->getRawOriginal('verify_token')),
+            'webhook_url' => url('/api/whatsapp/webhook'),
+            'success' => $success,
+            'registration_skipped' => $registeredAt === null && $pin === null,
+            'message' => $success
+                ? ($wasConfigured ? 'WhatsApp configuration updated successfully.' : 'WhatsApp account connected successfully.')
+                : $registrationError,
+        ]);
+    }
+
+    private function phoneNumberBelongsToAnotherOwner(int $ownerId, string $phoneNumberId): bool
+    {
+        return WhatsappConfig::withoutGlobalScope('account')
+            ->where('phone_number_id', $phoneNumberId)
+            ->where('owner_id', '!=', $ownerId)
+            ->exists();
+    }
+
+    private function isPhoneNumberIdConflict(UniqueConstraintViolationException $exception): bool
+    {
+        $message = strtolower($exception->getMessage());
+
+        return str_contains($message, 'whatsapp_configs_phone_number_unique')
+            || str_contains($message, 'whatsapp_configs.phone_number_id');
     }
 
     public function verifyRegistration(): JsonResponse
@@ -278,16 +423,65 @@ class WhatsappController extends Controller
     public function disconnect(): JsonResponse
     {
         try {
-            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
-            if ($config) {
-                $config->update(['status' => 'disconnected', 'connected_at' => null]);
-                Cache::forget($config->accountInformationCacheKey());
-            }
+            $ownerId = (int) AccountContext::currentOwnerId();
 
-            return response()->json(['ok' => true, 'status' => 'disconnected']);
+            return Cache::lock('whatsapp-config-owner:'.$ownerId, 300)->block(5, function () use ($ownerId): JsonResponse {
+                $config = WhatsappConfig::query()->where('owner_id', $ownerId)->first();
+                if (! $config) {
+                    return response()->json(['ok' => true, 'status' => 'disconnected']);
+                }
+
+                return Cache::lock('whatsapp-config-phone:'.$config->phone_number_id, 300)->block(5, function () use ($ownerId, $config): JsonResponse {
+                    DB::transaction(function () use ($ownerId, $config): void {
+                        $current = WhatsappConfig::query()
+                            ->where('owner_id', $ownerId)
+                            ->whereKey($config->id)
+                            ->lockForUpdate()
+                            ->first();
+                        if (! $current) {
+                            return;
+                        }
+
+                        $accountInfoKey = $current->accountInformationCacheKey();
+                        $displayPhoneKey = $this->displayPhoneNumberCacheKey($current);
+                        Broadcast::query()
+                            ->where('owner_id', $ownerId)
+                            ->whereIn('status', ['queued', 'sending'])
+                            ->update([
+                                'status' => 'paused',
+                                'last_error' => 'Paused because the WhatsApp account was disconnected. Reconnect it before resuming this campaign.',
+                                'updated_at' => now(),
+                            ]);
+                        $current->delete();
+                        DB::afterCommit(function () use ($accountInfoKey, $displayPhoneKey, $ownerId): void {
+                            try {
+                                Cache::forget($accountInfoKey);
+                                Cache::forget($displayPhoneKey);
+                            } catch (\Throwable $cacheError) {
+                                Log::warning('whatsapp.config.disconnect_cache_invalidation_failed', [
+                                    'owner_id' => $ownerId,
+                                    'exception_type' => $cacheError::class,
+                                ]);
+                            }
+                        });
+                    });
+
+                    return response()->json(['ok' => true, 'status' => 'disconnected']);
+                });
+            });
+        } catch (LockTimeoutException) {
+            return response()->json([
+                'message' => 'A WhatsApp operation is still in progress. Please wait and try disconnecting again.',
+            ], 409);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
+            Log::error('whatsapp.config.disconnect_failed', [
+                'owner_id' => AccountContext::currentOwnerId(),
+                'exception_type' => $unexpectedError::class,
+            ]);
+
+            return response()->json([
+                'message' => 'WhatsApp could not be disconnected. Please try again.',
+            ], 500);
         }
     }
 
@@ -296,15 +490,6 @@ class WhatsappController extends Controller
         try {
             $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
             $error = $config?->last_registration_error;
-
-            if ($config?->status === 'connected') {
-                try {
-                    $error = $this->meta->verifyPhoneNumber($config);
-                } catch (DecryptException $caughtException) {
-                    \App\Support\BackendExceptionLog::write($caughtException, __METHOD__);
-                    $error = 'The saved access token is unreadable.';
-                }
-            }
 
             return response()->json([
                 'status' => $config?->status === 'connected' && ! $error ? 'connected' : 'disconnected',
@@ -328,14 +513,15 @@ class WhatsappController extends Controller
             if (is_string($cached)) {
                 return $cached !== '' ? $cached : null;
             }
-
-            $number = $this->meta->getDisplayPhoneNumber($config);
-            Cache::put($cacheKey, $number ?? '', now()->addMinutes($number ? 360 : 5));
-
-            return $number;
+            return null;
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
+            Log::warning('whatsapp.display_phone_cache_unavailable', [
+                'owner_id' => $config->owner_id,
+                'exception_type' => $unexpectedError::class,
+            ]);
+
+            return null;
         }
     }
 

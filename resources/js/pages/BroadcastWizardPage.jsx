@@ -27,10 +27,24 @@ const blank = {
     exclude_tag_ids: [],
     phones: '',
     csv_file: null,
+    opt_in_confirmed: false,
   },
   personalization: {},
   header_text: '',
   button_params: {},
+}
+
+const formatFileSize = (bytes) => bytes < 1024
+  ? `${bytes} B`
+  : `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+
+const downloadBlob = (blob) => {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'broadcast-rejected-rows.csv'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
 export default function BroadcastWizardPage() {
@@ -49,6 +63,8 @@ export default function BroadcastWizardPage() {
   const [step, setStep] = useState(0)
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [downloadingRejected, setDownloadingRejected] = useState(false)
+  const [importProgress, setImportProgress] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [templateSearch, setTemplateSearch] = useState('')
@@ -143,7 +159,36 @@ export default function BroadcastWizardPage() {
 
   const setAudience = (patch) => {
     setPreview(null)
-    setForm((current) => ({ ...current, audience: { ...current.audience, ...patch } }))
+    const recipientFieldsChanged = ['type', 'tag_ids', 'exclude_tag_ids', 'phones', 'csv_file']
+      .some((key) => Object.prototype.hasOwnProperty.call(patch, key))
+    setForm((current) => ({
+      ...current,
+      audience: {
+        ...current.audience,
+        ...patch,
+        opt_in_confirmed: recipientFieldsChanged ? false : current.audience.opt_in_confirmed,
+      },
+    }))
+  }
+  const onCsvFileChange = (event) => {
+    const file = event.target.files?.[0] || null
+    if (!file) {
+      setAudience({ csv_file: null })
+      return
+    }
+
+    const extension = file.name.split('.').pop()?.toLowerCase()
+    if (!['csv', 'txt'].includes(extension) || file.size > 10 * 1024 * 1024) {
+      event.target.value = ''
+      setAudience({ csv_file: null })
+      setError(file.size > 10 * 1024 * 1024
+        ? 'The import file must be 10 MB or smaller.'
+        : 'Choose a .csv or .txt file.')
+      return
+    }
+
+    setError('')
+    setAudience({ csv_file: file })
   }
   const setPersonalization = (key, patch) => setForm((current) => ({
     ...current,
@@ -168,6 +213,7 @@ export default function BroadcastWizardPage() {
     form.audience.exclude_tag_ids.forEach((id, index) => data.append(`audience[exclude_tag_ids][${index}]`, id))
     data.append('audience[phones]', form.audience.phones)
     if (form.audience.csv_file) data.append('audience[csv_file]', form.audience.csv_file)
+    if (form.audience.opt_in_confirmed) data.append('audience[opt_in_confirmed]', '1')
 
     Object.entries(form.personalization).forEach(([key, config]) => {
       data.append(`personalization[${key}][source]`, config.source)
@@ -184,6 +230,9 @@ export default function BroadcastWizardPage() {
   const checkAudience = async () => {
     setBusy(true)
     setError('')
+    setImportProgress(form.audience.type === 'csv'
+      ? { phase: form.audience.csv_file ? 'uploading' : 'processing', percent: 0 }
+      : null)
     try {
       const data = new FormData()
       data.append('audience[type]', form.audience.type)
@@ -191,12 +240,39 @@ export default function BroadcastWizardPage() {
       form.audience.exclude_tag_ids.forEach((id, index) => data.append(`audience[exclude_tag_ids][${index}]`, id))
       data.append('audience[phones]', form.audience.phones)
       if (form.audience.csv_file) data.append('audience[csv_file]', form.audience.csv_file)
-      const { data: result } = await api.post('/api/app/broadcasts/preview', data)
+      const { data: result } = await api.post('/api/app/broadcasts/preview', data, {
+        onUploadProgress: (event) => {
+          if (form.audience.type !== 'csv' || !form.audience.csv_file) return
+          const percent = event.total ? Math.min(100, Math.round((event.loaded / event.total) * 100)) : null
+          setImportProgress({
+            phase: percent === 100 ? 'processing' : 'uploading',
+            percent,
+          })
+        },
+      })
       setPreview(result)
     } catch (requestError) {
       setError(errorMessage(requestError, 'Unable to preview this audience.'))
     } finally {
       setBusy(false)
+      setImportProgress(null)
+    }
+  }
+
+  const downloadRejectedRows = async () => {
+    if (downloadingRejected || !preview?.import_summary?.rejected_count) return
+    setDownloadingRejected(true)
+    try {
+      const data = new FormData()
+      data.append('audience[type]', 'csv')
+      data.append('audience[phones]', form.audience.phones)
+      if (form.audience.csv_file) data.append('audience[csv_file]', form.audience.csv_file)
+      const { data: file } = await api.post('/api/app/broadcasts/rejected-rows', data, { responseType: 'blob' })
+      downloadBlob(file)
+    } catch (requestError) {
+      toast.error(errorMessage(requestError, 'Unable to download rejected rows.'))
+    } finally {
+      setDownloadingRejected(false)
     }
   }
 
@@ -215,7 +291,12 @@ export default function BroadcastWizardPage() {
       setStep(1)
       return
     }
-    if (mode === 'send' && !window.confirm(`Send "${form.name}" to ${preview.count} selected contacts now? This will deliver real WhatsApp messages.`)) return
+    if (mode !== 'draft' && form.audience.type === 'csv' && !form.audience.opt_in_confirmed) {
+      toast.error('Confirm WhatsApp opt-in for every imported recipient before scheduling or sending.')
+      setStep(1)
+      return
+    }
+    if (mode === 'send' && !window.confirm(`Send "${form.name}" to ${preview.count} selected recipients now? This will deliver real WhatsApp messages.`)) return
 
     setSaving(true)
     setError('')
@@ -400,12 +481,13 @@ export default function BroadcastWizardPage() {
                 <div className="field field-full">
                   <label className="field-label" htmlFor="bc-phones">Phone numbers</label>
                   <textarea id="bc-phones" className="input" rows="5" placeholder="One number per line" value={form.audience.phones} onChange={(event) => setAudience({ phones: event.target.value })} />
+                  <span className="field-hint">Separate numbers with a new line, comma, or semicolon. Include the country calling code for WhatsApp delivery; a leading + is optional. The parser checks 7-15 digits starting with 1-9, so a missing or incorrect country code can pass format validation and still fail delivery.</span>
                 </div>
                 <div className="field field-full">
                   <div className="bc-csv-template-row">
                     <div className="bc-csv-template-copy">
                       <label className="field-label" htmlFor="bc-csv">Or upload CSV</label>
-                      <span className="field-hint">Only the phone_number column is required. Other columns are optional and ignored; numbers are matched to existing workspace contacts.</span>
+                      <span className="field-hint">Required header: phone_number (also accepts phone, mobile, whatsapp, number, and common variants). Other columns are optional. Include the country calling code for WhatsApp delivery; + is optional. Format examples: +91 98765 43210 or 919876543210. Invalid examples: 0123456789, 12345, or +91 98765 ABC10. Validation checks 7-15 digits starting with 1-9; it does not verify country codes or delivery eligibility. Preview does not create contacts; saving the draft creates or reuses workspace contacts and recipient mappings, but does not send messages.</span>
                     </div>
                     <a
                       className="button button-secondary button-sm bc-csv-template-download"
@@ -415,7 +497,30 @@ export default function BroadcastWizardPage() {
                       <Icon name="download" size={14} /> Download CSV template
                     </a>
                   </div>
-                  <input id="bc-csv" type="file" accept=".csv,.txt" onChange={(event) => setAudience({ csv_file: event.target.files?.[0] || null })} />
+                  <input id="bc-csv" type="file" accept=".csv,.txt" onChange={onCsvFileChange} />
+                  <span className="field-hint">CSV/TXT up to 10 MB. A 10,000-row file is processed on the server in a single streamed pass; the original upload is temporary.</span>
+                  {form.audience.csv_file ? (
+                    <div className="bc-import-file">
+                      <span>{form.audience.csv_file.name} ({formatFileSize(form.audience.csv_file.size)})</span>
+                      <button type="button" className="button button-sm button-secondary" onClick={() => setAudience({ csv_file: null })}>Remove file</button>
+                    </div>
+                  ) : null}
+                  {importProgress ? (
+                    <div className="bc-import-progress" role="status" aria-live="polite">
+                      <span className="bc-import-spinner" aria-hidden="true" />
+                      <div className="bc-import-progress-copy">
+                        <strong>{importProgress.phase === 'uploading' ? 'Uploading recipient file…' : 'Validating recipients…'}</strong>
+                        {importProgress.phase === 'uploading' && importProgress.percent !== null
+                          ? <span>{importProgress.percent}%</span>
+                          : <span>Checking rows and removing duplicates</span>}
+                        {importProgress.phase === 'uploading' && importProgress.percent !== null ? (
+                          <span className="bc-import-progress-track">
+                            <span style={{ width: `${importProgress.percent}%` }} />
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             ) : null}
@@ -434,7 +539,57 @@ export default function BroadcastWizardPage() {
             <button type="button" className="button button-secondary" onClick={checkAudience} disabled={busy}>{busy ? 'Checking…' : 'Check audience'}</button>
             {preview ? (
               <div className="bc-preview">
-                <strong>{preview.count} contacts matched</strong>
+                <strong>{preview.count} {preview.count === 1 ? 'recipient' : 'recipients'} ready</strong>
+                {preview.import_summary ? (
+                  <div className="bc-import-summary" aria-label="Import validation summary">
+                    <strong>Import validation</strong>
+                    <div className="bc-import-summary-counts">
+                      <span>Uploaded rows <b>{preview.import_summary.total_rows}</b></span>
+                      <span>Valid <b>{preview.import_summary.valid}</b></span>
+                      <span>Invalid <b>{preview.import_summary.invalid}</b></span>
+                      <span>Duplicates <b>{preview.import_summary.duplicates}</b></span>
+                      <span>Empty <b>{preview.import_summary.empty}</b></span>
+                      <span>Existing contacts <b>{preview.existing_contacts}</b></span>
+                      <span>New contacts <b>{preview.new_contacts}</b></span>
+                      <span>Excluded <b>{preview.excluded_contacts || 0}</b></span>
+                      <span>Final recipients <b>{preview.count}</b></span>
+                    </div>
+                    {preview.import_summary.invalid_examples?.length ? (
+                      <ul className="bc-import-invalid-list">
+                        {preview.import_summary.invalid_examples.map((item, index) => (
+                          <li key={`${item.source}-${item.row}-${index}`}>
+                            {item.source}, row {item.row}: {item.reason}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {preview.import_summary.rejected_count > 0 ? (
+                      <button
+                        type="button"
+                        className="button button-sm button-secondary"
+                        onClick={downloadRejectedRows}
+                        disabled={downloadingRejected}
+                      >
+                        {downloadingRejected ? 'Preparing rejected rows…' : `Download rejected rows (${preview.import_summary.rejected_count})`}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {form.audience.type === 'csv' && preview.count > 0 && (
+                  <label className="bc-opt-in-confirm">
+                    <input
+                      type="checkbox"
+                      checked={form.audience.opt_in_confirmed}
+                      onChange={(event) => setForm((current) => ({
+                        ...current,
+                        audience: { ...current.audience, opt_in_confirmed: event.target.checked },
+                      }))}
+                    />
+                    <span>
+                      I confirm all {preview.count} imported recipient{preview.count === 1 ? '' : 's'} have explicitly opted in to WhatsApp messages. Importing or saving this draft does not mark contacts as opted in.
+                    </span>
+                  </label>
+                )}
                 {preview.sample.length ? <span>{preview.sample.map((item) => item.name || item.phone).join(', ')}</span> : null}
               </div>
             ) : null}
@@ -496,7 +651,8 @@ export default function BroadcastWizardPage() {
                 <div><dt>Broadcast name</dt><dd>{form.name || 'Not set'}</dd></div>
                 <div><dt>Template</dt><dd>{template?.name || 'Not selected'}{template?.language ? ` · ${template.language}` : ''}</dd></div>
                 <div><dt>Audience</dt><dd>{form.audience.type === 'all' ? 'All contacts' : form.audience.type === 'tags' ? 'Tagged contacts' : 'CSV / pasted numbers'}</dd></div>
-                <div><dt>Matched recipients</dt><dd>{preview?.count ?? 'Check audience first'}</dd></div>
+                <div><dt>Recipients</dt><dd>{preview?.count ?? 'Check audience first'}</dd></div>
+                {preview?.new_contacts > 0 && <div><dt>New contacts on save</dt><dd>{preview.new_contacts}</dd></div>}
                 {form.scheduled_at && <div><dt>Scheduled time</dt><dd>{new Date(form.scheduled_at).toLocaleString()}</dd></div>}
               </dl>
               {template && <TemplatePreview template={template} compact values={previewValues} headerText={hasHeaderVariable ? form.header_text : undefined} />}

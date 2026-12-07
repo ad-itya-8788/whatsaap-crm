@@ -7,18 +7,20 @@ import Icon from '../components/common/Icon.jsx'
 import { useToast } from '../components/common/ToastProvider.jsx'
 import { errorMessage, extractList, extractPaginator } from '../lib/utils.js'
 
-const ACTIVE = ['sending', 'scheduled']
+const ACTIVE = ['queued', 'sending', 'scheduled', 'paused', 'stalled']
 
 function statusBadge(status) {
   if (status === 'completed_with_failures') return 'failed'
   if (status === 'completed' || status === 'sent') return 'completed'
   if (status === 'failed') return 'failed'
-  if (status === 'sending') return 'running'
+  if (['queued', 'sending'].includes(status)) return 'running'
+  if (status === 'paused' || status === 'stalled') return 'scheduled'
   if (status === 'scheduled') return 'scheduled'
   return 'draft'
 }
 
 function statusLabel(status) {
+  if (status === 'queued') return 'Queued'
   if (status === 'sending') return 'Running'
   if (status === 'completed_with_failures') return 'Completed with failures'
   return status.charAt(0).toUpperCase() + status.slice(1)
@@ -253,7 +255,10 @@ export default function BroadcastsPage() {
               <option value="">All statuses</option>
               <option value="draft">Draft</option>
               <option value="scheduled">Scheduled</option>
+              <option value="queued">Queued</option>
               <option value="sending">Running</option>
+              <option value="paused">Paused</option>
+              <option value="stalled">Stalled</option>
               <option value="sent">Sent</option>
               <option value="completed">Completed</option>
               <option value="completed_with_failures">Completed with failures</option>
@@ -322,7 +327,7 @@ export default function BroadcastsPage() {
                     <td className="bc-col-large"><RateCell value={item.read} total={item.total} read /></td>
                     <td><span className={`badge badge-${statusBadge(item.status)}`}>{statusLabel(item.status)}</span></td>
                     <td className="bc-col-small">{item.created_at ? new Date(item.created_at).toLocaleDateString() : '—'}</td>
-                    <td>{canDelete && <button type="button" className="icon-button is-danger" disabled={item.status === 'sending'} onClick={() => remove(item)} aria-label={`Delete ${item.name}`} title={`Delete ${item.name}`}><Icon name="trash" size={15} /></button>}</td>
+                    <td>{canDelete && <button type="button" className="icon-button is-danger" disabled={['queued', 'sending', 'paused', 'stalled'].includes(item.status)} onClick={() => remove(item)} aria-label={`Delete ${item.name}`} title={`Delete ${item.name}`}><Icon name="trash" size={15} /></button>}</td>
                   </tr>
                 ))}
               </tbody>

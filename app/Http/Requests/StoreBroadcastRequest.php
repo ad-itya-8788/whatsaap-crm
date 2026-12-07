@@ -35,7 +35,8 @@ class StoreBroadcastRequest extends FormRequest
                 'audience.exclude_tag_ids' => ['nullable', 'array'],
                 'audience.exclude_tag_ids.*' => [Rule::exists('tags', 'id')->where('owner_id', AccountContext::currentOwnerId())],
                 'audience.phones' => ['nullable', 'string'],
-                'audience.csv_file' => ['nullable', 'file', 'mimes:txt,csv', 'max:2048'],
+                'audience.csv_file' => ['nullable', 'file', 'mimes:txt,csv', 'max:10240'],
+                'audience.opt_in_confirmed' => ['nullable', 'boolean'],
                 'personalization' => ['bail', 'nullable', 'array', function (string $attribute, array $value, \Closure $fail): void {
                     try {
                         $fields = validator($value, [

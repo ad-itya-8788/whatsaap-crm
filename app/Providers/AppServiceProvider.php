@@ -13,6 +13,9 @@ use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -36,6 +39,24 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         try {
+            Queue::looping(function ($event): void {
+                try {
+                    $queueNames = array_filter(array_map('trim', explode(',', (string) $event->queue)));
+                    foreach ($queueNames as $queueName) {
+                        Cache::store('database')->put(
+                            'queue-worker-heartbeat:'.$event->connectionName.':'.$queueName,
+                            now()->timestamp,
+                            now()->addSeconds(20),
+                        );
+                    }
+                } catch (\Throwable $unexpectedError) {
+                    BackendExceptionLog::write($unexpectedError, __METHOD__);
+                    Log::warning('queue.worker_heartbeat_failed', [
+                        'exception_type' => $unexpectedError::class,
+                    ]);
+                }
+            });
+
             $webhooks = app(OutboundWebhookEvents::class);
             Conversation::created($webhooks->conversationCreated(...));
             Message::created($webhooks->messageCreated(...));

@@ -28,10 +28,15 @@ class Broadcast extends Model
         'read',
         'replied',
         'failed',
+        'started_at',
+        'completed_at',
+        'last_error',
     ];
 
     protected $casts = [
         'scheduled_at' => 'datetime',
+        'started_at' => 'datetime',
+        'completed_at' => 'datetime',
         'audience' => 'array',
         'personalization' => 'array',
     ];

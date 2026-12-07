@@ -16,6 +16,7 @@ use Inertia\Inertia;
 class WhatsAppOnboardingController extends Controller
 {
     private const ATTEMPT = 'meta.embedded_signup';
+    private const DUPLICATE_PHONE_MESSAGE = 'This WhatsApp number is already connected to another account. Please disconnect it from that account before connecting it here.';
 
     public function show()
     {
@@ -62,12 +63,24 @@ class WhatsAppOnboardingController extends Controller
         $request->session()->forget(self::ATTEMPT);
 
         try {
-            return Cache::lock('whatsapp-embedded-owner:'.$owner->id, 300)->block(2, fn () =>
-                Cache::lock('whatsapp-embedded-phone:'.$data['phone_number_id'], 300)->block(2, fn () =>
+            return Cache::lock('whatsapp-config-owner:'.$owner->id, 300)->block(5, fn () =>
+                Cache::lock('whatsapp-config-phone:'.$data['phone_number_id'], 300)->block(5, fn () =>
                     $this->complete($meta, $owner, $data)));
 
-        } catch (LockTimeoutException|UniqueConstraintViolationException) {
-            abort(409, 'This number is already connected or being connected. Refresh and try again.');
+        } catch (LockTimeoutException) {
+            return response()->json([
+                'message' => 'A WhatsApp connection change is already in progress. Please wait and try again.',
+            ], 409);
+        } catch (UniqueConstraintViolationException $constraintError) {
+            $message = strtolower($constraintError->getMessage());
+            $duplicate = str_contains($message, 'whatsapp_configs_phone_number_unique')
+                || str_contains($message, 'whatsapp_configs.phone_number_id');
+
+            return response()->json([
+                'message' => $duplicate
+                    ? self::DUPLICATE_PHONE_MESSAGE
+                    : 'The WhatsApp configuration changed while connecting. Refresh and try again.',
+            ], 409);
         }
     }
 
@@ -133,7 +146,7 @@ class WhatsAppOnboardingController extends Controller
     private function ensureAvailable(User $owner, string $phone): void
     {
         abort_if(WhatsappConfig::withoutGlobalScope('account')->where('phone_number_id', $phone)
-            ->where('owner_id', '!=', $owner->id)->exists(), 409, 'This WhatsApp number is already linked to another workspace.');
+            ->where('owner_id', '!=', $owner->id)->exists(), 409, self::DUPLICATE_PHONE_MESSAGE);
     }
 
     public function skip(Request $request)

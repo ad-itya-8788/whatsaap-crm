@@ -59,7 +59,7 @@ function AccountAvatar({ user }) {
   )
 }
 
-function AccountMenu({ user, onClose, onLogout, showIdentity = true }) {
+function AccountMenu({ user, onClose, onLogout, loggingOut = false, showIdentity = true }) {
   return (
     <div className="account-menu">
       {showIdentity && (
@@ -74,7 +74,10 @@ function AccountMenu({ user, onClose, onLogout, showIdentity = true }) {
       {hasModuleAccess(user, 'settings') && <Link className="account-menu-item" href="/settings?tab=profile" onClick={onClose}><Icon name="user" size={16} /> Profile</Link>}
       {hasModuleAccess(user, 'settings') && <Link className="account-menu-item" href="/settings?tab=whatsapp" onClick={onClose}><Icon name="settings" size={16} /> Settings</Link>}
       <div className="account-menu-divider" />
-      <button type="button" className="account-menu-action" onClick={onLogout}><Icon name="logout" size={16} /> Sign out</button>
+      <button type="button" className="account-menu-action" onClick={onLogout} disabled={loggingOut} aria-busy={loggingOut}>
+        <Icon name={loggingOut ? 'refresh' : 'logout'} size={16} className={loggingOut ? 'is-spinning' : ''} />
+        {loggingOut ? 'Signing out…' : 'Sign out'}
+      </button>
     </div>
   )
 }
@@ -91,6 +94,7 @@ export default function AppLayout({ children }) {
   const [pendingNavigation, setPendingNavigation] = useState(null)
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false)
   const [footerMenuOpen, setFooterMenuOpen] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
   const [unread, setUnread] = useState(0)
   const [notificationUnread, setNotificationUnread] = useState(null)
   const mode = useColorMode()
@@ -158,10 +162,14 @@ export default function AppLayout({ children }) {
   }, [headerMenuOpen, footerMenuOpen])
 
   const onLogout = async () => {
+    if (loggingOut) return
+    setLoggingOut(true)
     try {
       await logout()
+      router.visit('/login', { replace: true })
     } catch (requestError) {
       toast.error(errorMessage(requestError, 'Unable to sign out.'))
+      setLoggingOut(false)
     }
   }
 
@@ -284,7 +292,7 @@ export default function AppLayout({ children }) {
             </span>
           </div>
           {footerMenuOpen ? (
-            <AccountMenu user={user} onClose={() => setFooterMenuOpen(false)} onLogout={onLogout} showIdentity={false} />
+            <AccountMenu user={user} onClose={() => setFooterMenuOpen(false)} onLogout={onLogout} loggingOut={loggingOut} showIdentity={false} />
           ) : null}
           <div className="sidebar-attribution"><DeveloperAttribution compact /></div>
         </div>
@@ -344,7 +352,7 @@ export default function AppLayout({ children }) {
                 <Icon name="more" size={14} className="account-caret" />
               </button>
               {headerMenuOpen ? (
-                <AccountMenu user={user} onClose={() => setHeaderMenuOpen(false)} onLogout={onLogout} />
+                <AccountMenu user={user} onClose={() => setHeaderMenuOpen(false)} onLogout={onLogout} loggingOut={loggingOut} />
               ) : null}
             </div>
           </div>

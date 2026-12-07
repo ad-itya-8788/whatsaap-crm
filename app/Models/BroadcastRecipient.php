@@ -17,17 +17,21 @@ class BroadcastRecipient extends Model
         'broadcast_id',
         'contact_id',
         'message_id',
+        'attempt_version',
         'variables',
         'status',
         'error',
         'provider_error',
         'sent_at',
+        'attempt_count',
+        'processing_at',
     ];
 
     protected $casts = [
         'variables' => 'array',
         'provider_error' => 'array',
         'sent_at' => 'datetime',
+        'processing_at' => 'datetime',
     ];
 
     public function broadcast(): BelongsTo

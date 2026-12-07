@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, router } from '@inertiajs/react'
 import { ChevronRight, Contrast, Crown, ExternalLink, House, Palette, Wrench } from 'lucide-react'
 import { hasModuleAccess, hasPermission } from '../lib/moduleAccess.js'
 import { useSearchParams } from '../lib/navigation.js'
-import api, { getCachedApiResponse } from '../api/client.js'
+import api, { getCachedApiResponse, invalidateApiCache } from '../api/client.js'
 import Icon from '../components/common/Icon.jsx'
 import BrowserNotificationsCard from '../components/common/BrowserNotificationsCard.jsx'
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx'
@@ -29,6 +29,18 @@ function resolveStatus(config, health) {
   if (health.connection_status) return health.connection_status
   if (health.connected === true) return 'connected'
   return health.status || 'disconnected'
+}
+
+function whatsappRequestError(error, fallback) {
+  const status = error?.response?.status
+  const message = error?.response?.data?.message
+  if ([409, 422, 500].includes(status) && typeof message === 'string'
+    && message.length <= 300
+    && !/\b(sqlstate|pdoexception|stack\s*trace|vendor[\\/]|\.php:\d+)\b/i.test(message)) {
+    return message
+  }
+
+  return errorMessage(error, fallback)
 }
 
 export function resolveOverviewConnectionStatus(config, health) {
@@ -473,6 +485,8 @@ export default function SettingsPage() {
   const { user } = useAuth()
   const [params] = useSearchParams()
   const requestedTab = params.get('tab')
+  const canConfigureWhatsApp = user?.role === 'owner' && hasPermission(user, 'settings', 'edit')
+  const canDisconnectWhatsApp = user?.role === 'owner' && hasPermission(user, 'settings', 'manage')
   const sections = SECTIONS.filter((section) => (!section.module || hasModuleAccess(user, section.module)) && (!section.ownerOnly || user?.role === 'owner'))
   const activeSection = sections.find((section) => section.id === requestedTab) || sections[0]
   const tab = activeSection.id
@@ -494,6 +508,7 @@ export default function SettingsPage() {
   const [registration, setRegistration] = useState(null)
   const [verifying, setVerifying] = useState(false)
   const [savingMirror, setSavingMirror] = useState(false)
+  const [savingOperation, setSavingOperation] = useState('')
   const [status, setStatus] = useState(() => cachedConfig || cachedHealth
     ? resolveStatus(cachedConfig?.data || {}, cachedHealth?.data || {})
     : 'checking')
@@ -502,7 +517,9 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(() => !cachedConfig || !cachedHealth)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState({})
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
+  const saveInFlight = useRef(false)
   const mode = useColorMode()
   const theme = useAccentTheme()
 
@@ -560,9 +577,12 @@ export default function SettingsPage() {
 
   const save = async (event) => {
     event.preventDefault()
-    if (!canManage) return
+    if (!canConfigureWhatsApp || saveInFlight.current) return
+    saveInFlight.current = true
     setSaving(true)
+    setSavingOperation('connect')
     setError('')
+    setFieldErrors({})
     const payload = {
       waba_id: form.waba_id,
       phone_number_id: form.phone_number_id,
@@ -574,37 +594,57 @@ export default function SettingsPage() {
       const { data } = await api.post('/api/app/whatsapp/config', payload)
       setRegistration(null)
       if (data.success === false) {
-        toast.error(data.last_registration_error || 'WhatsApp registration failed.')
+        toast.error(data.message || data.last_registration_error || 'WhatsApp registration failed.')
       } else {
-        toast.success('WhatsApp settings saved successfully.')
+        toast.success(data.message || (savedConfig?.configured
+          ? 'WhatsApp configuration updated successfully.'
+          : 'WhatsApp account connected successfully.'))
       }
+      invalidateApiCache(['/api/app/whatsapp/config', '/api/app/whatsapp/health', '/api/app/whatsapp/status'])
       await load()
       window.dispatchEvent(new Event('wacrm:whatsapp-changed'))
     } catch (requestError) {
-      setError(errorMessage(requestError, 'Unable to save WhatsApp configuration.'))
-      toast.error(errorMessage(requestError, 'Unable to save WhatsApp configuration.'))
+      setFieldErrors(requestError?.response?.data?.errors || {})
+      const message = whatsappRequestError(requestError, 'Unable to save WhatsApp configuration.')
+      setError(message)
+      toast.error(message)
     } finally {
+      saveInFlight.current = false
       setSaving(false)
+      setSavingOperation('')
     }
   }
 
   const disconnect = async () => {
-    if (!canManage) return
+    if (!canDisconnectWhatsApp || saveInFlight.current) return
+    saveInFlight.current = true
     setSaving(true)
+    setSavingOperation('disconnect')
     setError('')
     try {
       await api.post('/api/app/whatsapp/config/disconnect')
-      toast.success('WhatsApp disconnected.')
+      toast.success('WhatsApp account disconnected successfully.')
       setRegistration(null)
       setConfirmDisconnect(false)
+      setForm(blankConfig)
+      setFieldErrors({})
+      invalidateApiCache(['/api/app/whatsapp/config', '/api/app/whatsapp/health', '/api/app/whatsapp/status'])
       await load()
       window.dispatchEvent(new Event('wacrm:whatsapp-changed'))
     } catch (requestError) {
-      setError(errorMessage(requestError, 'Unable to disconnect WhatsApp.'))
-      toast.error(errorMessage(requestError, 'Unable to disconnect WhatsApp.'))
+      const message = whatsappRequestError(requestError, 'Unable to disconnect WhatsApp.')
+      setError(message)
+      toast.error(message)
     } finally {
+      saveInFlight.current = false
       setSaving(false)
+      setSavingOperation('')
     }
+  }
+
+  const updateFormField = (field, value) => {
+    setForm((current) => ({ ...current, [field]: value }))
+    setFieldErrors((current) => ({ ...current, [field]: undefined }))
   }
 
   const copyWebhook = async () => {
@@ -751,7 +791,7 @@ export default function SettingsPage() {
                         <h3 className="settings-section-title">Inbound media</h3>
                         <label className="status-row">
                           <input type="checkbox" checked={savedConfig.mirror_inbound_media !== false}
-                            disabled={!canManage || savingMirror || saving} onChange={(event) => updateMirrorMedia(event.target.checked)} />
+                            disabled={!canConfigureWhatsApp || savingMirror || saving} onChange={(event) => updateMirrorMedia(event.target.checked)} />
                           Save copies of incoming attachments
                         </label>
                         <p className="guidance">Keeps incoming attachments up to 16 MB available after Meta removes them.</p>
@@ -773,32 +813,44 @@ export default function SettingsPage() {
                     <div className="form-grid">
                       <div className="field">
                         <label className="field-label" htmlFor="wa-waba-id">WABA ID</label>
-                        <input id="wa-waba-id" className="input" disabled={!canManage || loading} value={form.waba_id} onChange={(event) => setForm({ ...form, waba_id: event.target.value })} />
+                        <input id="wa-waba-id" className={`input${fieldErrors.waba_id ? ' is-invalid' : ''}`} aria-invalid={Boolean(fieldErrors.waba_id)} disabled={!canConfigureWhatsApp || loading || saving} value={form.waba_id} onChange={(event) => updateFormField('waba_id', event.target.value)} />
+                        {fieldErrors.waba_id?.[0] && <span className="field-error" role="alert">{fieldErrors.waba_id[0]}</span>}
                       </div>
                       <div className="field">
                         <label className="field-label" htmlFor="wa-phone-id">Phone Number ID</label>
-                        <input id="wa-phone-id" className="input" disabled={!canManage || loading} value={form.phone_number_id} onChange={(event) => setForm({ ...form, phone_number_id: event.target.value })} />
+                        <input id="wa-phone-id" className={`input${fieldErrors.phone_number_id ? ' is-invalid' : ''}`} aria-invalid={Boolean(fieldErrors.phone_number_id)} disabled={!canConfigureWhatsApp || loading || saving} value={form.phone_number_id} onChange={(event) => updateFormField('phone_number_id', event.target.value)} />
+                        {fieldErrors.phone_number_id?.[0] && <span className="field-error" role="alert">{fieldErrors.phone_number_id[0]}</span>}
                       </div>
                       <div className="field field-full">
                         <label className="field-label" htmlFor="wa-token">Access token</label>
-                        <input id="wa-token" className="input" type="password" autoComplete="new-password" placeholder="Leave blank to keep the saved token" disabled={!canManage || loading} value={form.access_token} onChange={(event) => setForm({ ...form, access_token: event.target.value })} />
+                        <input id="wa-token" className={`input${fieldErrors.access_token ? ' is-invalid' : ''}`} aria-invalid={Boolean(fieldErrors.access_token)} type="password" autoComplete="new-password" placeholder="Leave blank to keep the saved token" disabled={!canConfigureWhatsApp || loading || saving} value={form.access_token} onChange={(event) => updateFormField('access_token', event.target.value)} />
+                        {fieldErrors.access_token?.[0] && <span className="field-error" role="alert">{fieldErrors.access_token[0]}</span>}
                       </div>
                       <div className="field field-full">
                         <label className="field-label" htmlFor="wa-verify-token">Webhook verify token</label>
-                        <input id="wa-verify-token" className="input" type="password" autoComplete="new-password" placeholder="Leave blank to keep the saved token" disabled={!canManage || loading} value={form.verify_token} onChange={(event) => setForm({ ...form, verify_token: event.target.value })} />
+                        <input id="wa-verify-token" className={`input${fieldErrors.verify_token ? ' is-invalid' : ''}`} aria-invalid={Boolean(fieldErrors.verify_token)} type="password" autoComplete="new-password" placeholder="Leave blank to keep the saved token" disabled={!canConfigureWhatsApp || loading || saving} value={form.verify_token} onChange={(event) => updateFormField('verify_token', event.target.value)} />
+                        {fieldErrors.verify_token?.[0] && <span className="field-error" role="alert">{fieldErrors.verify_token[0]}</span>}
                       </div>
                       <div className="field field-full">
                         <label className="field-label" htmlFor="wa-pin">Registration PIN</label>
                         <input id="wa-pin" className="input" type="password" inputMode="numeric" autoComplete="new-password"
-                          pattern="[0-9]{6}" maxLength={6} placeholder="6-digit PIN from Meta WhatsApp Manager" disabled={!canManage || loading}
-                          value={form.pin} onChange={(event) => setForm({ ...form, pin: event.target.value })} />
+                          pattern="[0-9]{6}" maxLength={6} placeholder="6-digit PIN from Meta WhatsApp Manager" disabled={!canConfigureWhatsApp || loading || saving}
+                          value={form.pin} onChange={(event) => updateFormField('pin', event.target.value)} />
                         <span className="field-hint">Optional for Meta test numbers and previously registered numbers.</span>
                       </div>
                     </div>
                     <p className="field-hint settings-hint">Secret fields stay blank when loaded and are only sent when you enter a new value.</p>
                     <div className="settings-actions">
-                      <button type="submit" className="button button-primary" disabled={saving || loading || !canManage}>Save &amp; connect</button>
-                      <button type="button" className="button button-danger" onClick={() => setConfirmDisconnect(true)} disabled={saving || loading || !canManage}>Disconnect</button>
+                      <button type="submit" className="button button-primary" disabled={saving || loading || !canConfigureWhatsApp}>
+                        {savingOperation === 'connect' && <span className="settings-operation-spinner" aria-hidden="true" />}
+                        {savingOperation === 'connect' ? 'Connecting…' : 'Save & connect'}
+                      </button>
+                      {canDisconnectWhatsApp && (
+                        <button type="button" className="button button-danger" onClick={() => setConfirmDisconnect(true)} disabled={saving || loading}>
+                          {savingOperation === 'disconnect' && <span className="settings-operation-spinner" aria-hidden="true" />}
+                          {savingOperation === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
+                        </button>
+                      )}
                     </div>
                   </form>
                 </section>
@@ -810,7 +862,7 @@ export default function SettingsPage() {
       <ConfirmDialog
         open={confirmDisconnect}
         title="Disconnect WhatsApp?"
-        message="Sending will be disabled until the Cloud API is connected again. Existing messages and contacts are preserved."
+        message="The CRM will remove this saved connection and release its Phone Number ID. Existing contacts, messages and broadcasts stay in this workspace; the number will not be deregistered from Meta."
         confirmLabel="Disconnect"
         busy={saving}
         onConfirm={disconnect}

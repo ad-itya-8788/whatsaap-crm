@@ -173,6 +173,12 @@ npm run build
 
 Existing `.env` aur `APP_KEY` ko preserve karo. Migration se pehle production database ka backup lo.
 
+## 10. WhatsApp account disconnect
+
+CRM se disconnect karne par workspace ki WhatsApp configuration aur saved credentials delete hote hain; Meta par number deregister nahi hota. Existing contacts, messages aur reports waise hi rehte hain, aur disconnect ke waqt chal rahe broadcasts pause ho jaate hain. Number ko doosre workspace mein tabhi connect kiya ja sakta hai jab pehle workspace se disconnect ho. Is lifecycle ke liye nayi WhatsApp migration nahi chahiye; account ke Phone Number ID par global unique constraint pehle se maujood hai.
+
+Settings ke status reads local saved state dikhate hain. Meta se live connection check karne ke liye **Verify registration** use karo.
+
 ## Tests
 
 Frontend tests:

@@ -55,6 +55,7 @@ function isSafeMessage(message) {
 export function errorMessage(error, fallback = 'Something went wrong. Please try again.') {
   if (error?.response?.status === 403) return 'You do not have permission to perform this action.'
   const data = error?.response?.data
+  if (error?.response?.status === 409 && isSafeMessage(data?.message)) return data.message.trim()
   const providerMessage = providerMessageFromData(data)
   if (providerMessage) return providerMessage
   if (data?.errors) {

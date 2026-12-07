@@ -211,17 +211,15 @@ class MessageStatusService
                 return;
             }
 
-            $recipient->update([
-                'status' => $status,
+            app(BroadcastService::class)->transitionRecipientStatus($recipient, $status, [
                 'error' => $status === 'failed' ? ($updates['error_title'] ?? 'Delivery failed') : null,
                 'provider_error' => $status === 'failed' ? [
                     'code' => $updates['error_code'] ?? null,
                     'title' => $updates['error_title'] ?? null,
                     'details' => $updates['error_details'] ?? null,
                 ] : null,
+                'processing_at' => null,
             ]);
-
-            app(BroadcastService::class)->refreshCounters($recipient->broadcast);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
