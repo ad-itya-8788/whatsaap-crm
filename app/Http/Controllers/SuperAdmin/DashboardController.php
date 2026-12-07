@@ -18,16 +18,19 @@ class DashboardController extends Controller
     public function index(): Response
     {
         // Render shell immediately; data loads async.
-        return Inertia::render('SuperAdmin/Dashboard', [
-            'widgets' => Inertia::defer(fn () => $this->dashboard->widgets(), 'widgets'),
-        ]);
+        return Inertia::render('SuperAdmin/Dashboard');
     }
 
     public function data(): JsonResponse
     {
         try {
+            $dashboard = array_merge(
+                $this->dashboard->overview(),
+                $this->dashboard->widgets(),
+            );
+
             return response()->json([
-                'dashboard' => $this->dashboard->overview(),
+                'dashboard' => $dashboard,
             ]);
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);

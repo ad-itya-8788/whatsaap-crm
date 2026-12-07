@@ -91,7 +91,7 @@ Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
                         Route::delete('/conversations/{conversation}', [ConversationController::class, 'destroy'])->middleware('module:inbox.delete');
                         Route::post('/conversations/{conversation}/read', [ConversationController::class, 'markRead'])->middleware('module:inbox.edit');
                         Route::post('/conversations/{conversation}/typing', [ConversationController::class, 'typing'])->middleware(['module:inbox.send', 'throttle:30,1,typing']);
-                        Route::post('/conversations/{conversation}/ai-autoreply', [ConversationController::class, 'updateAutoreply'])->middleware(['throttle:send'])->middleware('module:inbox.manage');
+                        Route::post('/conversations/{conversation}/ai-autoreply', [AiController::class, 'updateAutoreply'])->middleware(['throttle:send'])->middleware('module:inbox.manage');
                         Route::patch('/conversations/{conversation}/status', [ConversationController::class, 'updateStatus'])->middleware('module:inbox.edit');
                         Route::get('/conversations/{conversation}/notes', [ConversationNoteController::class, 'index'])->middleware('module:inbox');
                         Route::post('/conversations/{conversation}/notes', [ConversationNoteController::class, 'store'])->middleware('module:inbox.create');

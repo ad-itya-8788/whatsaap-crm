@@ -7,7 +7,4 @@ export default defineConfig({
     laravel({ input: ['resources/js/main.jsx', 'resources/js/enquiry-test.jsx'], refresh: true }),
     react(),
   ],
-  test: {
-    include: ['resources/js/**/*.{test,spec}.{js,jsx}'],
-  },
 })

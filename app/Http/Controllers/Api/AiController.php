@@ -15,6 +15,7 @@ use App\Services\AiProviderService;
 use App\Services\AiService;
 use App\Services\ConversationAssignmentService;
 use App\Support\AccountContext;
+use App\Support\BackendExceptionLog;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,7 +41,7 @@ class AiController extends Controller
                 ? $config
                 : array_intersect_key($config, array_flip(['is_active', 'auto_reply_enabled'])));
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -71,7 +72,7 @@ class AiController extends Controller
 
             return response()->json($this->configs->publicConfig() + ['saved' => $config->id]);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -83,7 +84,7 @@ class AiController extends Controller
 
             return response()->json(['ok' => true]);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -111,11 +112,12 @@ class AiController extends Controller
 
                 return response()->json(['ok' => true, 'reply' => $result['content'], 'model' => $result['model']]);
             } catch (AiException $exception) {
-                \App\Support\BackendExceptionLog::write($exception, __METHOD__);
+                BackendExceptionLog::write($exception, __METHOD__);
+
                 return $this->aiError($exception);
             }
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -132,11 +134,12 @@ class AiController extends Controller
             try {
                 return response()->json($this->ai->playground($data['messages'], $request->user()->id));
             } catch (AiException $exception) {
-                \App\Support\BackendExceptionLog::write($exception, __METHOD__);
+                BackendExceptionLog::write($exception, __METHOD__);
+
                 return $this->aiError($exception);
             }
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -157,11 +160,12 @@ class AiController extends Controller
                     $request->user()->id,
                 ));
             } catch (AiException $exception) {
-                \App\Support\BackendExceptionLog::write($exception, __METHOD__);
+                BackendExceptionLog::write($exception, __METHOD__);
+
                 return $this->aiError($exception);
             }
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -208,7 +212,7 @@ class AiController extends Controller
                 'truncated' => $logs->count() >= 10000,
             ]);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -241,7 +245,7 @@ class AiController extends Controller
 
             return response()->json($conversation->fresh()->load(['contact.tags', 'assignedAgent']));
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -251,7 +255,7 @@ class AiController extends Controller
         try {
             return response()->json($this->knowledge->documents());
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -263,7 +267,7 @@ class AiController extends Controller
 
             return response()->json($this->knowledge->create($data), 201);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -273,7 +277,7 @@ class AiController extends Controller
         try {
             return response()->json($this->knowledge->update($document, $this->knowledgeData($request)));
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -285,7 +289,7 @@ class AiController extends Controller
 
             return response()->json(['ok' => true]);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -302,7 +306,7 @@ class AiController extends Controller
 
             return response()->json(['chunks' => $count]);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -317,7 +321,7 @@ class AiController extends Controller
                 'is_active' => ['nullable', 'boolean'],
             ]);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
@@ -330,7 +334,7 @@ class AiController extends Controller
                 'code' => $exception->key ?: 'ai_provider_error',
             ], $exception->status);
         } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }

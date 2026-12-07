@@ -1,7 +1,7 @@
-﻿import { Link } from '@inertiajs/react'
+import { useEffect, useState } from 'react'
+import { Link } from '@inertiajs/react'
 import {
   ChartNoAxesColumn,
-  CircleAlert,
   LayoutDashboard,
   MessageCircle,
   MessagesSquare,
@@ -12,7 +12,9 @@ import {
 import DataTable from '../components/DataTable.jsx'
 import StatCard from '../components/StatCard.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
-import { formatDate, formatNumber, formatPercent, humanize, relativeTime } from '../utils/format.js'
+import api from '../../api/client.js'
+import { errorMessage } from '../../lib/utils.js'
+import { formatDate, formatNumber, humanize, relativeTime } from '../utils/format.js'
 
 function TrendBars({ trend = [] }) {
   const max = Math.max(1, ...trend.map((item) => Number(item.count) || 0))
@@ -83,23 +85,75 @@ const errorColumns = [
   { key: 'updated_at', header: 'Updated', render: (row) => relativeTime(row.updated_at) },
 ]
 
-export default function Dashboard({ dashboard }) {
-  const loading = !dashboard
+export default function Dashboard({ dashboard: initialDashboard }) {
+  const [dashboard, setDashboard] = useState(initialDashboard ?? null)
+  const [loading, setLoading] = useState(!initialDashboard)
+  const [loadError, setLoadError] = useState('')
+  const [retry, setRetry] = useState(0)
+
+  useEffect(() => {
+    if (initialDashboard) {
+      setDashboard(initialDashboard)
+      setLoadError('')
+      setLoading(false)
+      return undefined
+    }
+
+    const controller = new AbortController()
+    const load = async () => {
+      setLoading(true)
+      setLoadError('')
+      try {
+        const { data } = await api.get('/super-admin/dashboard-data', {
+          signal: controller.signal,
+          timeout: 30000,
+        })
+        if (!controller.signal.aborted) {
+          if (!data?.dashboard) {
+            setLoadError('The dashboard response did not contain data.')
+          } else {
+            setDashboard(data.dashboard)
+          }
+        }
+      } catch (requestError) {
+        if (!controller.signal.aborted) {
+          setLoadError(errorMessage(requestError, 'Unable to load platform dashboard data.'))
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+
+    void load()
+    return () => controller.abort()
+  }, [initialDashboard, retry])
+
+  if (!dashboard && loadError) {
+    return (
+      <section className="sa-panel sa-stack" role="alert">
+        <strong>Could not load platform dashboard</strong>
+        <span className="sa-muted">{loadError}</span>
+        <div><button type="button" className="sa-button sa-button--primary" onClick={() => setRetry((value) => value + 1)}>Try again</button></div>
+      </section>
+    )
+  }
+
+  const isLoading = loading && !dashboard
   const organizations = dashboard?.organizations || {}
   const users = dashboard?.users || {}
   const whatsapp = dashboard?.whatsapp || {}
   const messages = dashboard?.messages || {}
   const conversations = dashboard?.conversations || {}
-  const val = (v) => (dashboard ? formatNumber(v) : '…')
+  const val = (v) => (dashboard ? formatNumber(v) : isLoading ? '…' : '—')
 
   return (
     <div className="sa-stack">
       <div className="sa-grid sa-grid--stats">
-        <StatCard label="Organizations" value={val(organizations.total)} hint={dashboard ? `${formatNumber(organizations.active)} active · ${formatNumber(organizations.suspended)} suspended` : 'Loading...'} icon={UsersRound} tone="info" />
-        <StatCard label="Users" value={val(users.total)} hint={dashboard ? `${formatNumber(users.active)} active · ${formatNumber(users.platform_admins)} platform admins` : 'Loading...'} icon={Users} tone="purple" />
-        <StatCard label="WhatsApp accounts" value={val(whatsapp.total)} hint={dashboard ? `${formatNumber(whatsapp.connected)} connected · ${formatNumber(whatsapp.errors)} with errors` : 'Loading...'} icon={MessageCircle} tone={whatsapp.errors > 0 ? 'warning' : 'good'} />
-        <StatCard label="Messages (30 days)" value={val(messages.last_30_days)} hint={dashboard ? `${formatNumber(messages.total)} total messages` : 'Loading...'} icon={MessagesSquare} tone="good" />
-        <StatCard label="Open conversations" value={val(conversations.open)} hint={dashboard ? `${formatNumber(conversations.total)} conversations total` : 'Loading...'} icon={LayoutDashboard} tone="info" />
+        <StatCard label="Organizations" value={val(organizations.total)} hint={isLoading ? 'Loading...' : `${formatNumber(organizations.active)} active · ${formatNumber(organizations.suspended)} suspended`} icon={UsersRound} tone="info" />
+        <StatCard label="Users" value={val(users.total)} hint={isLoading ? 'Loading...' : `${formatNumber(users.active)} active · ${formatNumber(users.platform_admins)} platform admins`} icon={Users} tone="purple" />
+        <StatCard label="WhatsApp accounts" value={val(whatsapp.total)} hint={isLoading ? 'Loading...' : `${formatNumber(whatsapp.connected)} connected · ${formatNumber(whatsapp.errors)} with errors`} icon={MessageCircle} tone={whatsapp.errors > 0 ? 'warning' : 'good'} />
+        <StatCard label="Messages (30 days)" value={val(messages.last_30_days)} hint={isLoading ? 'Loading...' : `${formatNumber(messages.total)} total messages`} icon={MessagesSquare} tone="good" />
+        <StatCard label="Open conversations" value={val(conversations.open)} hint={isLoading ? 'Loading...' : `${formatNumber(conversations.total)} conversations total`} icon={LayoutDashboard} tone="info" />
         <StatCard label="Contacts" value={val(dashboard?.contacts)} hint="Across every organization" icon={ChartNoAxesColumn} tone="neutral" />
       </div>
 
@@ -112,7 +166,7 @@ export default function Dashboard({ dashboard }) {
             </div>
           </div>
           <div className="sa-panel__body">
-            {loading ? <div className="sa-empty-note">Loading chart…</div> : (dashboard?.trend?.length ? <TrendBars trend={dashboard.trend} /> : <div className="sa-empty-note">No message activity yet.</div>)}
+            {isLoading ? <div className="sa-empty-note">Loading chart…</div> : (dashboard?.trend?.length ? <TrendBars trend={dashboard.trend} /> : <div className="sa-empty-note">No message activity yet.</div>)}
           </div>
         </section>
 
@@ -145,7 +199,7 @@ export default function Dashboard({ dashboard }) {
           <Link className="sa-panel__link" href="/super-admin/organizations">View all</Link>
         </div>
         <div className="sa-panel__body sa-panel__body--flush">
-          <DataTable columns={organizationColumns} rows={dashboard?.recent_organizations || []} loading={loading} emptyTitle="No organizations yet" emptyMessage="Organizations appear here after owners sign up." caption="Recently added organizations" />
+          <DataTable columns={organizationColumns} rows={dashboard?.recent_organizations || []} loading={isLoading} emptyTitle="No organizations yet" emptyMessage="Organizations appear here after owners sign up." caption="Recently added organizations" />
         </div>
       </section>
 
@@ -159,7 +213,7 @@ export default function Dashboard({ dashboard }) {
             <Link className="sa-panel__link" href="/super-admin/audit-logs">Audit logs</Link>
           </div>
           <div className="sa-panel__body">
-            {loading ? <div className="sa-empty-note">Loading activity…</div> : (dashboard?.recent_activity?.length ? (
+            {isLoading ? <div className="sa-empty-note">Loading activity…</div> : (dashboard?.recent_activity?.length ? (
               <ul className="sa-activity">
                 {dashboard.recent_activity.map((item) => (
                   <li className="sa-activity__item" key={item.id}>
@@ -189,7 +243,7 @@ export default function Dashboard({ dashboard }) {
             <Link className="sa-panel__link" href="/super-admin/whatsapp/accounts">WhatsApp accounts</Link>
           </div>
           <div className="sa-panel__body sa-panel__body--flush">
-            <DataTable columns={errorColumns} rows={dashboard?.integration_errors || []} loading={loading} emptyTitle="No integration errors" emptyMessage="WhatsApp registration errors will appear here." caption="Integration errors" />
+            <DataTable columns={errorColumns} rows={dashboard?.integration_errors || []} loading={isLoading} emptyTitle="No integration errors" emptyMessage="WhatsApp registration errors will appear here." caption="Integration errors" />
           </div>
         </section>
       </div>
