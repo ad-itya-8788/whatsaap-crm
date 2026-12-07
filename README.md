@@ -1,187 +1,182 @@
-
 # Aayojan AI Ping
 
-**WhatsApp Messenger for Business**
+WhatsApp CRM jahan team conversations, contacts, broadcasts, templates aur team members manage kar sakte hain.
 
-Aayojan AI Ping is a WhatsApp CRM designed for business communication, real-time messaging, contact management, broadcasts, AI-powered replies, automation, and team collaboration.
+## Zaroori cheezein
 
-Developed by **Aayojan AI**.
+- PHP 8.2 ya usse naya
+- Composer
+- Node.js aur npm
+- MySQL (XAMPP users XAMPP se MySQL start kar sakte hain)
+- Git
 
-## Technology Stack
+## 1. Project clone karo
 
-- Laravel – Backend and REST APIs
-- React.js – Frontend
-- Inertia.js – Laravel and React integration
-- MySQL – Database
-- Laravel Reverb – Real-time WebSocket communication
-- Vite – Frontend asset compilation
-- Meta WhatsApp Cloud API – WhatsApp integration
+PowerShell mein:
 
-## 1. Installation
-
-Run the following commands from the project root:
-
-```bash
-composer install
-npm ci
+```powershell
+git clone https://github.com/pranavladgeai-max/whtasapp-app-2.git
+cd whtasapp-app-2
 ```
 
-For a fresh installation, create the environment file if it does not already exist:
+## 2. Packages install karo
+
+Project folder ke andar:
+
+```powershell
+composer install
+npm install
+```
+
+## 3. `.env` file banao
+
+`.env` pehle se nahi hai tabhi ye command chalao:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Configure your MySQL database and required credentials in `.env`.
+`.env` mein local settings check karo:
 
-## 2. Generate Application Key
+```env
+APP_ENV=local
+APP_DEBUG=true
+APP_URL=http://127.0.0.1:8000
 
-```bash
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=your_database_name
+DB_USERNAME=root
+DB_PASSWORD=
+
+QUEUE_CONNECTION=database
+```
+
+XAMPP/phpMyAdmin mein `DB_DATABASE` ke naam ka database banao. Agar MySQL ka username ya password alag hai to `.env` mein uske hisaab se badlo.
+
+Nayi installation par application key banao:
+
+```powershell
 php artisan key:generate
 ```
 
-Laravel uses APP_KEY for application encryption and security.
+Existing `.env` ya production `APP_KEY` ko dobara generate mat karo.
 
-Generate this key only for a new installation. Never regenerate an existing production key unnecessarily.
+## 4. Database tables banao
 
-## 3. Laravel Reverb
+Pehle XAMPP mein MySQL start karo, phir:
 
-Laravel Reverb provides real-time messages, notifications, conversation updates, and message delivery statuses using WebSockets.
-
-Reverb is already integrated into this project.
-
-If Reverb is not installed:
-
-```bash
-composer require laravel/reverb
-php artisan reverb:install
-```
-
-Configure the following variables in `.env`:
-
-```env
-BROADCAST_CONNECTION=reverb
-
-REVERB_APP_ID=
-REVERB_APP_KEY=
-REVERB_APP_SECRET=
-
-REVERB_HOST=127.0.0.1
-REVERB_PORT=8080
-REVERB_SCHEME=http
-
-REVERB_ALLOWED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173,http://127.0.0.1:5173
-```
-
-If Reverb credentials are missing, generate them using:
-
-```bash
-php -r "echo random_int(100000,999999), PHP_EOL;"
-php -r "echo bin2hex(random_bytes(16)), PHP_EOL;"
-php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
-```
-
-Use the outputs as REVERB_APP_ID, REVERB_APP_KEY, and REVERB_APP_SECRET respectively.
-
-## 4. Database Setup
-
-```bash
+```powershell
 php artisan migrate
 ```
 
-Configure the owner account:
+Pehla owner account banane ke liye:
 
-```bash
+```powershell
 php artisan app:make-admin owner@example.com --role=owner
 ```
 
-Replace the example email with the actual owner email.
+Command password maangegi. Apna owner email aur secure password use karo.
 
-## 5. Build Frontend
+## 5. Frontend build karo
 
-```bash
+```powershell
 npm run build
 ```
 
-For frontend development with hot reload:
+Frontend files badalne par normal use ke liye dobara `npm run build` chalao. Development mein live reload chahiye to ek alag terminal mein:
 
-```bash
+```powershell
 npm run dev
 ```
 
-Inertia.js connects Laravel with React without requiring a separate frontend server for the production build.
+## 6. Local project chalao
 
-## 6. Run Application
+Har command ko alag PowerShell terminal mein chalao. Terminal band mat karo.
 
-Open separate terminals.
+**Terminal 1 — website:**
 
-### Terminal 1 – Laravel Server
-
-```bash
+```powershell
 php artisan serve
 ```
 
-### Terminal 2 – Reverb WebSocket Server
+**Terminal 2 — emails aur background jobs (zaroori):**
 
-```bash
+```powershell
+php artisan queue:work database --queue=default --sleep=1 --tries=3 --timeout=60
+```
+
+`php artisan serve` sirf website chalata hai; queue worker khud start nahi hota. Worker ke bina email jobs database mein pending rahengi.
+
+**Terminal 3 — live updates ke liye Reverb:**
+
+```powershell
 php artisan reverb:start
 ```
 
-### Terminal 3 – Queue Worker
+**Terminal 4 — scheduled tasks ke liye:**
 
-```bash
-php artisan queue:work
-```
-
-### Terminal 4 – Task Scheduler
-
-```bash
+```powershell
 php artisan schedule:work
 ```
 
-Open the application:
+Ab browser mein kholo: <http://127.0.0.1:8000>
 
-http://127.0.0.1:8000
+## 7. Local email settings
 
-## 7. Update Existing Project
+Email bhejne ke liye `.env` mein apne email provider ki settings bharo. Gmail use kar rahe ho to normal Gmail password ke badle Google App Password use karo.
+
+```env
+MAIL_MAILER=smtp
+MAIL_SCHEME=smtp
+MAIL_HOST=smtp.gmail.com
+MAIL_PORT=587
+MAIL_TIMEOUT=15
+MAIL_USERNAME=your-sender@gmail.com
+MAIL_PASSWORD=your-google-app-password
+MAIL_FROM_ADDRESS=your-sender@gmail.com
+MAIL_FROM_NAME="Aayojan AI Ping"
+```
+
+`.env` badalne ke baad local cache clear karo aur queue worker restart karo:
+
+```powershell
+php artisan config:clear
+```
+
+## 8. Render par deploy
+
+- Render service ko repository ke Dockerfile se deploy karo; production mein `php artisan serve` mat chalao.
+- Code push karne ke baad Render deploy karega.
+- Render Dashboard ke **Environment** section mein `APP_KEY`, database, WhatsApp/Meta aur `MAIL_*` values set karo. Passwords ya tokens GitHub par mat rakho.
+- `.env.production.example` ko Render runtime config mat samjho. Docker image `.env*` files copy nahi karti; actual values Render Environment se aati hain.
+- Docker entrypoint production mein website ke saath queue worker bhi start karta hai.
+- Nayi database migrations ke liye Render Shell mein zaroorat ke mutabik ye chalao:
 
 ```bash
+php artisan migrate --force
+```
+
+## 9. Existing project update
+
+Apne deploy branch par:
+
+```powershell
 git pull --ff-only origin main
 composer install
-npm ci
+npm install
 php artisan migrate
 php artisan optimize:clear
 npm run build
 ```
 
-Back up the database before applying new migrations. Restart running workers and Reverb after updating the code.
+Existing `.env` aur `APP_KEY` ko preserve karo. Migration se pehle production database ka backup lo.
 
-Preserve the existing .env file and APP_KEY.
+## Tests
 
-## 8. Production Deployment
+Frontend tests:
 
-For an existing Render deployment with auto-deploy enabled:
-
-```bash
-git push origin main
+```powershell
+npm test
 ```
-
-For Docker deployment:
-
-```bash
-docker compose up -d --build
-```
-
-## Official Documentation
-
-- [Laravel](https://laravel.com/docs)
-- [Laravel Reverb](https://laravel.com/docs/reverb)
-- [React](https://react.dev)
-- [Inertia.js](https://inertiajs.com)
-- [Meta WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/)
-
----
-
-**Designed & Developed by Aayojan AI**
-
-https://www.aayojanai.com
