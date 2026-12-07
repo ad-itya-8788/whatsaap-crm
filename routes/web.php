@@ -24,12 +24,13 @@ Route::get('/', function (Request $request) {
             return redirect('/super-admin');
         }
 
-        if ($user?->is_active && $user->isOwner() && $user->signup_terms_accepted_at && ! $user->signup_completed_at) {
-            return redirect()->route('whatsapp.onboarding');
-        }
         $module = $user?->allowedModules()[0] ?? null;
 
-        return redirect($user?->is_active ? (Role::MODULES[$module]['path'] ?? '/dashboard') : '/login');
+        if (! $user) {
+            return Inertia::render('HomePage');
+        }
+
+        return redirect($user->is_active ? (Role::MODULES[$module]['path'] ?? '/dashboard') : '/login');
     } catch (Throwable $unexpectedError) {
         BackendExceptionLog::write($unexpectedError, __METHOD__);
         throw $unexpectedError;

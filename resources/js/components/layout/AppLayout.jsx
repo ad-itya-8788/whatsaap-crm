@@ -1,6 +1,6 @@
 import { hasModuleAccess, hasPermission, moduleForPath } from '../../lib/moduleAccess.js'
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from '@inertiajs/react'
+import { Link, router } from '@inertiajs/react'
 import { usePageLocation } from '../../lib/navigation.js'
 import api, { getCachedApiResponse } from '../../api/client.js'
 import { useAuth } from '../../context/AuthContext.jsx'
