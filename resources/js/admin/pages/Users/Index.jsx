@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react'
-import { Search, ShieldCheck, UserRound, Users } from 'lucide-react'
+import {  ShieldCheck, UserRound, Users } from 'lucide-react'
 import DataTable from '../../components/DataTable.jsx'
 import Pagination from '../../components/Pagination.jsx'
 import StatCard from '../../components/StatCard.jsx'
@@ -7,9 +7,10 @@ import StatusBadge from '../../components/StatusBadge.jsx'
 import { useAdminFilters } from '../../hooks/useAdminFilters.js'
 import { formatDate, formatNumber, humanize, relativeTime } from '../../utils/format.js'
 
-export default function UsersIndex({ users, filters, summary = {}, roles = [], organizations = [] }) {
+export default function UsersIndex({ users, filters, summary = {}, roles = [], organizations = [], organizationContext }) {
   const { filters: values, setFilter, apply } = useAdminFilters(filters)
   const selectedOrganization = organizations.find((org) => String(org.id) === String(values.organization_id))
+  const base = organizationContext ? `/super-admin/organizations/${organizationContext.id}/users` : '/super-admin/users'
 
   const columns = [
     {
@@ -19,7 +20,7 @@ export default function UsersIndex({ users, filters, summary = {}, roles = [], o
         <div className="sa-entity">
           <span className="sa-entity__avatar" aria-hidden="true">{String(row.name || '?').charAt(0).toUpperCase()}</span>
           <span className="sa-entity__body">
-            <Link className="sa-strong" href={`/super-admin/users/${row.id}`}>{row.name}</Link>
+            <Link className="sa-strong" href={`${base}/${row.id}`}>{row.name}</Link>
             <span>{row.email}</span>
           </span>
         </div>
@@ -67,35 +68,22 @@ export default function UsersIndex({ users, filters, summary = {}, roles = [], o
 
   return (
     <div className="sa-stack">
-      <div><Link className="sa-button sa-button--primary" href="/super-admin/users/create">Create user</Link></div>
-      <div className="sa-grid sa-grid--stats">
+      <div><Link className="sa-button sa-button--primary" href={base + '/create'}>Create user</Link></div>
+      {!organizationContext && <div className="sa-grid sa-grid--stats">
         <StatCard label="Total users" value={summary ? formatNumber(summary.total) : '?'} icon={Users} tone="info" />
         <StatCard label="Active" value={summary ? formatNumber(summary.active) : '?'} icon={UserRound} tone="good" />
         <StatCard label="Inactive" value={summary ? formatNumber(summary.inactive) : '?'} icon={UserRound} tone="warning" />
         <StatCard label="Super admins" value={summary ? formatNumber(summary.super_admins) : '?'} icon={ShieldCheck} tone="purple" />
-      </div>
+      </div>}
 
       <section className="sa-panel">
-        <div className="sa-filters" role="search">
-          <label className="sa-field sa-field--grow">
-            <span className="sa-field__label">Search users</span>
-            <span className="sa-search">
-              <Search size={15} aria-hidden="true" />
-              <input
-                className="sa-input"
-                type="search"
-                placeholder="Name or email"
-                value={values.search || ''}
-                onChange={(event) => setFilter('search', event.target.value, { debounce: 300 })}
-              />
-            </span>
-          </label>
-          <label className="sa-field">
+        <div className="sa-filters">
+          {!organizationContext && <label className="sa-field">
             <span className="sa-field__label">Organization</span>
             <input className="sa-input" type="number" min="1" placeholder="Organization ID"
               value={values.organization_id || ''}
               onChange={(event) => setFilter('organization_id', event.target.value, { debounce: 300 })} />
-          </label>
+          </label>}
           <label className="sa-field">
             <span className="sa-field__label">Role</span>
             <select
@@ -125,7 +113,7 @@ export default function UsersIndex({ users, filters, summary = {}, roles = [], o
             <button
               type="button"
               className="sa-button sa-button--ghost"
-              onClick={() => apply({ search: undefined, organization_id: undefined, role: undefined, status: undefined, page: undefined })}
+              onClick={() => apply({ organization_id: undefined, role: undefined, status: undefined, page: undefined })}
             >
               Reset
             </button>
@@ -144,9 +132,9 @@ export default function UsersIndex({ users, filters, summary = {}, roles = [], o
           columns={columns}
           rows={users?.data || []}
           loading={!users}
-          onRowClick={(row) => router.visit(`/super-admin/users/${row.id}`)}
+          onRowClick={(row) => router.visit(`${base}/${row.id}`)}
           emptyTitle="No users found"
-          emptyMessage="Try a different search, role, status, or organization."
+          emptyMessage="Review the selected role, status, or organization."
           caption="Platform users"
         />
 

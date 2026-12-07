@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@inertiajs/react'
-import { ArrowRight, BarChart3, Bot, Check, CheckCheck, Contact, FileText, Inbox, Megaphone, MessageCircle, ShieldCheck, Users, Zap } from 'lucide-react'
+import { ArrowRight, BarChart3, Bot, Check, CheckCheck, Contact, Download, FileText, Inbox, Megaphone, MessageCircle, ShieldCheck, Users, Zap } from 'lucide-react'
 import PublicLayout from './PublicLayout.jsx'
 
 const orbit = '/img/public-whatsapp-orbit.webp'
@@ -30,8 +30,11 @@ export function HeroCopy({ actions = false, heading = 'h1' }) {
     <p>Manage your WhatsApp inbox, broadcasts, contacts, templates and AI replies — all in a powerful, team-ready workspace.</p>
     {actions && <div className="public-actions">
       <Link href="/register" className="public-button">Get Started <ArrowRight size={18} /></Link>
-      <Link href="/login" className="public-button public-button--soft">Sign In</Link>
-      <Link href="/features" className="public-text-link">Explore Features</Link>
+
+      <a href="/assets/aayojan-ai-ping-user-manual.pptx" className="public-button public-button--soft"
+        download="Aayojan AI Ping - Complete User Manual.pptx">
+        <Download size={18} aria-hidden="true" /> User Manual
+      </a>
     </div>}
   </div>
 }

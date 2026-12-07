@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Api\TemplateController;
 use App\Models\AiKnowledgeDocument;
 use App\Models\Broadcast;
 use App\Models\Contact;
 use App\Models\MessageTemplate;
 use App\Models\Organization;
+use App\Models\QuickReply;
 use App\Models\Tag;
 use App\Services\AiKnowledgeService;
 use App\Services\BroadcastService;
@@ -28,34 +30,24 @@ class DirectoryController extends Controller
         private readonly BroadcastService $broadcasts,
     ) {}
 
-    public function index(Request $request, Organization $organization, string $directory): Response
+    public function index(Request $request, Organization $organization, string $directory, \App\Services\SuperAdmin\OrganizationService $organizations): Response
     {
-        $search = trim(mb_substr($request->string('search')->toString(), 0, 120));
 
         return Inertia::render('SuperAdmin/Organizations/Directory', [
             'organization' => $organization->only(['id', 'name']),
+            'organizationContext' => $organizations->context($organization),
             'directory' => $directory,
-            'filters' => ['search' => $search],
-            'records' => Inertia::defer(function () use ($organization, $directory, $search) {
-                $contacts = $directory === 'contacts';
+            'records' => Inertia::defer(function () use ($organization, $directory) {
                 [$query, $columns, $name] = match ($directory) {
                     'contacts' => [Contact::query(), ['id', 'name', 'phone', 'email', 'company'], 'name'],
                     'tags' => [Tag::query(), ['id', 'name', 'color'], 'name'],
                     'templates' => [MessageTemplate::query()->setEagerLoads([]), ['id', 'name', 'status', 'meta_template_id', 'category', 'language', 'body_text', 'footer_text'], 'name'],
                     'broadcasts' => [Broadcast::query(), ['id', 'name', 'status', 'template_id', 'total', 'sent'], 'name'],
                     'knowledge' => [AiKnowledgeDocument::query(), ['id', 'title', 'content', 'source', 'is_active'], 'title'],
+                    'quick-replies' => [QuickReply::query()->where('is_global', true)->where('kind', 'text'), ['id', 'title', 'body'], 'title'],
                 };
                 $query->forOwner($organization->owner_user_id);
-                if ($search !== '') {
-                    $query->where(function ($query) use ($contacts, $search, $name): void {
-                        $query->where($name, 'like', "%{$search}%");
-                        if ($contacts) {
-                            $query->orWhere('phone', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%");
-                        }
-                    });
-                }
-
-                $records = $query->orderBy($name)->orderBy('id')
+                $records = $query->orderByDesc('id')
                     ->paginate($directory === 'knowledge' ? 10 : 25, $columns)->withQueryString();
                 if ($directory === 'templates') {
                     $records->through(fn (MessageTemplate $template) => $template->setAppends([]));
@@ -71,6 +63,36 @@ class DirectoryController extends Controller
         return $this->save($request, $organization, $directory);
     }
 
+    public function syncTemplates(Organization $organization, TemplateController $templates): RedirectResponse
+    {
+        abort_unless($organization->status === Organization::STATUS_ACTIVE, 409, 'Activate the organization before synchronizing templates.');
+        $result = AccountContext::runFor((int) $organization->owner_user_id, fn () => $templates->sync());
+
+        return $result->isSuccessful()
+            ? back()->with('success', 'Meta templates synchronized: '.(int) ($result->getData()->count ?? 0).'.')
+            : back()->withErrors(['sync' => 'Templates could not be synchronized. Check the selected workspace WhatsApp connection.']);
+    }
+
+    public function recipients(Request $request, Organization $organization, int $record, \App\Services\SuperAdmin\OrganizationService $organizations): Response
+    {
+        $broadcast = Broadcast::query()->forOwner($organization->owner_user_id)->findOrFail($record, ['id', 'name', 'status']);
+        $status = $request->string('status')->limit(25, '')->toString();
+        $query = DB::table('broadcast_recipients')->where('owner_id', $organization->owner_user_id)
+            ->where('broadcast_id', $broadcast->id);
+        $totals = (clone $query)->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');
+        $recipients = $query
+            ->when($status !== '', fn ($rows) => $rows->where('status', $status))
+            ->orderByDesc('id')->paginate(25, ['id', 'contact_id', 'status', 'sent_at'])->withQueryString();
+
+        return Inertia::render('SuperAdmin/Organizations/BroadcastRecipients', [
+            'organizationContext' => $organizations->context($organization),
+            'broadcast' => $broadcast,
+            'totals' => $totals,
+            'recipients' => $recipients,
+            'status' => $status,
+        ]);
+    }
+
     public function update(Request $request, Organization $organization, string $directory, int $record): RedirectResponse
     {
         return $this->save($request, $organization, $directory, $record);
@@ -82,6 +104,18 @@ class DirectoryController extends Controller
 
         AccountContext::runFor($ownerId, function () use ($request, $directory, $id, $ownerId): void {
             DB::transaction(function () use ($request, $directory, $id, $ownerId): void {
+                if ($directory === 'quick-replies') {
+                    $reply = $id
+                        ? QuickReply::query()->where('is_global', true)->where('kind', 'text')->lockForUpdate()->findOrFail($id)
+                        : new QuickReply(['user_id' => $ownerId, 'is_global' => true, 'kind' => 'text']);
+                    $reply->fill($request->validate([
+                        'title' => ['required', 'string', 'max:255'],
+                        'body' => ['required', 'string', 'max:5000'],
+                    ]))->save();
+
+                    return;
+                }
+
                 if ($directory === 'templates') {
                     $template = $id ? MessageTemplate::query()->lockForUpdate()->findOrFail($id) : new MessageTemplate;
                     if ($id && ($template->status !== 'DRAFT' || $template->meta_template_id)) {
@@ -181,6 +215,12 @@ class DirectoryController extends Controller
     {
         AccountContext::runFor((int) $organization->owner_user_id, function () use ($directory, $record): void {
             DB::transaction(function () use ($directory, $record): void {
+                if ($directory === 'quick-replies') {
+                    QuickReply::query()->where('is_global', true)->where('kind', 'text')->lockForUpdate()->findOrFail($record)->delete();
+
+                    return;
+                }
+
                 if ($directory === 'templates') {
                     $template = MessageTemplate::query()->lockForUpdate()->findOrFail($record);
                     if ($template->status !== 'DRAFT' || $template->meta_template_id || $template->header_preview_path || $template->header_media_version

@@ -12,6 +12,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password as PasswordBroker;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -20,23 +21,25 @@ use Inertia\Response;
 
 class UserController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, ?Organization $organization = null): Response
     {
         try {
             $filters = [
-                'search' => $request->string('search')->toString(),
-                'organization_id' => $request->integer('organization_id') ?: null,
+                'organization_id' => $organization?->id ?? ($request->integer('organization_id') ?: null),
                 'role' => $request->string('role')->toString(),
                 'status' => $request->string('status')->toString(),
                 'per_page' => min(max($request->integer('per_page', 20), 10), 50),
             ];
 
             return Inertia::render('SuperAdmin/Users/Index', [
+                'organizationContext' => $organization ? app(\App\Services\SuperAdmin\OrganizationService::class)->context($organization) : null,
                 'filters' => $filters,
-                'roles' => Role::query()->whereNull('owner_id')->orderBy('name')->get(['id', 'name', 'slug']),
+                'roles' => $organization
+                    ? $this->memberRoles((int) $organization->owner_user_id)->get(['id', 'name', 'slug'])
+                    : Role::query()->whereNull('owner_id')->orderBy('name')->get(['id', 'name', 'slug']),
                 'organizations' => Organization::query()->whereKey($filters['organization_id'])->get(['id', 'name']),
                 'users' => Inertia::defer(fn () => $this->paginateUsers($filters)),
-                'summary' => Inertia::defer(fn () => [
+                'summary' => $organization ? null : Inertia::defer(fn () => [
                     'total' => User::query()->count(),
                     'active' => User::query()->where('is_active', true)->count(),
                     'inactive' => User::query()->where('is_active', false)->count(),
@@ -54,11 +57,6 @@ class UserController extends Controller
         $query = User::query()
             ->select(['id', 'name', 'email', 'role_id', 'owner_id', 'is_active', 'created_at', 'last_seen_at'])
             ->with('assignedRole:id,name,slug,module_access');
-
-        if ($filters['search'] !== '') {
-            $search = $filters['search'];
-            $query->where(fn ($inner) => $inner->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"));
-        }
 
         if ($filters['organization_id']) {
             $org = Organization::query()->find($filters['organization_id']);
@@ -95,28 +93,41 @@ class UserController extends Controller
         return $users;
     }
 
-    public function create(): Response
+    public function create(?Organization $organization = null): Response
     {
         PlatformPermissionBootstrap::sync();
         return Inertia::render('SuperAdmin/Users/Create', [
-            'roles' => Role::query()->whereNull('owner_id')->whereIn('slug', ['agent', 'viewer'])->where('is_active', true)->orderBy('name')->get(['id', 'name', 'slug']),
-            'organizations' => Organization::query()->where('status', Organization::STATUS_ACTIVE)->orderBy('id')->paginate(25, ['id', 'name', 'owner_user_id', 'status'], 'org_page'),
+            'organizationContext' => $organization ? app(\App\Services\SuperAdmin\OrganizationService::class)->context($organization) : null,
+            'roles' => $organization
+                ? $this->memberRoles((int) $organization->owner_user_id)->get(['id', 'name', 'slug'])
+                : Role::query()->whereNull('owner_id')->whereIn('slug', ['agent', 'viewer'])->where('is_active', true)->orderBy('name')->get(['id', 'name', 'slug']),
+            'organizations' => Organization::query()->where('status', Organization::STATUS_ACTIVE)
+                ->when($organization, fn ($query) => $query->whereKey($organization->id))->orderBy('id')->paginate(25, ['id', 'name', 'owner_user_id', 'status'], 'org_page'),
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, ?Organization $organization = null): RedirectResponse
     {
+        $scoped = $organization !== null;
+        if ($scoped) {
+            $request->merge(['organization_id' => $organization->id]);
+        }
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'confirmed', Password::defaults()],
-            'role_id' => ['required', 'integer', Rule::exists('roles', 'id')->whereNull('owner_id')->where('is_active', true)->whereIn('slug', ['agent', 'viewer'])],
+            'role_id' => ['required', 'integer'],
             'organization_id' => ['required', 'integer', Rule::exists('organizations', 'id')->where('status', Organization::STATUS_ACTIVE)],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
-        $role = Role::query()->whereNull('owner_id')->findOrFail($data['role_id']);
         $organization = Organization::query()->findOrFail($data['organization_id']);
+        $roles = $scoped ? $this->memberRoles((int) $organization->owner_user_id)
+            : Role::query()->whereNull('owner_id')->where('is_active', true)->whereIn('slug', ['agent', 'viewer']);
+        $role = $roles->find($data['role_id']);
+        if (! $role) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['role_id' => 'Choose an active role for this organization.']);
+        }
 
         $user = User::create([
             'name' => $data['name'],
@@ -129,7 +140,16 @@ class UserController extends Controller
         ]);
 
 
-        return redirect()->route('super-admin.users.show', $user)->with('success', 'User created.');
+        return ($scoped
+            ? redirect()->route('super-admin.organization.users.show', [$organization, $user])
+            : redirect()->route('super-admin.users.show', $user))->with('success', 'User created.');
+    }
+
+    public function showWorkspaceMember(Request $request, Organization $organization, User $user): Response
+    {
+        abort_unless($user->id === $organization->owner_user_id || $user->owner_id === $organization->owner_user_id, 404);
+
+        return $this->show($request, $user)->with('organizationContext', app(\App\Services\SuperAdmin\OrganizationService::class)->context($organization));
     }
 
     public function show(Request $request, User $user): Response
@@ -160,6 +180,7 @@ class UserController extends Controller
                     'organization_name' => $organization?->name,
                 ],
                 'organization' => $organization?->only(['id', 'name', 'status']),
+                'canRevokeSessions' => $organization !== null && ! $user->isSuperAdmin() && config('session.driver') === 'database',
                 'roles' => $organization && ! $user->isOwner() && ! $user->isSuperAdmin()
                     ? $this->memberRoles((int) $organization->owner_user_id)->get(['id', 'name', 'slug'])
                     : [],
@@ -176,6 +197,8 @@ class UserController extends Controller
         abort_if($user->isSuperAdmin() || $user->isOwner(), 403);
         $organization = Organization::query()->where('owner_user_id', $user->owner_id)->firstOrFail();
         $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:120'],
+            'email' => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'role_id' => ['required', 'integer'],
             'is_active' => ['required', 'boolean'],
         ]);
@@ -192,16 +215,46 @@ class UserController extends Controller
                 throw \Illuminate\Validation\ValidationException::withMessages(['is_active' => 'Reactivate the organization first.']);
             }
 
-            $member->fill(['role_id' => $role->id, 'is_active' => $data['is_active']]);
-            if ($member->isDirty(['role_id', 'is_active'])) {
-                $member->setRememberToken(\Illuminate\Support\Str::random(60));
+            $member->fill([
+                'role_id' => $role->id,
+                'is_active' => $data['is_active'],
+                'name' => $data['name'] ?? $member->name,
+                'email' => isset($data['email']) ? strtolower($data['email']) : $member->email,
+            ]);
+            if ($member->isDirty('email')) {
+                $member->email_verified_at = null;
+            }
+            if ($member->isDirty(['role_id', 'is_active', 'email'])) {
+                $this->revokeAccess($member);
+            } else {
                 $member->save();
-                DB::table('sessions')->where('user_id', $member->id)->delete();
-                $member->tokens()->delete();
             }
         });
 
         return back()->with('success', 'User updated.');
+    }
+
+    public function revokeSessions(Request $request, User $user): RedirectResponse
+    {
+        abort_unless(config('session.driver') === 'database', 409, 'This session driver cannot revoke sessions by account.');
+        DB::transaction(function () use ($user): void {
+            $target = User::query()->lockForUpdate()->findOrFail($user->id);
+            abort_if($target->isSuperAdmin(), 403);
+            $this->revokeAccess($target);
+        });
+        Log::info('super_admin.user_access_revoked', ['actor_id' => $request->user()->id, 'user_id' => $user->id]);
+
+        return back()->with('success', 'Sessions and personal access tokens revoked.');
+    }
+
+    private function revokeAccess(User $user): void
+    {
+        $user->setRememberToken(\Illuminate\Support\Str::random(60));
+        $user->save();
+        if (config('session.driver') === 'database') {
+            DB::connection(config('session.connection'))->table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
+        }
+        $user->tokens()->delete();
     }
 
     public function sendPasswordReset(User $user): RedirectResponse

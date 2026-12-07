@@ -1,5 +1,4 @@
 import { Link, useForm } from '@inertiajs/react'
-import { Search } from 'lucide-react'
 import { useState } from 'react'
 import AdminForm from '../../components/AdminForm.jsx'
 import ConfirmDialog from '../../components/ConfirmDialog.jsx'
@@ -16,22 +15,30 @@ function RecordForm({ record, fields, url, close }) {
   </AdminForm>
 }
 
-export default function Directory({ organization, directory, filters, records }) {
-  const { filters: values, setFilter, apply } = useAdminFilters(filters)
+export default function Directory({ organization, directory, records }) {
+  const { apply } = useAdminFilters()
   const [editing, setEditing] = useState(null)
   const [removing, setRemoving] = useState(null)
+  const [preview, setPreview] = useState(null)
   const form = useForm({})
+  const sync = useForm({})
   const contacts = directory === 'contacts'
   const knowledge = directory === 'knowledge'
   const templates = directory === 'templates'
   const broadcasts = directory === 'broadcasts'
+  const quickReplies = directory === 'quick-replies'
   const campaign = templates || broadcasts
-  const title = { knowledge: 'Knowledge documents', contacts: 'Contacts', tags: 'Tags', templates: 'Templates', broadcasts: 'Broadcasts' }[directory]
-  const recordLabel = { knowledge: 'document', contacts: 'contact', tags: 'tag', templates: 'template draft', broadcasts: 'broadcast draft' }[directory]
+  const title = { knowledge: 'Knowledge documents', contacts: 'Contacts', tags: 'Tags', templates: 'Templates', broadcasts: 'Broadcasts', 'quick-replies': 'Quick Replies' }[directory]
+  const recordLabel = { knowledge: 'document', contacts: 'contact', tags: 'tag', templates: 'template draft', broadcasts: 'broadcast draft', 'quick-replies': 'quick reply' }[directory]
   const organizationUrl = '/super-admin/organizations/' + organization.id
   const url = organizationUrl + '/directory/' + directory
   let fields
-  if (templates) {
+  if (quickReplies) {
+    fields = [
+      { name: 'title', label: 'Title', required: true, maxLength: 255 },
+      { name: 'body', label: 'Message', type: 'textarea', required: true, maxLength: 5000 },
+    ]
+  } else if (templates) {
     fields = [
       { name: 'name', label: 'Name', required: true, pattern: '[a-z0-9_]+' },
       { name: 'category', label: 'Category', required: true, options: [
@@ -69,11 +76,12 @@ export default function Directory({ organization, directory, filters, records })
     })),
     ...(campaign ? [{ key: 'id', header: 'ID' }, { key: 'status', header: 'Status', render: (record) => <StatusBadge status={record.status} /> }] : []),
     { key: 'actions', header: 'Actions', render: (record) => {
-      if (templates && (record.status !== 'DRAFT' || record.meta_template_id)) return 'Managed in Meta'
-      if (broadcasts && record.status !== 'draft') return 'Delivery history'
+      const editable = (!templates || (record.status === 'DRAFT' && !record.meta_template_id)) && (!broadcasts || record.status === 'draft')
       return <div className="sa-stack-inline">
-      <button className="sa-button sa-button--ghost" onClick={() => setEditing(record)}>Edit</button>
-      <button className="sa-button sa-button--ghost" onClick={() => setRemoving(record)}>Delete</button>
+      {templates && <button type="button" className="sa-button sa-button--ghost" onClick={() => setPreview(record)}>Preview</button>}
+      {broadcasts && <Link className="sa-button sa-button--ghost" href={`${organizationUrl}/broadcasts/${record.id}/recipients`}>Recipients</Link>}
+      {editable && <button type="button" className="sa-button sa-button--ghost" onClick={() => setEditing(record)}>Edit</button>}
+      {editable && <button type="button" className="sa-button sa-button--ghost" onClick={() => setRemoving(record)}>Delete</button>}
     </div> } },
   ]
 
@@ -83,25 +91,25 @@ export default function Directory({ organization, directory, filters, records })
     <section className="sa-panel">
       <div className="sa-panel__header">
         <h2 className="sa-panel__title">{title}</h2>
-        <button className="sa-button sa-button--primary" onClick={() => setEditing({})}>Create {recordLabel}</button>
+        <div className="sa-stack-inline">
+          {templates && <button type="button" className="sa-button sa-button--ghost" disabled={sync.processing}
+            onClick={() => sync.post(organizationUrl + '/templates/sync', { preserveScroll: true })}>Sync from Meta</button>}
+          <button className="sa-button sa-button--primary" onClick={() => setEditing({})}>Create {recordLabel}</button>
+        </div>
       </div>
-      {templates && <p className="sa-empty-note">Manage local drafts here. Meta approval and publishing stay in the workspace.</p>}
+      {sync.errors.sync && <p role="alert">{sync.errors.sync}</p>}
+      {preview && <section className="sa-panel__body">
+        <h3>{preview.name}</h3><p style={{ whiteSpace: 'pre-wrap' }}>{preview.body_text}</p>
+        {preview.footer_text && <p className="sa-muted">{preview.footer_text}</p>}
+        <button type="button" className="sa-button sa-button--ghost" onClick={() => setPreview(null)}>Close preview</button>
+      </section>}
       {broadcasts && <p className="sa-empty-note">New drafts default to all contacts. Audience selection, scheduling, and sending stay in the workspace.</p>}
       {knowledge && <p className="sa-empty-note">Reindex knowledge from the workspace AI settings after editing documents.</p>}
-      <div className="sa-filters" role="search">
-        <label className="sa-field sa-field--grow">
-          <span className="sa-field__label">Search {directory}</span>
-          <span className="sa-search"><Search size={15} aria-hidden="true" />
-            <input className="sa-input" type="search" value={values.search || ''}
-              onChange={(event) => setFilter('search', event.target.value, { debounce: 300 })} />
-          </span>
-        </label>
-      </div>
       <DataTable columns={columns} rows={records?.data ?? []} loading={!records} emptyTitle={'No ' + directory + ' found'} caption={title} />
       <Pagination paginator={records} onPage={(page) => apply({ page })} />
     </section>
     <ConfirmDialog open={Boolean(removing)} title={'Delete ' + recordLabel + '?'}
-      message={campaign ? 'This permanently removes the local draft.' : knowledge ? 'This permanently removes the document and its search index.' : contacts ? 'This permanently removes the contact.' : 'This removes the tag and its assignments from contacts.'}
+      message={campaign ? 'This permanently removes the local draft.' : knowledge ? 'This permanently removes the document and its search index.' : contacts ? 'This permanently removes the contact.' : quickReplies ? 'This permanently removes the workspace quick reply.' : 'This removes the tag and its assignments from contacts.'}
       busy={form.processing} onCancel={() => setRemoving(null)}
       onConfirm={() => form.delete(url + '/' + removing.id, { onFinish: () => setRemoving(null) })} />
     {form.errors.record && <p role="alert">{form.errors.record}</p>}

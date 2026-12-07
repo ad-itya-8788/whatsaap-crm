@@ -1,13 +1,11 @@
 import { Link, router } from '@inertiajs/react'
-import { ChevronDown, LogOut, Menu, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react'
+import { ChevronDown, LogOut, Menu, ShieldCheck, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../context/AuthContext.jsx'
-import { changeAppearance, useColorMode } from '../../lib/appearance.js'
 import { initials } from '../utils/format.js'
 
 export default function Header({ title, subtitle, onOpenNav, breadcrumbs = [] }) {
   const { user, logout } = useAuth()
-  const mode = useColorMode()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
 
@@ -63,16 +61,6 @@ export default function Header({ title, subtitle, onOpenNav, breadcrumbs = [] })
           Super Admin
         </span>
 
-        <button
-          type="button"
-          className="sa-icon-button"
-          onClick={() => changeAppearance({ mode: mode === 'dark' ? 'light' : 'dark' })}
-          aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          title={mode === 'dark' ? 'Light mode' : 'Dark mode'}
-        >
-          {mode === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-        </button>
-
         <div className="sa-user" ref={menuRef}>
           <button
             type="button"
@@ -97,9 +85,9 @@ export default function Header({ title, subtitle, onOpenNav, breadcrumbs = [] })
                   <span>{user?.email || ''}</span>
                 </div>
               </div>
-              <Link className="sa-user__menu-item" href="/dashboard" role="menuitem">
+              <Link className="sa-user__menu-item" href={`/super-admin/users/${user.id}`} role="menuitem">
                 <UserRound size={16} aria-hidden="true" />
-                Workspace dashboard
+                Profile
               </Link>
               <button type="button" className="sa-user__menu-item" role="menuitem" onClick={signOut}>
                 <LogOut size={16} aria-hidden="true" />

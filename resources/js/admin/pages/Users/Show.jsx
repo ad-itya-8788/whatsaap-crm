@@ -7,16 +7,18 @@ import StatCard from '../../components/StatCard.jsx'
 import StatusBadge from '../../components/StatusBadge.jsx'
 import { formatDate, formatNumber, humanize, relativeTime } from '../../utils/format.js'
 
-export default function UserShow({ user, organization, organization_stats, roles = [] }) {
+export default function UserShow({ user, organization, organization_stats, roles = [], canRevokeSessions, organizationContext }) {
   const [confirm, setConfirm] = useState(false)
-  const form = useForm({ role_id: user.role_id ?? '', is_active: user.is_active })
+  const [confirmRevoke, setConfirmRevoke] = useState(false)
+  const form = useForm({ name: user.name, email: user.email, role_id: user.role_id ?? '', is_active: user.is_active })
+  const revoke = useForm({})
   const reset = useForm({})
   const url = `/super-admin/users/${user.id}`
   const save = () => form.put(url, { onFinish: () => setConfirm(false) })
   return (
     <div className="sa-stack">
       <div>
-        <Link className="sa-panel__link" href="/super-admin/users">
+        <Link className="sa-panel__link" href={organizationContext ? `/super-admin/organizations/${organizationContext.id}/users` : '/super-admin/users'}>
           <ArrowLeft size={14} aria-hidden="true" style={{ marginRight: 4, verticalAlign: 'middle' }} />
           Back to users
         </Link>
@@ -25,11 +27,19 @@ export default function UserShow({ user, organization, organization_stats, roles
       {roles.length > 0 && <AdminForm title="Manage member" form={form}
         onSubmit={() => user.is_active && !form.data.is_active ? setConfirm(true) : save()}
         fields={[
+          { name: 'name', label: 'Name', required: true, maxLength: 120 },
+          { name: 'email', label: 'Email address', type: 'email', required: true, maxLength: 255 },
           { name: 'role_id', label: 'Role', options: [{ value: '', label: 'Select?' }, ...roles.map((role) => ({ value: role.id, label: role.name }))], required: true },
           { name: 'is_active', label: 'Active', type: 'checkbox' },
         ]} />}
       <ConfirmDialog open={confirm} title="Deactivate user?" message="The user will be signed out and lose access until reactivated."
         busy={form.processing} onCancel={() => setConfirm(false)} onConfirm={save} />
+      {canRevokeSessions && <div>
+        <button className="sa-button sa-button--ghost" type="button" onClick={() => setConfirmRevoke(true)}>Revoke sessions</button>
+        <ConfirmDialog open={confirmRevoke} title="Revoke user sessions?" message="This signs the user out and revokes their personal access tokens."
+          busy={revoke.processing} onCancel={() => setConfirmRevoke(false)}
+          onConfirm={() => revoke.post(`${url}/revoke-sessions`, { onSuccess: () => setConfirmRevoke(false) })} />
+      </div>}
       {user.is_active && !user.is_super_admin && <div>
         <button className="sa-button sa-button--ghost" disabled={reset.processing} onClick={() => reset.post(`${url}/password-reset`)}>Send password reset email</button>
         {reset.errors.reset && <p role="alert">{reset.errors.reset}</p>}
@@ -84,7 +94,7 @@ export default function UserShow({ user, organization, organization_stats, roles
         <div className="sa-panel__header">
           <div>
             <h2 className="sa-panel__title">View permissions</h2>
-            <p className="sa-panel__subtitle">Module-level view access only. This phase does not grant create, edit, or delete permissions.</p>
+            <p className="sa-panel__subtitle">Modules this user can open under their current role and organization entitlements.</p>
           </div>
         </div>
         <div className="sa-panel__body">

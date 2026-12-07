@@ -83,6 +83,11 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withSchedule(function (Schedule $schedule) {
         try {
+            $schedule->call(function (): void {
+                \Illuminate\Support\Facades\DB::table('whatsapp_webhook_events')->where('created_at', '<', now()->subDays(30))
+                    ->select('id')->chunkById(500, fn ($events) => \Illuminate\Support\Facades\DB::table('whatsapp_webhook_events')
+                        ->whereIn('id', $events->pluck('id'))->delete());
+            })->name('prune-whatsapp-webhook-events')->daily();
             $schedule->command('broadcasts:dispatch-scheduled')
                 ->everyMinute()
                 ->withoutOverlapping();

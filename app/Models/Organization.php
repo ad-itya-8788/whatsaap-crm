@@ -12,6 +12,7 @@ class Organization extends Model
     public const STATUS_ACTIVE = 'active';
 
     public const STATUS_SUSPENDED = 'suspended';
+    public const STATUS_ARCHIVED = 'archived';
 
     protected $fillable = [
         'owner_user_id',
@@ -54,7 +55,7 @@ class Organization extends Model
     {
         $status = strtolower(trim((string) $status));
 
-        return in_array($status, [self::STATUS_ACTIVE, self::STATUS_SUSPENDED], true)
+        return in_array($status, [self::STATUS_ACTIVE, self::STATUS_SUSPENDED, self::STATUS_ARCHIVED], true)
             ? $query->where('status', $status)
             : $query;
     }

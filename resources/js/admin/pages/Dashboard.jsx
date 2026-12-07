@@ -1,44 +1,49 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@inertiajs/react'
 import {
-  ChartNoAxesColumn,
-  LayoutDashboard,
   MessageCircle,
   MessagesSquare,
-  ShieldCheck,
   Users,
   UsersRound,
 } from 'lucide-react'
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import DataTable from '../components/DataTable.jsx'
 import StatCard from '../components/StatCard.jsx'
 import StatusBadge from '../components/StatusBadge.jsx'
 import api from '../../api/client.js'
 import { errorMessage } from '../../lib/utils.js'
-import { formatDate, formatNumber, humanize, relativeTime } from '../utils/format.js'
+import { formatDate, formatNumber, relativeTime } from '../utils/format.js'
 
-function TrendBars({ trend = [] }) {
-  const max = Math.max(1, ...trend.map((item) => Number(item.count) || 0))
+function MessageActivity({ trend }) {
   return (
-    <div className="sa-bars" role="img" aria-label="Message volume trend">
-      {trend.map((item) => {
-        const count = Number(item.count) || 0
-        const height = Math.max(2, Math.round((count / max) * 100))
-        let label = item.day
-        try {
-          label = new Date(`${item.day}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short' })
-        } catch {
-          label = item.day
-        }
-        return (
-          <div className="sa-bars__item" key={item.day} title={`${item.day}: ${count}`}>
-            <span className="sa-bars__count">{count}</span>
-            <span className="sa-bars__bar" style={{ height: `${height}%` }} />
-            <span className="sa-bars__label">{label}</span>
-          </div>
-        )
-      })}
+    <div className="sa-dashboard-chart" role="img" aria-label="Daily sent and received WhatsApp messages">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={trend} margin={{ top: 8, right: 12, bottom: 6, left: -10 }}>
+          <CartesianGrid vertical={false} stroke="#e4ede7" />
+          <XAxis dataKey="day" tickFormatter={(day) => formatDate(day + 'T00:00:00')} minTickGap={23} tick={{ fontSize: 11 }} />
+          <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+          <Tooltip />
+          <Legend />
+          <Area name="Sent messages" dataKey="sent" stroke="#087b50" fill="#a6e6bd" fillOpacity={0.42} type="monotone" isAnimationActive={false} />
+          <Area name="Received messages" dataKey="received" stroke="#66ad30" fill="#d7edbc" fillOpacity={0.42} type="monotone" isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
     </div>
   )
+}
+
+function OrganizationGrowth({ rows }) {
+  return <div className="sa-dashboard-chart" role="img" aria-label="Organizations registered each day">
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={rows} margin={{ top: 8, right: 12, bottom: 6, left: -10 }}>
+        <CartesianGrid vertical={false} stroke="#e4ede7" />
+        <XAxis dataKey="day" minTickGap={25} tickFormatter={(day) => formatDate(day + 'T00:00:00')} tick={{ fontSize: 11 }} />
+        <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+        <Tooltip />
+        <Bar name="New organizations" dataKey="total" fill="#20a963" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+      </BarChart>
+    </ResponsiveContainer>
+  </div>
 }
 
 const organizationColumns = [
@@ -49,7 +54,7 @@ const organizationColumns = [
       <div className="sa-entity">
         <span className="sa-entity__avatar" aria-hidden="true">{String(row.name || '?').charAt(0).toUpperCase()}</span>
         <span className="sa-entity__body">
-          <strong>{row.name}</strong>
+          <Link className="sa-strong" href={`/super-admin/organizations/${row.id}`}>{row.name}</Link>
           <span>{row.owner_user?.email || 'No owner email'}</span>
         </span>
       </div>
@@ -76,11 +81,7 @@ const errorColumns = [
   {
     key: 'error',
     header: 'Error',
-    render: (row) => (
-      <span className="sa-muted" title={row.last_registration_error}>
-        {String(row.last_registration_error || '').slice(0, 80)}{String(row.last_registration_error || '').length > 80 ? '…' : ''}
-      </span>
-    ),
+    render: () => <span className="sa-muted">Registration needs attention</span>,
   },
   { key: 'updated_at', header: 'Updated', render: (row) => relativeTime(row.updated_at) },
 ]
@@ -90,6 +91,7 @@ export default function Dashboard({ dashboard: initialDashboard }) {
   const [loading, setLoading] = useState(!initialDashboard)
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
+  const [days, setDays] = useState(30)
 
   useEffect(() => {
     if (initialDashboard) {
@@ -106,6 +108,7 @@ export default function Dashboard({ dashboard: initialDashboard }) {
       try {
         const { data } = await api.get('/super-admin/dashboard-data', {
           signal: controller.signal,
+          params: { days },
           timeout: 30000,
         })
         if (!controller.signal.aborted) {
@@ -126,7 +129,7 @@ export default function Dashboard({ dashboard: initialDashboard }) {
 
     void load()
     return () => controller.abort()
-  }, [initialDashboard, retry])
+  }, [initialDashboard, retry, days])
 
   if (!dashboard && loadError) {
     return (
@@ -147,29 +150,84 @@ export default function Dashboard({ dashboard: initialDashboard }) {
   const val = (v) => (dashboard ? formatNumber(v) : isLoading ? '…' : '—')
 
   return (
-    <div className="sa-stack">
-      <div className="sa-grid sa-grid--stats">
+    <div className="sa-stack sa-dashboard">
+      <section className="sa-panel sa-dashboard__controls" aria-labelledby="platform-controls">
+        <div className="sa-panel__header">
+          <h2 className="sa-panel__title" id="platform-controls">Platform controls</h2>
+          <button type="button" className="sa-button sa-button--ghost" disabled={loading} onClick={() => setRetry((value) => value + 1)}>Refresh dashboard</button>
+        </div>
+        <div className="sa-panel__body sa-stack-inline">
+          <Link className="sa-button sa-button--primary" href="/super-admin/organizations">Manage organizations</Link>
+          <Link className="sa-button sa-button--ghost" href="/super-admin/users">Manage users</Link>
+          <Link className="sa-button sa-button--ghost" href="/super-admin/roles">Review roles and modules</Link>
+          <Link className="sa-button sa-button--ghost" href="/super-admin/whatsapp/accounts">Review WhatsApp connections</Link>
+          <Link className="sa-button sa-button--ghost" href="/super-admin/reports">Platform reports</Link>
+          <Link className="sa-button sa-button--ghost" href="/super-admin/system-health">System health</Link>
+        </div>
+      </section>
+      <div className="sa-grid sa-dashboard__kpis">
         <StatCard label="Organizations" value={val(organizations.total)} hint={isLoading ? 'Loading...' : `${formatNumber(organizations.active)} active · ${formatNumber(organizations.suspended)} suspended`} icon={UsersRound} tone="info" />
         <StatCard label="Users" value={val(users.total)} hint={isLoading ? 'Loading...' : `${formatNumber(users.active)} active · ${formatNumber(users.platform_admins)} platform admins`} icon={Users} tone="purple" />
         <StatCard label="WhatsApp accounts" value={val(whatsapp.total)} hint={isLoading ? 'Loading...' : `${formatNumber(whatsapp.connected)} connected · ${formatNumber(whatsapp.errors)} with errors`} icon={MessageCircle} tone={whatsapp.errors > 0 ? 'warning' : 'good'} />
-        <StatCard label="Messages (30 days)" value={val(messages.last_30_days)} hint={isLoading ? 'Loading...' : `${formatNumber(messages.total)} total messages`} icon={MessagesSquare} tone="good" />
-        <StatCard label="Open conversations" value={val(conversations.open)} hint={isLoading ? 'Loading...' : `${formatNumber(conversations.total)} conversations total`} icon={LayoutDashboard} tone="info" />
-        <StatCard label="Contacts" value={val(dashboard?.contacts)} hint="Across every organization" icon={ChartNoAxesColumn} tone="neutral" />
+        <StatCard label="Total messages" value={val(messages.total)} icon={MessagesSquare} tone="good" />
+        <StatCard label="Active organizations" value={val(organizations.active)} icon={UsersRound} tone="good" />
+        <StatCard label="Suspended organizations" value={val(organizations.suspended)} icon={UsersRound} tone="warning" />
+        <StatCard label="Failed messages" value={val(messages.failed)} icon={MessagesSquare} tone="warning" />
+        <StatCard label="Active broadcasts" value={val(dashboard?.broadcasts?.active)} icon={MessageCircle} tone="info" />
       </div>
 
-      <div className="sa-grid sa-grid--2">
+      <details className="sa-panel sa-dashboard__details">
+        <summary className="sa-panel__header">Delivery and operations</summary>
+        <dl className="sa-panel__body sa-kv">
+          {[
+            ['WhatsApp accounts not connected', whatsapp.disconnected],
+            ['Contacts', dashboard?.contacts], ['Open conversations', conversations.open], ['Total conversations', conversations.total],
+            ['Received', messages.received], ['Sent status', messages.sent],
+            ['Delivered status', messages.delivered], ['Read status', messages.read], ['Failed messages', messages.failed],
+            ['Templates', dashboard?.templates?.total], ['Approved templates', dashboard?.templates?.approved], ['Pending templates', dashboard?.templates?.pending],
+            ['Active broadcasts', dashboard?.broadcasts?.active], ['Completed broadcasts', dashboard?.broadcasts?.completed], ['Failed broadcasts', dashboard?.broadcasts?.failed],
+            ['External API records', dashboard?.api_records], ['Failed jobs', dashboard?.failed_jobs],
+          ].map(([label, count]) => <div className="sa-kv__item" key={label}>
+            <dt className="sa-kv__label">{label}</dt><dd className="sa-kv__value">{val(count)}</dd>
+          </div>)}
+        </dl>
+      </details>
+      <div className="sa-grid sa-dashboard__charts">
         <section className="sa-panel">
           <div className="sa-panel__header">
             <div>
-              <h2 className="sa-panel__title">Message volume</h2>
-              <p className="sa-panel__subtitle">Last 7 days across the platform</p>
+              <h2 className="sa-panel__title">Message activity</h2>
+              <p className="sa-panel__subtitle">Sent and received across the platform</p>
             </div>
+            <select className="sa-select" aria-label="Message date range" value={days} onChange={(event) => setDays(Number(event.target.value))}>
+              {[7, 14, 30].map((period) => <option key={period} value={period}>Last {period} days</option>)}
+            </select>
           </div>
           <div className="sa-panel__body">
-            {isLoading ? <div className="sa-empty-note">Loading chart…</div> : (dashboard?.trend?.length ? <TrendBars trend={dashboard.trend} /> : <div className="sa-empty-note">No message activity yet.</div>)}
+            {loading ? <div className="sa-dashboard-chart sa-dashboard-chart--loading" role="status">Loading chart…</div>
+              : loadError ? <div className="sa-empty-note" role="alert">{loadError}</div>
+                : dashboard?.trend?.length ? <MessageActivity trend={dashboard.trend} /> : <div className="sa-empty-note">No message activity yet.</div>}
           </div>
         </section>
 
+        <section className="sa-panel">
+          <div className="sa-panel__header"><h2 className="sa-panel__title">Organization growth</h2></div>
+          <div className="sa-panel__body">
+            {loading ? <div className="sa-dashboard-chart sa-dashboard-chart--loading" role="status">Loading organization growth…</div>
+              : loadError ? <p role="alert">{loadError}</p> : <OrganizationGrowth rows={dashboard.organization_growth ?? []} />}
+          </div>
+        </section>
+      </div>
+      <div className="sa-grid sa-dashboard__activity">
+        <section className="sa-panel sa-dashboard__organizations">
+          <div className="sa-panel__header">
+            <h2 className="sa-panel__title">Recent organizations</h2>
+            <Link className="sa-panel__link" href="/super-admin/organizations">View all</Link>
+          </div>
+          <div className="sa-panel__body sa-panel__body--flush">
+            <DataTable columns={organizationColumns} rows={dashboard?.recent_organizations || []} loading={isLoading} emptyTitle="No organizations yet" emptyMessage="Organizations appear here after owners sign up." caption="Recently added organizations" />
+          </div>
+        </section>
         <section className="sa-panel">
           <div className="sa-panel__header">
             <div>
@@ -193,65 +251,15 @@ export default function Dashboard({ dashboard: initialDashboard }) {
       <section className="sa-panel">
         <div className="sa-panel__header">
           <div>
-            <h2 className="sa-panel__title">Recently added organizations</h2>
-            <p className="sa-panel__subtitle">Newest workspaces on the platform</p>
+            <h2 className="sa-panel__title">Integration attention</h2>
+            <p className="sa-panel__subtitle">WhatsApp configs with registration errors</p>
           </div>
-          <Link className="sa-panel__link" href="/super-admin/organizations">View all</Link>
+          <Link className="sa-panel__link" href="/super-admin/whatsapp/accounts">WhatsApp accounts</Link>
         </div>
         <div className="sa-panel__body sa-panel__body--flush">
-          <DataTable columns={organizationColumns} rows={dashboard?.recent_organizations || []} loading={isLoading} emptyTitle="No organizations yet" emptyMessage="Organizations appear here after owners sign up." caption="Recently added organizations" />
+          <DataTable columns={errorColumns} rows={dashboard?.integration_errors || []} loading={isLoading} emptyTitle="No integration errors" emptyMessage="WhatsApp registration errors will appear here." caption="Integration errors" />
         </div>
       </section>
-
-      <div className="sa-grid sa-grid--2">
-        <section className="sa-panel">
-          <div className="sa-panel__header">
-            <div>
-              <h2 className="sa-panel__title">Recent platform activity</h2>
-              <p className="sa-panel__subtitle">Latest super-admin audit entries</p>
-            </div>
-            <Link className="sa-panel__link" href="/super-admin/audit-logs">Audit logs</Link>
-          </div>
-          <div className="sa-panel__body">
-            {isLoading ? <div className="sa-empty-note">Loading activity…</div> : (dashboard?.recent_activity?.length ? (
-              <ul className="sa-activity">
-                {dashboard.recent_activity.map((item) => (
-                  <li className="sa-activity__item" key={item.id}>
-                    <span className="sa-activity__dot" aria-hidden="true" />
-                    <div className="sa-activity__body">
-                      <strong>{humanize(item.action)}</strong>
-                      <span>
-                        {item.actor?.name || 'System'}
-                        {item.organization?.name ? ` · ${item.organization.name}` : ''}
-                        {item.target_type ? ` · ${humanize(item.target_type)}` : ''}
-                      </span>
-                    </div>
-                    <span className="sa-activity__time">{relativeTime(item.created_at)}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : <div className="sa-empty-note">No admin activity recorded yet.</div>)}
-          </div>
-        </section>
-
-        <section className="sa-panel">
-          <div className="sa-panel__header">
-            <div>
-              <h2 className="sa-panel__title">Integration attention</h2>
-              <p className="sa-panel__subtitle">WhatsApp configs with registration errors</p>
-            </div>
-            <Link className="sa-panel__link" href="/super-admin/whatsapp/accounts">WhatsApp accounts</Link>
-          </div>
-          <div className="sa-panel__body sa-panel__body--flush">
-            <DataTable columns={errorColumns} rows={dashboard?.integration_errors || []} loading={isLoading} emptyTitle="No integration errors" emptyMessage="WhatsApp registration errors will appear here." caption="Integration errors" />
-          </div>
-        </section>
-      </div>
-
-      <div className="sa-note" role="status">
-        <ShieldCheck size={16} aria-hidden="true" />
-        <span>Super Admin data is read for monitoring and control. Cross-organization access is explicit and audited.</span>
-      </div>
     </div>
   )
 }

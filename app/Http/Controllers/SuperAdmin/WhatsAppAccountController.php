@@ -1,15 +1,20 @@
 <?php
 
-// Ye Super Admin WhatsApp accounts/numbers ka read-only controller hai.
-// Access token aur verify token kabhi select ya expose nahi kiye jate.
-
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Api\WhatsappController;
+use App\Http\Requests\SuperAdmin\SaveOrganizationWhatsAppRequest;
 use App\Models\Organization;
+use App\Models\WhatsappConfig;
 use App\Services\SuperAdmin\OrganizationService;
+use App\Services\SuperAdmin\WhatsAppDiagnostics;
+use App\Services\MetaCloudApiService;
 use App\Support\BackendExceptionLog;
+use App\Support\AccountContext;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -27,22 +32,72 @@ class WhatsAppAccountController extends Controller
         return $this->render($request, 'SuperAdmin/WhatsApp/Accounts');
     }
 
-    public function numbers(Request $request): Response
+    public function workspace(Request $request, Organization $organization, WhatsAppDiagnostics $diagnostics): Response
     {
-        return $this->render($request, 'SuperAdmin/WhatsApp/Numbers');
+        $tab = $request->string('tab')->toString();
+        $tab = in_array($tab, ['webhook', 'diagnostics'], true) ? $tab : 'configuration';
+
+        return $this->render($request, 'SuperAdmin/WhatsApp/Accounts', $organization)
+            ->with('tab', $tab)
+            ->with('diagnostics', $diagnostics->snapshot($organization, $diagnostics->configuration($organization)));
     }
 
-    private function render(Request $request, string $page): Response
+    public function refreshWorkspace(Request $request, Organization $organization, WhatsAppDiagnostics $diagnostics): JsonResponse
+    {
+        $config = $diagnostics->configuration($organization);
+        abort_unless($config, 409, 'Configure WhatsApp first.');
+        $result = $diagnostics->refresh($config, $request->boolean('subscription'));
+
+        return response()->json(['verification' => $result])->header('Cache-Control', 'no-store');
+    }
+
+    public function saveWorkspace(SaveOrganizationWhatsAppRequest $request, Organization $organization, WhatsappController $controller): JsonResponse
+    {
+        abort_unless($organization->status === Organization::STATUS_ACTIVE, 409, 'Activate the organization before saving a connection.');
+        $result = AccountContext::runFor((int) $organization->owner_user_id, fn () => $controller->saveConfig($request));
+        $status = $result->getStatusCode();
+        $connected = $status < 300 && ($result->getData()->status ?? null) === 'connected';
+
+        return response()->json(['message' => $connected
+            ? 'WhatsApp connection saved.'
+            : 'WhatsApp could not be connected. Check the account IDs, access token and permissions.'], $connected ? 200 : ($status >= 400 ? $status : 422));
+    }
+
+    public function disconnectWorkspace(Organization $organization, WhatsappController $controller): JsonResponse
+    {
+        $result = AccountContext::runFor((int) $organization->owner_user_id, fn () => $controller->disconnect());
+        $success = $result->isSuccessful();
+
+        return response()->json(['message' => $success
+            ? 'WhatsApp disconnected and the local configuration was removed.'
+            : 'WhatsApp could not be disconnected. Try again.'], $result->getStatusCode());
+    }
+
+    public function verify(Organization $organization, int $record, MetaCloudApiService $meta): RedirectResponse
+    {
+        $config = WhatsappConfig::query()->forOwner($organization->owner_user_id)->findOrFail($record);
+
+        if ($meta->verifyPhoneNumber($config) || $meta->verifyWabaPhoneNumber($config)) {
+            return back()->withErrors(['verification' => 'Meta could not verify this phone number and business account. Check the workspace credentials and permissions.']);
+        }
+
+        return back()->with('success', 'Meta verified the saved phone number and business account.');
+    }
+
+    private function render(Request $request, string $page, ?Organization $organization = null): Response
     {
         try {
             $filters = [
-                'search' => $request->string('search')->toString(),
                 'status' => $request->string('status')->toString(),
-                'organization_id' => $request->integer('organization_id') ?: null,
+                'organization_id' => $organization?->id ?? ($request->integer('organization_id') ?: null),
                 'per_page' => min(max($request->integer('per_page', 20), 10), 50),
             ];
 
             return Inertia::render($page, [
+                'organizationContext' => $organization ? $this->organizations->context($organization) : null,
+                'workspaceAccount' => $organization ? DB::table('whatsapp_configs')
+                    ->where('owner_id', $organization->owner_user_id)->orderByDesc('id')
+                    ->first(['id', 'waba_id', 'phone_number_id']) : null,
                 'filters' => $filters,
                 'listing' => Inertia::defer(fn () => $this->listing($filters)),
             ]);
@@ -54,7 +109,9 @@ class WhatsAppAccountController extends Controller
 
     private function listing(array $filters): array
     {
-        $this->organizations->syncRegistry();
+        if (! $filters['organization_id']) {
+            $this->organizations->syncRegistry();
+        }
 
         $query = DB::table('whatsapp_configs as wc')
             ->join('organizations as o', 'o.owner_user_id', '=', 'wc.owner_id')
@@ -79,17 +136,6 @@ class WhatsAppAccountController extends Controller
                 'u.email as owner_email',
             ]);
 
-        if ($filters['search'] !== '') {
-            $search = $filters['search'];
-            $query->where(function ($inner) use ($search): void {
-                $inner->where('wc.phone_number_id', 'like', "%{$search}%")
-                    ->orWhere('wc.waba_id', 'like', "%{$search}%")
-                    ->orWhere('o.name', 'like', "%{$search}%")
-                    ->orWhere('u.name', 'like', "%{$search}%")
-                    ->orWhere('u.email', 'like', "%{$search}%");
-            });
-        }
-
         if ($filters['status'] !== '') {
             $query->where('wc.status', $filters['status']);
         }
@@ -105,7 +151,8 @@ class WhatsAppAccountController extends Controller
             $account->has_error = (bool) $account->has_error;
         });
 
-        $totals = DB::table('whatsapp_configs')->whereIn('owner_id', Organization::query()->select('owner_user_id'))
+        $owners = Organization::query()->select('owner_user_id')->when($filters['organization_id'], fn ($query, $id) => $query->whereKey($id));
+        $totals = DB::table('whatsapp_configs')->whereIn('owner_id', clone $owners)
             ->selectRaw(
                 'COUNT(*) AS total,
                  SUM(CASE WHEN LOWER(status) IN (?, ?, ?, ?) THEN 1 ELSE 0 END) AS connected,
@@ -121,7 +168,7 @@ class WhatsAppAccountController extends Controller
                 'connected' => (int) ($totals->connected ?? 0),
                 'errors' => (int) ($totals->errors ?? 0),
             ],
-            'statuses' => DB::table('whatsapp_configs')->whereIn('owner_id', Organization::query()->select('owner_user_id'))
+            'statuses' => DB::table('whatsapp_configs')->whereIn('owner_id', clone $owners)
                 ->select('status')
                 ->whereNotNull('status')
                 ->distinct()

@@ -1,5 +1,5 @@
-import { Link } from '@inertiajs/react'
-import { MessageCircle, Search, ShieldAlert } from 'lucide-react'
+import { Link, useForm, usePage } from '@inertiajs/react'
+import { MessageCircle,  ShieldAlert } from 'lucide-react'
 import DataTable from '../../components/DataTable.jsx'
 import Pagination from '../../components/Pagination.jsx'
 import StatCard from '../../components/StatCard.jsx'
@@ -7,11 +7,12 @@ import StatusBadge from '../../components/StatusBadge.jsx'
 import { useAdminFilters } from '../../hooks/useAdminFilters.js'
 import { formatDate, formatNumber, humanize, relativeTime } from '../../utils/format.js'
 
-export default function WhatsAppList({ listing, filters, mode = 'accounts' }) {
+export default function WhatsAppList({ listing, filters }) {
   const { accounts, totals = {}, statuses = [], organizations = [] } = listing ?? {}
+  const { organizationContext } = usePage().props
   const { filters: values, setFilter, apply } = useAdminFilters(filters)
   const selectedOrganization = organizations.find((org) => String(org.id) === String(values.organization_id))
-  const isNumbers = mode === 'numbers'
+  const verification = useForm({})
 
   const columns = [
     {
@@ -40,7 +41,7 @@ export default function WhatsAppList({ listing, filters, mode = 'accounts' }) {
       ),
     },
     { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.status} /> },
-    ...(isNumbers ? [] : [{
+    {
       key: 'connected_at',
       header: 'Connection',
       render: (row) => (
@@ -49,7 +50,7 @@ export default function WhatsAppList({ listing, filters, mode = 'accounts' }) {
           <span>Registered {row.registered_at ? formatDate(row.registered_at, { withTime: true }) : '—'}</span>
         </div>
       ),
-    }]),
+    },
     {
       key: 'error',
       header: 'Registration error',
@@ -61,6 +62,11 @@ export default function WhatsAppList({ listing, filters, mode = 'accounts' }) {
       ) : <span className="sa-muted">None</span>,
     },
     { key: 'updated_at', header: 'Updated', render: (row) => relativeTime(row.updated_at) },
+    { key: 'verify', header: 'Connectivity', render: (row) =>
+      <button type="button" className="sa-button sa-button--ghost" disabled={verification.processing}
+        onClick={() => verification.post(`/super-admin/organizations/${row.organization_id}/whatsapp/${row.id}/verify`, { preserveScroll: true })}>
+        Verify with Meta
+      </button> },
   ]
 
   return (
@@ -72,21 +78,8 @@ export default function WhatsAppList({ listing, filters, mode = 'accounts' }) {
       </div>
 
       <section className="sa-panel">
-        <div className="sa-filters" role="search">
-          <label className="sa-field sa-field--grow">
-            <span className="sa-field__label">Search {isNumbers ? 'numbers' : 'accounts'}</span>
-            <span className="sa-search">
-              <Search size={15} aria-hidden="true" />
-              <input
-                className="sa-input"
-                type="search"
-                placeholder="Phone number ID, WABA, organization, or owner"
-                value={values.search || ''}
-                onChange={(event) => setFilter('search', event.target.value, { debounce: 300 })}
-              />
-            </span>
-          </label>
-          <label className="sa-field">
+        <div className="sa-filters">
+          {!organizationContext && <label className="sa-field">
             <span className="sa-field__label">Organization</span>
             <input
               className="sa-input"
@@ -94,7 +87,7 @@ export default function WhatsAppList({ listing, filters, mode = 'accounts' }) {
               value={values.organization_id || ''}
               onChange={(event) => setFilter('organization_id', event.target.value, { debounce: 300 })}
             />
-          </label>
+          </label>}
           <label className="sa-field">
             <span className="sa-field__label">Status</span>
             <select
@@ -110,7 +103,7 @@ export default function WhatsAppList({ listing, filters, mode = 'accounts' }) {
             <button
               type="button"
               className="sa-button sa-button--ghost"
-              onClick={() => apply({ search: undefined, status: undefined, organization_id: undefined, page: undefined })}
+              onClick={() => apply({ status: undefined, organization_id: undefined, page: undefined })}
             >
               Reset
             </button>
@@ -125,25 +118,26 @@ export default function WhatsAppList({ listing, filters, mode = 'accounts' }) {
 
         <div className="sa-panel__body" style={{ paddingBottom: 0 }}>
           <p className="sa-muted" style={{ margin: 0, fontSize: 12 }}>
-            Workspace owners manage WhatsApp connection settings.
+            Verification checks the saved credentials with Meta.
           </p>
         </div>
+        {verification.errors.verification && <p className="sa-panel__body" role="alert">{verification.errors.verification}</p>}
 
         <div className="sa-panel__body sa-panel__body--flush">
           <DataTable
             columns={columns}
             rows={accounts?.data || []}
             loading={!listing}
-            emptyTitle={isNumbers ? 'No WhatsApp numbers found' : 'No WhatsApp accounts found'}
-            emptyMessage="Try a different search, status, or organization filter."
-            caption={isNumbers ? 'WhatsApp numbers' : 'WhatsApp accounts'}
+            emptyTitle="No WhatsApp accounts found"
+            emptyMessage="Review the selected status, or organization filter."
+            caption="WhatsApp accounts"
           />
         </div>
 
         <Pagination
           paginator={accounts}
           onPage={(page) => apply({ page })}
-          label={isNumbers ? 'numbers' : 'accounts'}
+            label="accounts"
         />
       </section>
     </div>

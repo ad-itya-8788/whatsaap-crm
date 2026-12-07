@@ -3,7 +3,6 @@
 namespace App\Services\SuperAdmin;
 
 use App\Models\Organization;
-use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -63,10 +62,10 @@ class OrganizationService
         $perPage = min(max($perPage, 10), 50);
         $paginator = Organization::query()
             ->with('ownerUser:id,name,email,is_active,last_seen_at')
-            ->search($filters['search'] ?? null)
             ->status($filters['status'] ?? null)
-            ->orderBy('name')
-            ->orderBy('id')
+            ->when($filters['from'] ?? null, fn ($query, $date) => $query->where('created_at', '>=', $date))
+            ->when($filters['to'] ?? null, fn ($query, $date) => $query->where('created_at', '<', \Carbon\CarbonImmutable::parse($date)->addDay()))
+            ->orderByDesc('id')
             ->paginate($perPage)
             ->withQueryString();
 
@@ -78,45 +77,34 @@ class OrganizationService
         return $paginator;
     }
 
-    public function show(Organization $organization): array
+    public function context(Organization $organization): array
+    {
+        return $organization->only(['id', 'name', 'status']) + [
+            'whatsapp_connected' => DB::table('whatsapp_configs')->where('owner_id', $organization->owner_user_id)
+                ->whereIn('status', self::CONNECTED_STATUSES)->exists(),
+        ];
+    }
+
+    public function overview(Organization $organization, int $days): array
     {
         $organization->loadMissing('ownerUser:id,name,email,is_active,last_seen_at,created_at');
         $ownerId = (int) $organization->owner_user_id;
         $stats = $this->statsFor([$ownerId])[$ownerId] ?? $this->emptyStats();
 
-        $users = User::query()
-            ->with('assignedRole:id,name,slug,module_access')
-            ->where(fn ($query) => $query->whereKey($ownerId)->orWhere('owner_id', $ownerId))
-            ->orderBy('id')
-            ->limit(100)
-            ->get()
-            ->map(fn (User $user) => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'is_active' => (bool) $user->is_active,
-                'is_owner' => $user->isOwner(),
-                'role' => $user->isOwner() ? 'owner' : $user->assignedRole?->slug,
-                'role_name' => $user->assignedRole?->name ?? ($user->isOwner() ? 'Owner' : null),
-                'module_access' => $user->allowedModules(),
-                'last_seen_at' => $user->last_seen_at,
-                'created_at' => $user->created_at,
-            ]);
-
-        $whatsapp = DB::table('whatsapp_configs')
-            ->where('owner_id', $ownerId)
-            ->select([
-                'id', 'owner_id', 'phone_number_id', 'waba_id', 'status',
-                'connected_at', 'registered_at', 'subscribed_apps_at',
-                DB::raw('CASE WHEN last_registration_error IS NULL THEN 0 ELSE 1 END AS has_error'), 'created_at', 'updated_at',
-            ])
-            ->orderByDesc('id')
-            ->limit(20)
-            ->get();
+        $stats['active_users'] = DB::table('users')->where('is_active', true)
+            ->where(fn ($query) => $query->where('id', $ownerId)->orWhere('owner_id', $ownerId))->count();
+        $stats['templates'] = DB::table('message_templates')->where('owner_id', $ownerId)->count();
+        $stats['broadcasts'] = DB::table('broadcasts')->where('owner_id', $ownerId)->count();
+        $delivery = DB::table('messages')->where('owner_id', $ownerId)
+            ->whereIn('status', ['delivered', 'read', 'failed'])->whereIn('sender_type', ['agent', 'bot'])
+            ->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');
+        foreach (['delivered', 'read', 'failed'] as $status) {
+            $stats[$status] = (int) $delivery->get($status, 0);
+        }
 
         $trend = DB::table('messages')
             ->where('owner_id', $ownerId)
-            ->where('created_at', '>=', now()->subDays(13)->startOfDay())
+            ->where('created_at', '>=', now()->subDays($days - 1)->startOfDay())
             ->selectRaw('DATE(created_at) as day, COUNT(*) as count')
             ->groupBy('day')
             ->orderBy('day')
@@ -125,20 +113,14 @@ class OrganizationService
             ->all();
 
         return [
-            'organization' => $organization,
             'owner' => $organization->ownerUser,
             'stats' => $stats,
-            'users' => $users,
-            'whatsapp' => $whatsapp,
             'trend' => $trend,
+            'modules' => \App\Services\PermissionCatalog::definitionsForOrganization($organization->id)
+                ->where('action_key', 'view')->pluck('module_key')->unique()->values(),
+            'recent_messages' => DB::table('messages')->where('owner_id', $ownerId)->orderByDesc('id')
+                ->limit(5)->get(['id', 'sender_type', 'status', 'created_at']),
         ];
-    }
-
-    public function options(): Collection
-    {
-        return Organization::query()
-            ->orderBy('name')
-            ->get(['id', 'name', 'status', 'owner_user_id']);
     }
 
     public function statsFor(array $ownerIds): array

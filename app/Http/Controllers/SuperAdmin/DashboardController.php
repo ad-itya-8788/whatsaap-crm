@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\SuperAdmin\DashboardService;
 use App\Support\BackendExceptionLog;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -21,12 +22,12 @@ class DashboardController extends Controller
         return Inertia::render('SuperAdmin/Dashboard');
     }
 
-    public function data(): JsonResponse
+    public function data(Request $request): JsonResponse
     {
         try {
             $dashboard = array_merge(
                 $this->dashboard->overview(),
-                $this->dashboard->widgets(),
+                $this->dashboard->widgets(in_array($request->integer('days'), [7, 14, 30], true) ? $request->integer('days') : 30),
             );
 
             return response()->json([

@@ -32,7 +32,7 @@ use Illuminate\Support\Facades\Route;
 require __DIR__.'/public_api.php';
 require __DIR__.'/invitations.php';
 
-Route::get('/whatsapp/webhook', [WhatsappWebhookController::class, 'verify']);
+Route::get('/whatsapp/webhook', [WhatsappWebhookController::class, 'verify'])->name('whatsapp.webhook.verify');
 Route::post('/whatsapp/webhook', [WhatsappWebhookController::class, 'handle'])->middleware('throttle:webhook');
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');

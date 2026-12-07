@@ -306,6 +306,24 @@ class WhatsappWebhookController extends Controller
             }
         }
 
+        $observation = [
+            'owner_id' => $config->owner_id,
+            'connection_id' => $config->id,
+            'phone_number_id' => $phoneNumberId,
+            'event_type' => $context['event_type'],
+            'status' => $retry ? 'failed' : 'processed',
+            'message_id' => self::wamid(data_get($messages ?: $statuses, '0.id')),
+            'created_at' => \Carbon\CarbonImmutable::createFromTimestamp($receivedAt, config('app.timezone')),
+            'processed_at' => $retry ? null : now(),
+        ];
+        defer(static function () use ($observation): void {
+            try {
+                DB::table('whatsapp_webhook_events')->insert($observation);
+            } catch (\Throwable $error) {
+                Log::warning('whatsapp.webhook.monitoring_write_failed', ['exception_type' => $error::class]);
+            }
+        })->always();
+
         return ! $retry;
     }
 
