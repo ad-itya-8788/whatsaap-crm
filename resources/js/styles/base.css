@@ -288,6 +288,38 @@ html[data-mode='dark'] {
   --shadow-lg: none;
 }
 
+html[data-mode='gray'] {
+  color-scheme: light;
+  --background: #e8eaed;
+  --foreground: #202124;
+  --card: #ffffff;
+  --card-2: #f3f4f6;
+  --card-foreground: #202124;
+  --popover: #ffffff;
+  --popover-foreground: #202124;
+  --secondary: #e1e3e6;
+  --secondary-foreground: #202124;
+  --muted-soft: #e8eaed;
+  --muted-foreground: #6b7280;
+  --border: #d3d6da;
+  --input: #f3f4f6;
+  --surface-raised: #ffffff;
+  --border-strong: #bfc4ca;
+  --page-gradient: #e8eaed;
+  --header-gradient: #e8eaed;
+  --panel-gradient: #ffffff;
+  --header: #e8eaed;
+  --hover: rgb(32 33 36 / 5%);
+  --sidebar: #e3e5e8;
+  --sidebar-foreground: #202124;
+  --sidebar-accent: #d9dce0;
+  --sidebar-accent-foreground: #202124;
+  --sidebar-border: #d3d6da;
+  --chat-bg: #e8eaed;
+  --bubble-in: #ffffff;
+  --bubble-out: #e2e5e9;
+}
+
 html[data-theme='violet'] {
   --accent-ink: var(--primary);
   --primary: oklch(0.526 0.247 293);

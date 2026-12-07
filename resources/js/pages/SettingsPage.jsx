@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, router } from '@inertiajs/react'
-import { ChevronRight, Crown, ExternalLink, House, Palette, Wrench } from 'lucide-react'
+import { ChevronRight, Contrast, Crown, ExternalLink, House, Palette, Wrench } from 'lucide-react'
 import { hasModuleAccess, hasPermission } from '../lib/moduleAccess.js'
 import { useSearchParams } from '../lib/navigation.js'
 import api, { getCachedApiResponse } from '../api/client.js'
@@ -674,6 +674,9 @@ export default function SettingsPage() {
                     <div className="mode-switch" role="group" aria-label="Color mode">
                       <button type="button" aria-pressed={mode === 'light'} className={mode === 'light' ? 'is-active' : ''} onClick={() => changeAppearance({ mode: 'light' })}>
                         <Icon name="sun" size={15} /> Light
+                      </button>
+                      <button type="button" aria-pressed={mode === 'gray'} className={mode === 'gray' ? 'is-active' : ''} onClick={() => changeAppearance({ mode: 'gray' })}>
+                        <Contrast size={15} aria-hidden="true" /> Gray
                       </button>
                       <button type="button" aria-pressed={mode === 'dark'} className={mode === 'dark' ? 'is-active' : ''} onClick={() => changeAppearance({ mode: 'dark' })}>
                         <Icon name="moon" size={15} /> Dark

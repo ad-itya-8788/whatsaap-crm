@@ -126,6 +126,8 @@ class BroadcastService
 
             return [
                 'count' => $contacts->count(),
+                'existing_contacts' => $contacts->filter(fn (Contact $contact) => $contact->exists)->count(),
+                'new_contacts' => $contacts->filter(fn (Contact $contact) => ! $contact->exists)->count(),
                 'sample' => $contacts->take($limit)->map(fn (Contact $contact) => [
                     'id' => $contact->id,
                     'name' => $contact->name,
@@ -200,8 +202,18 @@ class BroadcastService
                                 return;
                             }
 
-                            if (Broadcast::query()->whereKey($broadcast->id)->where('status', 'scheduled')->update(['status' => 'sending'])) {
-                                $this->dispatchJobs($broadcast);
+                            if ($broadcast->recipients()->exists()) {
+                                if (Broadcast::query()->whereKey($broadcast->id)->where('status', 'scheduled')->update(['status' => 'sending'])) {
+                                    $this->dispatchJobs($broadcast);
+                                    $count++;
+                                }
+
+                                return;
+                            }
+
+                            [$started, $prepared] = $this->prepare($broadcast, null, true);
+                            if ($prepared && $started->status === 'sending') {
+                                $this->dispatchJobs($started);
                                 $count++;
                             }
                         });
@@ -222,9 +234,9 @@ class BroadcastService
     {
         try {
             DB::transaction(function () use ($broadcast, $error): void {
-                if (Broadcast::query()->whereKey($broadcast->id)->where('status', 'scheduled')->update(['status' => 'completed'])) {
+                if (Broadcast::query()->whereKey($broadcast->id)->where('status', 'scheduled')->update(['status' => 'sending'])) {
                     $broadcast->recipients()->where('status', 'pending')->update(['status' => 'failed', 'error' => $error]);
-                    $this->refreshCounters($broadcast);
+                    $this->refreshCounters($broadcast->fresh());
                 }
             });
         } catch (\Throwable $unexpectedError) {
@@ -243,7 +255,11 @@ class BroadcastService
                     return [];
                 }
 
-                $recipients = $current->recipients()->where('status', $status)->lockForUpdate()->get();
+                $recipientQuery = $current->recipients()->where('status', $status);
+                if ($status === 'pending') {
+                    $recipientQuery->whereNull('message_id');
+                }
+                $recipients = $recipientQuery->lockForUpdate()->get();
                 if ($recipients->isEmpty()) {
                     return [];
                 }
@@ -287,13 +303,30 @@ class BroadcastService
                 'failed' => (int) ($counts['failed'] ?? 0),
             ]);
 
-            if (! $counts->get('pending') && ! $counts->get('sending')) {
-                Broadcast::query()->whereKey($broadcast->id)->where('status', 'sending')->update(['status' => 'completed']);
+            $total = (int) $counts->sum();
+            $failed = (int) ($counts['failed'] ?? 0);
+            $inFlight = (int) ($counts['pending'] ?? 0) + (int) ($counts['processing'] ?? 0);
+            if ($total > 0 && $inFlight === 0) {
+                $status = self::terminalStatus($total, $failed);
+                if ($status !== null) {
+                    Broadcast::query()->whereKey($broadcast->id)->where('status', 'sending')->update(['status' => $status]);
+                }
             }
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    public static function terminalStatus(int $total, int $failed): ?string
+    {
+        if ($total <= 0) {
+            return null;
+        }
+
+        return $failed === $total
+            ? 'failed'
+            : ($failed > 0 ? 'completed_with_failures' : 'completed');
     }
 
     public function templateVariables(MessageTemplate $template, Contact $contact, array $personalization): array
@@ -337,19 +370,43 @@ class BroadcastService
         }
     }
 
-    private function prepare(Broadcast $broadcast, ?Collection $contacts = null): array
+    private function prepare(Broadcast $broadcast, ?Collection $contacts = null, bool $scheduledDue = false): array
     {
         try {
             $contacts ??= $this->resolveAudience($broadcast->audience);
             $this->assertAudienceMatched($contacts);
+            $this->assertPhoneAudienceOptIn($broadcast->audience ?: [], $contacts);
             $template = $broadcast->template;
             $personalization = $broadcast->personalization ?: [];
+            $scheduledForLater = ! $scheduledDue && $broadcast->scheduled_at && $broadcast->scheduled_at->isFuture();
 
-            return DB::transaction(function () use ($broadcast, $contacts, $template, $personalization) {
+            return DB::transaction(function () use ($broadcast, $contacts, $template, $personalization, $scheduledDue, $scheduledForLater) {
                 $broadcast = Broadcast::query()->whereKey($broadcast->id)->lockForUpdate()->firstOrFail();
-                if ($broadcast->status !== 'draft') {
+                if ($broadcast->status !== ($scheduledDue ? 'scheduled' : 'draft')) {
                     return [$broadcast, false];
                 }
+
+                if ($scheduledForLater) {
+                    $broadcast->update(['status' => 'scheduled']);
+
+                    return [$broadcast->refresh(), true];
+                }
+
+                $contacts = $contacts->map(function (Contact $contact) use ($broadcast) {
+                    if ($contact->exists) {
+                        return $contact;
+                    }
+
+                    $phone = Phone::normalize($contact->phone_normalized ?: $contact->phone);
+                    if (! $phone) {
+                        throw new MessagingException('A pasted recipient has an invalid phone number.', 422);
+                    }
+
+                    return Contact::query()->firstOrCreate(
+                        ['owner_id' => (int) $broadcast->owner_id, 'phone_normalized' => $phone],
+                        ['phone' => '+'.$phone, 'name' => Contact::providedName($contact->name, $phone)],
+                    );
+                })->unique('id')->values();
 
                 $timestamp = now();
                 foreach ($contacts->unique('id')->chunk(250) as $chunk) {
@@ -442,16 +499,88 @@ class BroadcastService
             $text = (string) ($audience['phones'] ?? '');
             $files = $audience['csv_file'] ?? [];
             $files = $files instanceof UploadedFile ? [$files] : (is_array($files) ? $files : []);
+            $phones = collect(preg_split('/[\r\n,;]+/', $text) ?: [])
+                ->map(fn ($phone) => Phone::normalize(trim($phone)))
+                ->filter()
+                ->values()
+                ->all();
 
             foreach ($files as $file) {
                 if ($file instanceof UploadedFile && $file->isValid()) {
-                    $text .= "\n".(string) file_get_contents($file->getRealPath());
+                    if (strtolower($file->getClientOriginalExtension()) === 'txt') {
+                        $contents = file_get_contents($file->getRealPath());
+                        $phones = array_merge($phones, collect(preg_split('/[\r\n,;]+/', (string) $contents) ?: [])
+                            ->map(fn ($phone) => Phone::normalize(trim($phone)))
+                            ->filter()
+                            ->values()
+                            ->all());
+                        continue;
+                    }
+
+                    $handle = fopen($file->getRealPath(), 'rb');
+                    if ($handle === false) {
+                        throw new MessagingException('The uploaded CSV could not be read.', 422);
+                    }
+
+                    try {
+                        $firstRow = fgetcsv($handle, 0, ',', '"', '');
+                        if ($firstRow === false) {
+                            continue;
+                        }
+
+                        $phoneColumn = null;
+                        $phoneHeaders = ['phone', 'phonenumber', 'mobile', 'mobilenumber', 'whatsapp', 'whatsappnumber', 'number', 'phoneno', 'mobileno'];
+                        foreach ($firstRow as $index => $header) {
+                            $header = preg_replace('/^\xEF\xBB\xBF/', '', trim((string) $header));
+                            $header = preg_replace('/[^a-z0-9]/', '', strtolower($header));
+                            if (in_array($header, $phoneHeaders, true)) {
+                                $phoneColumn = $index;
+                                break;
+                            }
+                        }
+
+                        if ($phoneColumn !== null) {
+                            while (($row = fgetcsv($handle, 0, ',', '"', '')) !== false) {
+                                $phone = trim((string) ($row[$phoneColumn] ?? ''));
+                                $normalized = Phone::normalize($phone);
+                                if ($normalized) {
+                                    $phones[] = $normalized;
+                                }
+                            }
+                            continue;
+                        }
+
+                        $firstRowContainsOnlyPhones = collect($firstRow)
+                            ->filter(fn ($value) => trim((string) $value) !== '')
+                            ->every(fn ($value) => Phone::hasNumberFormat(trim((string) $value)));
+                        if (! $firstRowContainsOnlyPhones) {
+                            throw new MessagingException('Your CSV needs a phone_number column. All other columns are optional.', 422);
+                        }
+
+                        foreach ($firstRow as $value) {
+                            $normalized = Phone::normalize(trim((string) $value));
+                            if ($normalized) {
+                                $phones[] = $normalized;
+                            }
+                        }
+                        while (($row = fgetcsv($handle, 0, ',', '"', '')) !== false) {
+                            foreach ($row as $value) {
+                                $value = trim((string) $value);
+                                if (Phone::hasNumberFormat($value)) {
+                                    $normalized = Phone::normalize($value);
+                                    if ($normalized) {
+                                        $phones[] = $normalized;
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        fclose($handle);
+                    }
                 }
             }
 
-            return collect(preg_split('/[\r\n,;]+/', $text) ?: [])
-                ->map(fn ($phone) => Phone::normalize(trim($phone)))
-                ->filter()
+            return collect($phones)
                 ->unique()
                 ->values()
                 ->all();

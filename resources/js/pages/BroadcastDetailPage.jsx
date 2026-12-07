@@ -2,7 +2,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { hasPermission } from '../lib/moduleAccess.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, router, usePage } from '@inertiajs/react'
-import api, { getCachedApiResponse } from '../api/client.js'
+import api, { getCachedApiResponse, invalidateApiCache } from '../api/client.js'
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx'
 import Icon from '../components/common/Icon.jsx'
 import { useToast } from '../components/common/ToastProvider.jsx'
@@ -31,6 +31,7 @@ function percent(value, total) {
 }
 
 function statusTone(status) {
+  if (status === 'completed_with_failures') return 'failed'
   if (status === 'completed') return 'delivered'
   if (status === 'sending') return 'sent'
   if (status === 'scheduled') return 'pending'
@@ -173,12 +174,13 @@ export default function BroadcastDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const request = useRef(null)
 
-  const load = useCallback(async (page = 1, background = false) => {
+  const load = useCallback(async (page = 1, background = false, refresh = false) => {
     if (background && request.current) return
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller
     const params = { per_page: PER_PAGE, page, status, search }
+    if (refresh) invalidateApiCache(`/api/app/broadcasts/${id}`)
     const cached = getCachedApiResponse(`/api/app/broadcasts/${id}`, { params })
     if (!background) {
       setError('')
@@ -228,7 +230,7 @@ export default function BroadcastDetailPage() {
   useEffect(() => {
     if (!active) return undefined
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !busy && !loading) load(pagination.currentPage, true)
+      if (document.visibilityState === 'visible' && !busy && !loading) load(pagination.currentPage, true, true)
     }, 5000)
     return () => window.clearInterval(timer)
   }, [active, busy, loading, pagination.currentPage, load])
@@ -282,6 +284,9 @@ export default function BroadcastDetailPage() {
           </div>
         </div>
         <div className="bcd-actions">
+          <button type="button" className="button button-secondary" disabled={loading} onClick={() => load(pagination.currentPage, false, true)}>
+            <Icon name="refresh" size={14} /> Refresh
+          </button>
           {canSend && broadcast?.status === 'draft' && (
             <button type="button" className="button button-primary" disabled={Boolean(busy)} onClick={() => action('send')}>
               <Icon name="send" size={14} /> Send now
@@ -298,7 +303,7 @@ export default function BroadcastDetailPage() {
         </div>
       </header>
 
-      {error && <div className="alert alert-error">{error} <button type="button" className="link-button" onClick={() => load(pagination.currentPage)}>Retry</button></div>}
+      {error && <div className="alert alert-error">{error} <button type="button" className="link-button" onClick={() => load(pagination.currentPage, false, true)}>Retry</button></div>}
       {!broadcast && loading && (
         <div className="loading-state loading-state--orange bcd-loading" role="status" aria-label="Loading broadcast">
           <span className="loading-state__ring"><Icon name="megaphone" /></span>
@@ -314,7 +319,7 @@ export default function BroadcastDetailPage() {
             <div className="bcd-campaign-text">
               <div className="bcd-campaign-title">
                 <h2>{broadcast.name}</h2>
-                <span className={`bcd-status bcd-status-${statusTone(broadcast.status)}`}>{broadcast.status}</span>
+                <span className={`bcd-status bcd-status-${statusTone(broadcast.status)}`}>{broadcast.status.replaceAll('_', ' ')}</span>
               </div>
               <p>Campaign summary</p>
             </div>

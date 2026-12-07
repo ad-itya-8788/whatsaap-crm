@@ -88,7 +88,7 @@
         try {
           var mode = localStorage.getItem('wacrm.mode');
           var theme = localStorage.getItem('wacrm.theme');
-          if (['light', 'dark'].includes(mode)) document.documentElement.dataset.mode = mode;
+          if (['light', 'gray', 'dark'].includes(mode)) document.documentElement.dataset.mode = mode;
           if (['amber', 'violet', 'emerald', 'cobalt', 'rose'].includes(theme)) document.documentElement.dataset.theme = theme;
         } catch {
           // Use the default appearance if browser storage is unavailable.

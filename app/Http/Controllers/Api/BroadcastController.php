@@ -26,7 +26,10 @@ class BroadcastController extends Controller
         try {
             $filters = $request->validate([
                 'search' => ['nullable', 'string', 'max:120'],
-                'status' => ['nullable', 'in:draft,scheduled,sending,sent,completed,failed'],
+                'status' => ['nullable', 'in:draft,scheduled,sending,sent,completed,completed_with_failures,failed'],
+                'template_id' => ['nullable', 'integer', 'min:1'],
+                'date_from' => ['nullable', 'date_format:Y-m-d'],
+                'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             ]);
             $search = trim($filters['search'] ?? '');
             $status = $filters['status'] ?? '';
@@ -34,6 +37,9 @@ class BroadcastController extends Controller
             $query = Broadcast::query()
                 ->with(['creator:id,name', 'template:id,name,language'])
                 ->when($status !== '', fn ($broadcasts) => $broadcasts->where('status', $status))
+                ->when(isset($filters['template_id']), fn ($broadcasts) => $broadcasts->where('template_id', $filters['template_id']))
+                ->when(isset($filters['date_from']), fn ($broadcasts) => $broadcasts->whereDate('created_at', '>=', $filters['date_from']))
+                ->when(isset($filters['date_to']), fn ($broadcasts) => $broadcasts->whereDate('created_at', '<=', $filters['date_to']))
                 ->when($search !== '', function ($broadcasts) use ($search) {
                     $term = '%'.addcslashes($search, '\\%_').'%';
                     $broadcasts->where(fn ($matches) => $matches
@@ -45,22 +51,37 @@ class BroadcastController extends Controller
                 'COUNT(*) as total,
                 COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as scheduled,
                 COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as running,
-                COALESCE(SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END), 0) as completed,
+                COALESCE(SUM(CASE WHEN status IN (?, ?, ?) THEN 1 ELSE 0 END), 0) as completed,
                 COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) as failed',
-                ['scheduled', 'sending', 'sent', 'completed', 'failed']
+                ['scheduled', 'sending', 'sent', 'completed', 'completed_with_failures', 'failed']
             )->first();
-
-            $page = $query
-                ->latest()
-                ->paginate(min(max($request->integer('per_page', 50), 1), 100));
-            $payload = $page->toArray();
-            $payload['summary'] = $summary?->toArray() ?? [
+            $summary = $summary?->toArray() ?? [
                 'total' => 0,
                 'scheduled' => 0,
                 'running' => 0,
                 'completed' => 0,
                 'failed' => 0,
             ];
+            $recipientTotals = Broadcast::query()->selectRaw(
+                'COALESCE(SUM(total), 0) as recipients,
+                COALESCE(SUM(delivered), 0) as delivered,
+                COALESCE(SUM(`read`), 0) as read_count'
+            )->first();
+            $recipientCount = (int) ($recipientTotals?->recipients ?? 0);
+            $summary['drafts'] = (int) Broadcast::query()->where('status', 'draft')->count();
+            $summary['recipients'] = $recipientCount;
+            $summary['delivery_rate'] = $recipientCount > 0
+                ? (int) round(((int) ($recipientTotals?->delivered ?? 0) / $recipientCount) * 100)
+                : 0;
+            $summary['read_rate'] = $recipientCount > 0
+                ? (int) round(((int) ($recipientTotals?->read_count ?? 0) / $recipientCount) * 100)
+                : 0;
+
+            $page = $query
+                ->latest()
+                ->paginate(min(max($request->integer('per_page', 50), 1), 100));
+            $payload = $page->toArray();
+            $payload['summary'] = $summary;
 
             return response()->json($payload);
         } catch (\Throwable $unexpectedError) {
@@ -75,7 +96,7 @@ class BroadcastController extends Controller
             return response()->json([
                 'templates' => MessageTemplate::query()
                     ->approved()
-                    ->get(['id', 'name', 'language', 'body_text', 'header_type', 'header_content', 'buttons', 'header_media_url', 'header_media_type', 'header_media_filename'])
+                    ->get(['id', 'name', 'category', 'status', 'language', 'header_type', 'header_content', 'body_text', 'footer_text', 'buttons', 'sample_values', 'header_media_url', 'header_media_type', 'header_media_filename'])
                     ->makeHidden(['header_media_url', 'header_media_filename']),
                 'tags' => Tag::query()->orderBy('name')->get(['id', 'name']),
             ]);
@@ -156,7 +177,7 @@ class BroadcastController extends Controller
 
             return response()->json([
                 'broadcast' => $broadcast->load(['creator:id,name', 'template'])
-                    ->loadCount(['recipients as pending' => fn ($query) => $query->where('status', 'pending')]),
+                    ->loadCount(['recipients as pending' => fn ($query) => $query->where('status', 'pending')->whereNull('message_id')]),
                 'recipients' => $recipients,
             ]);
         } catch (\Throwable $unexpectedError) {

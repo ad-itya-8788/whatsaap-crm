@@ -327,7 +327,7 @@ export default function AppLayout({ children }) {
               aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
               title={mode === 'dark' ? 'Light mode' : 'Dark mode'}
             >
-              <span className={mode === 'light' ? 'is-active' : ''} aria-hidden="true"><Icon name="sun" size={15} /></span>
+              <span className={mode !== 'dark' ? 'is-active' : ''} aria-hidden="true"><Icon name="sun" size={15} /></span>
               <span className={mode === 'dark' ? 'is-active' : ''} aria-hidden="true"><Icon name="moon" size={15} /></span>
             </button>
             <div className="account-menu-wrap">
