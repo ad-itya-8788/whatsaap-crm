@@ -570,13 +570,25 @@ export default function BroadcastDetailPage() {
               {canExport && <a className="button button-sm button-secondary" href={exportUrl}><Icon name="download" size={14} /> Export CSV</a>}
             </div>
           </header>
-          <div className="bc-table-wrap bcd-table-wrap">
+          <div className="bcd-table-footer">
+            <span aria-live="polite">
+              {loading ? 'Loading recipients…' : recipients.length
+                ? `Showing ${(pagination.currentPage - 1) * perPage + 1}–${(pagination.currentPage - 1) * perPage + recipients.length} of ${pagination.total} recipients`
+                : `Showing 0 of ${pagination.total} recipients`}
+            </span>
+            <nav className="bcd-pagination" aria-label="Recipient pages">
+              <button type="button" className="button button-sm button-secondary" disabled={loading || Boolean(busy) || pagination.currentPage <= 1} onClick={() => load(pagination.currentPage - 1)}>Previous</button>
+              <span>Page {pagination.currentPage} of {pagination.lastPage}</span>
+              <button type="button" className="button button-sm button-secondary" disabled={loading || Boolean(busy) || pagination.currentPage >= pagination.lastPage} onClick={() => load(pagination.currentPage + 1)}>Next</button>
+            </nav>
+          </div>
+          <div className="bc-table-wrap bcd-table-wrap" aria-busy={loading}>
             <table className="bc-table bcd-table">
               <thead>
                 <tr><th>#</th><th>Contact</th><th>Phone</th><th>Status</th><th>Attempt</th><th>Updated</th><th>Error</th></tr>
               </thead>
               <tbody>
-                {recipients.map((item, index) => {
+                {!loading && recipients.map((item, index) => {
                   const name = item.contact?.name || ''
                   const initials = name ? name.trim().charAt(0).toUpperCase() : '—'
                   return (
@@ -609,14 +621,6 @@ export default function BroadcastDetailPage() {
               <div className="bcd-table-state">No recipients matched.</div>
             ) : null}
           </div>
-          <footer className="bcd-table-footer">
-            <span>Showing {recipients.length} of {pagination.total} recipients</span>
-            <div className="bcd-pagination">
-              <button type="button" className="button button-sm button-secondary" disabled={pagination.currentPage <= 1 || Boolean(busy)} onClick={() => load(pagination.currentPage - 1)}>Previous</button>
-              <span>Page {pagination.currentPage} of {pagination.lastPage}</span>
-              <button type="button" className="button button-sm button-secondary" disabled={pagination.currentPage >= pagination.lastPage || Boolean(busy)} onClick={() => load(pagination.currentPage + 1)}>Next</button>
-            </div>
-          </footer>
         </section>
       )}
 
