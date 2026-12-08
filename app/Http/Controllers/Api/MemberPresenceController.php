@@ -14,6 +14,7 @@ use Illuminate\Http\Response;
 
 class MemberPresenceController extends Controller
 {
+    // Team members ka presence data fetch karta hai.
     public function index(): JsonResponse
     {
         try {
@@ -31,6 +32,7 @@ class MemberPresenceController extends Controller
         }
     }
 
+    // Current member ki recent activity update karta hai.
     public function update(Request $request): Response
     {
         try {

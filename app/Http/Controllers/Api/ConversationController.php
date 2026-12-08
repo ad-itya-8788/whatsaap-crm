@@ -26,12 +26,14 @@ use function Illuminate\Support\defer;
 
 class ConversationController extends Controller
 {
+    // Inbox actions ke dependencies leta hai.
     public function __construct(
         private RealtimeBroadcaster $realtime,
         private ConversationAssignmentService $assignments,
         private MetaCloudApiService $meta,
     ) {}
 
+    // Inbox ke liye visible conversations fetch karta hai.
     public function index(Request $request): JsonResponse
     {
         try {
@@ -131,6 +133,7 @@ class ConversationController extends Controller
         }
     }
 
+    // Selected conversation ki details deta hai.
     public function show(Conversation $conversation): JsonResponse
     {
         try {
@@ -141,6 +144,7 @@ class ConversationController extends Controller
         }
     }
 
+    // Selected conversation delete karta hai.
     public function destroy(Conversation $conversation, InboundMediaMirror $mediaMirror): JsonResponse
     {
         try {
@@ -171,6 +175,7 @@ class ConversationController extends Controller
         }
     }
 
+    // Inbox ka unread count fetch karta hai.
     public function unreadCount(Request $request): JsonResponse
     {
         try {
@@ -186,6 +191,7 @@ class ConversationController extends Controller
         }
     }
 
+    // Chat ka typing event bhejta hai.
     public function typing(Request $request, Conversation $conversation): \Illuminate\Http\Response
     {
         try {
@@ -199,6 +205,7 @@ class ConversationController extends Controller
         }
     }
 
+    // Chat ko read mark karta hai.
     public function markRead(Request $request, Conversation $conversation): JsonResponse
     {
         try {
@@ -242,6 +249,7 @@ class ConversationController extends Controller
         }
     }
 
+    // Incoming message ki read receipt Meta ko bhejta hai.
     /**
      * Send the customer-side blue-tick receipt for the latest inbound message.
      *
@@ -312,6 +320,7 @@ class ConversationController extends Controller
         }
     }
 
+    // Contact ke saath chat shuru karta hai.
     public function start(Request $request): JsonResponse
     {
         try {
@@ -339,6 +348,7 @@ class ConversationController extends Controller
         }
     }
 
+    // Assignment ke liye workspace agents fetch karta hai.
     public function agents(Request $request): JsonResponse
     {
         try {
@@ -367,6 +377,7 @@ class ConversationController extends Controller
         }
     }
 
+    // Conversation kisi agent ko assign karta hai.
     public function assign(Request $request, Conversation $conversation): JsonResponse
     {
         try {
@@ -384,6 +395,7 @@ class ConversationController extends Controller
         }
     }
 
+    // Conversation ka status update karta hai.
     public function updateStatus(Request $request, Conversation $conversation): JsonResponse
     {
         try {

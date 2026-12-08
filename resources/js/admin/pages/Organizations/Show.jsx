@@ -1,9 +1,11 @@
+// Ye page workspace counts, message activity aur WhatsApp status dikhata hai.
 import { Link, router } from '@inertiajs/react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Activity, ArrowRight, Building2, Contact, FileText, Megaphone, MessageCircle, MessagesSquare, Users } from 'lucide-react'
 import StatCard from '../../components/StatCard.jsx'
 import { formatDate, formatNumber, humanize } from '../../utils/format.js'
 
+// Backend se mile workspace data ko Overview ke cards aur chart mein dikhata hai.
 export default function OrganizationShow({ organization, details, days, whatsapp }) {
   const base = `/super-admin/organizations/${organization.id}`
   const { owner, stats, trend, modules, recent_messages: recentMessages } = details ?? {}

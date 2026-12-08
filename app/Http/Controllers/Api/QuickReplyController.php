@@ -14,6 +14,7 @@ use Illuminate\Validation\ValidationException;
 
 class QuickReplyController extends Controller
 {
+    // Workspace ki saved quick replies fetch karta hai.
     public function index(Request $request): JsonResponse
     {
         try {
@@ -29,6 +30,7 @@ class QuickReplyController extends Controller
         }
     }
 
+    // Nayi quick reply save karta hai.
     public function store(Request $request): JsonResponse
     {
         try {
@@ -51,6 +53,7 @@ class QuickReplyController extends Controller
         }
     }
 
+    // Selected quick reply update karta hai.
     public function update(Request $request, QuickReply $quickReply): JsonResponse
     {
         try {
@@ -64,6 +67,7 @@ class QuickReplyController extends Controller
         }
     }
 
+    // Selected quick reply delete karta hai.
     public function destroy(Request $request, QuickReply $quickReply): Response
     {
         try {
@@ -77,6 +81,7 @@ class QuickReplyController extends Controller
         }
     }
 
+    // Quick reply form ka data validate karta hai.
     private function replyData(Request $request, ?QuickReply $reply = null): array
     {
         try {
@@ -112,6 +117,7 @@ class QuickReplyController extends Controller
         }
     }
 
+    // Selected quick reply ka workspace access check karta hai.
     private function authorizeQuickReply(Request $request, QuickReply $quickReply): void
     {
         try {

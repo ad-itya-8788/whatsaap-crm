@@ -12,6 +12,7 @@ use Illuminate\Http\Request;
 
 class NotificationController extends Controller
 {
+    // Current user ki notifications fetch karta hai.
     public function index(Request $request): JsonResponse
     {
         try {
@@ -27,6 +28,7 @@ class NotificationController extends Controller
         }
     }
 
+    // Unread notifications ka count deta hai.
     public function unreadCount(Request $request): JsonResponse
     {
         try {
@@ -42,6 +44,7 @@ class NotificationController extends Controller
         }
     }
 
+    // Popup ke liye recent notification events deta hai.
     public function popupEvents(Request $request): JsonResponse
     {
         try {
@@ -82,6 +85,7 @@ class NotificationController extends Controller
         }
     }
 
+    // Selected notification ko read mark karta hai.
     public function markRead(Request $request, Notification $notification): JsonResponse
     {
         try {
@@ -98,6 +102,7 @@ class NotificationController extends Controller
         }
     }
 
+    // Browser alerts ke liye visible incoming events deta hai.
     public function browserEvents(Request $request): JsonResponse
     {
         try {
@@ -148,6 +153,7 @@ class NotificationController extends Controller
         }
     }
 
+    // Browser alert ke liye contact ka display name deta hai.
     private function browserContactName(Message $message): string
     {
         try {
@@ -162,6 +168,7 @@ class NotificationController extends Controller
         }
     }
 
+    // Current user ki sab notifications read mark karta hai.
     public function markAllRead(Request $request): JsonResponse
     {
         try {

@@ -1,5 +1,7 @@
 <?php
 
+// Ye Super Admin ke role settings aur permissions manage karta hai.
+
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
@@ -16,6 +18,7 @@ use Inertia\Response;
 
 class RoleController extends Controller
 {
+    // Platform roles ki list fetch karta hai.
     public function index(): Response
     {
         $modules = [];
@@ -33,6 +36,7 @@ class RoleController extends Controller
         ]);
     }
 
+    // Naya platform role save karta hai.
     public function store(Request $request): RedirectResponse
     {
         $data = $request->validate([
@@ -62,6 +66,7 @@ class RoleController extends Controller
         return back()->with('success', 'Global role created.');
     }
 
+    // Selected platform role update karta hai.
     public function update(Request $request, Role $role): RedirectResponse
     {
         abort_if($role->owner_id !== null, 403, 'Only global roles can be managed here.');
@@ -86,6 +91,7 @@ class RoleController extends Controller
         return back()->with('success', 'Role updated.');
     }
 
+    // Selected platform role delete karta hai.
     public function destroy(Request $request, Role $role): RedirectResponse
     {
         abort_if($role->owner_id !== null, 403);

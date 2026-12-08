@@ -1,5 +1,7 @@
 <?php
 
+// Ye workspace ko Meta Embedded Signup se WhatsApp ke saath connect karta hai.
+
 namespace App\Http\Controllers;
 
 use App\Models\User;
@@ -18,6 +20,7 @@ class WhatsAppOnboardingController extends Controller
     private const ATTEMPT = 'meta.embedded_signup';
     private const DUPLICATE_PHONE_MESSAGE = 'This WhatsApp number is already connected to another account. Please disconnect it from that account before connecting it here.';
 
+    // WhatsApp embedded signup page dikhata hai.
     public function show()
     {
         $config = WhatsappConfig::query()->first(['status', 'waba_id', 'phone_number_id', 'connected_at']);
@@ -32,6 +35,7 @@ class WhatsAppOnboardingController extends Controller
         ])->toResponse(request())->header('Cache-Control', 'private, no-store');
     }
 
+    // Setup attempt ka nonce session mein save karta hai.
     public function attempt(Request $request)
     {
         abort_unless($this->configured(), 503, 'Embedded Signup is not configured.');
@@ -45,6 +49,7 @@ class WhatsAppOnboardingController extends Controller
         return response()->json(['nonce' => $nonce])->header('Cache-Control', 'private, no-store');
     }
 
+    // Embedded Signup attempt validate karke Meta connection setup shuru karta hai.
     public function connect(Request $request, MetaCloudApiService $meta)
     {
         abort_unless($this->configured(), 503, 'Embedded Signup is not configured.');
@@ -84,6 +89,7 @@ class WhatsAppOnboardingController extends Controller
         }
     }
 
+    // Meta code exchange karke WhatsApp configuration aur signup completion save karta hai.
     private function complete(MetaCloudApiService $meta, User $owner, array $data)
     {
         $this->ensureAvailable($owner, $data['phone_number_id']);
@@ -143,12 +149,14 @@ class WhatsAppOnboardingController extends Controller
         ])->header('Cache-Control', 'private, no-store');
     }
 
+    // WhatsApp number dusre workspace se linked hai ya nahi check karta hai.
     private function ensureAvailable(User $owner, string $phone): void
     {
         abort_if(WhatsappConfig::withoutGlobalScope('account')->where('phone_number_id', $phone)
             ->where('owner_id', '!=', $owner->id)->exists(), 409, self::DUPLICATE_PHONE_MESSAGE);
     }
 
+    // WhatsApp setup skip karke signup complete karta hai.
     public function skip(Request $request)
     {
         $owner = $request->user();
@@ -160,6 +168,7 @@ class WhatsAppOnboardingController extends Controller
         return response()->noContent();
     }
 
+    // Embedded signup ke required configuration values check karta hai.
     private function configured(): bool
     {
         foreach (['app_id', 'app_secret', 'embedded_signup_config_id', 'verify_token'] as $key) {

@@ -17,6 +17,7 @@ use Illuminate\Validation\Rules\Password;
 
 class SettingsController extends Controller
 {
+    // Profile avatar access karwata hai.
     public function avatar(int $member)
     {
         $user = \App\Models\User::query()->inWorkspace(AccountContext::currentOwnerId())->findOrFail($member);
@@ -32,6 +33,7 @@ class SettingsController extends Controller
         return $disk->response($path, null, ['X-Content-Type-Options' => 'nosniff']);
     }
 
+    // Current user ka profile update karta hai.
     public function updateProfile(Request $request): JsonResponse
     {
         try {
@@ -70,6 +72,7 @@ class SettingsController extends Controller
         }
     }
 
+    // Current user ka password badalta hai.
     public function updatePassword(Request $request): JsonResponse
     {
         try {
@@ -93,6 +96,7 @@ class SettingsController extends Controller
         }
     }
 
+    // Current user ke active sessions fetch karta hai.
     public function sessions(Request $request): JsonResponse
     {
         try {
@@ -116,6 +120,7 @@ class SettingsController extends Controller
         }
     }
 
+    // Current session ke alawa doosre sessions revoke karke count deta hai.
     public function destroySessions(Request $request): JsonResponse
     {
         try {
@@ -128,6 +133,7 @@ class SettingsController extends Controller
         }
     }
 
+    // Workspace ki Inbox preferences fetch karta hai.
     public function inboxSettings(): JsonResponse
     {
         try {
@@ -143,6 +149,7 @@ class SettingsController extends Controller
         }
     }
 
+    // Workspace ki Inbox preferences update karta hai.
     public function updateInboxSettings(Request $request): JsonResponse
     {
         try {
@@ -162,6 +169,7 @@ class SettingsController extends Controller
         }
     }
 
+    // Current session chhodkar baaki sessions revoke karta hai.
     private function destroyOtherSessions(Request $request): int
     {
         try {

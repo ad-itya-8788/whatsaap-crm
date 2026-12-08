@@ -15,10 +15,12 @@ use Illuminate\Support\Facades\Cache;
 
 class DashboardController extends Controller
 {
+    // Dashboard service leta hai.
     public function __construct(private readonly DashboardService $dashboard)
     {
     }
 
+    // Dashboard ke summary numbers aur chats deta hai.
     public function overview(Request $request): JsonResponse
     {
         try {
@@ -33,6 +35,7 @@ class DashboardController extends Controller
         }
     }
 
+    // Hourly message volume fetch karta hai.
     public function hourlyVolume(Request $request): JsonResponse
     {
         try {
@@ -50,6 +53,7 @@ class DashboardController extends Controller
         }
     }
 
+    // User ko accessible chats tak list filter karta hai.
     private function visibleThreads(User $user, array $rows): array
     {
         try {
@@ -69,6 +73,7 @@ class DashboardController extends Controller
         }
     }
 
+    // Dashboard date range ke days validate karta hai.
     private function days(Request $request): int
     {
         try {

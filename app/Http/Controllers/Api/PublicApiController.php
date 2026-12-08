@@ -29,6 +29,7 @@ use Illuminate\Validation\ValidationException;
 
 class PublicApiController extends Controller
 {
+    // API key se jude workspace ki details deta hai.
     public function me(Request $request): JsonResponse
     {
         try {
@@ -44,6 +45,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // External client ko workspace contacts ki list deta hai.
     public function contacts(Request $request): JsonResponse
     {
         try {
@@ -70,6 +72,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // External client ke liye selected contact fetch karta hai.
     public function showContact(Contact $contact): JsonResponse
     {
         try {
@@ -80,6 +83,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // API request se workspace contact create karta hai.
     public function storeContact(Request $request): JsonResponse
     {
         try {
@@ -111,6 +115,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // API request se contact details update karta hai.
     public function updateContact(Request $request, Contact $contact): JsonResponse
     {
         try {
@@ -129,6 +134,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // External client ko workspace conversations ki list deta hai.
     public function conversations(Request $request): JsonResponse
     {
         try {
@@ -145,6 +151,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // External client ke liye selected conversation fetch karta hai.
     public function showConversation(Conversation $conversation): JsonResponse
     {
         try {
@@ -155,6 +162,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // Conversation ki messages external client ko deta hai.
     public function messages(Request $request, Conversation $conversation): JsonResponse
     {
         try {
@@ -170,6 +178,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // API request se WhatsApp message bhejta hai.
     public function sendMessage(Request $request, MessagingService $messaging): JsonResponse
     {
         try {
@@ -193,6 +202,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // Message bhejkar API request ka status track karta hai.
     private function sendTrackedMessage(Request $request, MessagingService $messaging, ApiKey $key, EnquiryApiLog $log): JsonResponse
     {
         try {
@@ -297,6 +307,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // API key ke configured enquiry types fetch karta hai.
     public function enquiryTypes(Request $request): JsonResponse
     {
         try {
@@ -319,6 +330,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // Incoming enquiry ko configured template se process karta hai.
     public function storeEnquiry(Request $request, EnquiryMessagingService $enquiries): JsonResponse
     {
         try {
@@ -356,6 +368,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // Message report ke fields request se nikalta hai.
     private function reportFields(Request $request, string $phoneField, string $endpoint): array
     {
         try {
@@ -373,6 +386,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // API request se broadcast create karta hai.
     public function storeBroadcast(Request $request, BroadcastService $service): JsonResponse
     {
         try {
@@ -397,6 +411,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // Broadcast create karke API request ka status track karta hai.
     private function storeTrackedBroadcast(Request $request, BroadcastService $service): JsonResponse
     {
         try {
@@ -470,6 +485,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // Rejected broadcast request ka report save karta hai.
     private function recordRejectedBroadcast(ApiKey $key, array $phones, ?string $template, string $reason, string $code, int $httpStatus = 422): void
     {
         try {
@@ -498,6 +514,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // External client ke liye selected broadcast fetch karta hai.
     public function showBroadcast(Broadcast $broadcast): JsonResponse
     {
         try {
@@ -517,6 +534,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // Request se authenticated API key leta hai.
     private function key(Request $request): ApiKey
     {
         try {
@@ -527,6 +545,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // API pagination ka page size tay karta hai.
     private function page(Request $request, Builder $query, callable $serialize): JsonResponse
     {
         try {
@@ -542,6 +561,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // Records ko paginated API response mein deta hai.
     private function data(mixed $data, int $status = 200): JsonResponse
     {
         try {
@@ -552,6 +572,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // API key ke workspace se contact resolve karta hai.
     private function contact(Contact $contact): array
     {
         try {
@@ -564,6 +585,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // API key ke workspace se conversation resolve karta hai.
     private function conversation(Conversation $conversation): array
     {
         try {
@@ -576,6 +598,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // Contact payload ke validation rules deta hai.
     private function contactRules(): array
     {
         try {
@@ -592,6 +615,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // API se aaye tags contact ke saath sync karta hai.
     private function syncTags(Contact $contact, array $names): void
     {
         try {
@@ -602,6 +626,7 @@ class PublicApiController extends Controller
         }
     }
 
+    // Phone number ko international format mein normalize karta hai.
     private function internationalPhone(string $phone): ?string
     {
         try {

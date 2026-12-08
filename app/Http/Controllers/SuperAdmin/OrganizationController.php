@@ -1,5 +1,6 @@
 <?php
 
+// Ye controller Super Admin ke organization pages aur workspace updates handle karta hai.
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
@@ -24,6 +25,7 @@ use Inertia\Response;
 
 class OrganizationController extends Controller
 {
+    // Organizations page ke liye filters validate karke workspace list fetch karta hai.
     public function index(Request $request, OrganizationService $organizations): Response
     {
         try {
@@ -47,11 +49,13 @@ class OrganizationController extends Controller
         }
     }
 
+    // Nayi organization banane ka form dikhata hai.
     public function create(): Response
     {
         return Inertia::render('SuperAdmin/Organizations/Create');
     }
 
+    // Owner, organization aur default permissions ek transaction mein save karta hai.
     public function store(Request $request): RedirectResponse
     {
         $data = $request->validate([
@@ -93,6 +97,7 @@ class OrganizationController extends Controller
         return redirect()->route('super-admin.organizations.show', $organization)->with('success', 'Organization created.');
     }
 
+    // Overview page ke liye CRM stats aur WhatsApp details fetch karta hai.
     public function show(Request $request, Organization $organization, OrganizationService $organizations, \App\Services\SuperAdmin\WhatsAppDiagnostics $diagnostics): Response
     {
         try {
@@ -111,6 +116,7 @@ class OrganizationController extends Controller
         }
     }
 
+    // Settings page par selected organization ki details dikhata hai.
     public function workspaceSettings(Organization $organization, OrganizationService $organizations): Response
     {
         return Inertia::render('SuperAdmin/Organizations/Settings', [
@@ -119,6 +125,7 @@ class OrganizationController extends Controller
         ]);
     }
 
+    // Selected workspace ke roles, permissions ya invitations dikhata hai.
     public function access(Request $request, Organization $organization, OrganizationService $organizations): Response
     {
         $tab = $request->route('tab');
@@ -149,6 +156,7 @@ class OrganizationController extends Controller
         ]);
     }
 
+    // Organization ka naam aur status save karke owner access sync karta hai.
     public function update(Request $request, Organization $organization): RedirectResponse
     {
         $data = $request->validate([
@@ -185,6 +193,7 @@ class OrganizationController extends Controller
         return back()->with('success', 'Organization updated.');
     }
 
+    // Organization ke allowed permissions save karta hai aur purane role grants hatata hai.
     public function updateEntitlements(Request $request, Organization $organization): RedirectResponse
     {
         $data = $request->validate([
@@ -227,6 +236,7 @@ class OrganizationController extends Controller
         return back()->with('success', 'Organization entitlements updated.');
     }
 
+    // Nayi organization ko sabhi active permissions deta hai.
     private function grantAllEntitlements(int $organizationId, ?int $actorId): void
     {
         $now = now();
@@ -242,6 +252,7 @@ class OrganizationController extends Controller
         }
     }
 
+    // Owner role ko organization mein allowed permissions deta hai.
     private function backfillOwnerRolePermissions(Organization $organization): void
     {
         $ownerRole = Role::query()->whereNull('owner_id')->where('slug', 'owner')->first();
@@ -261,6 +272,7 @@ class OrganizationController extends Controller
         }
     }
 
+    // Module Access page ko available aur selected permissions deta hai.
     private function entitlementsPayload(Organization $organization): array
     {
         $definitions = \App\Services\PermissionCatalog::definitions();

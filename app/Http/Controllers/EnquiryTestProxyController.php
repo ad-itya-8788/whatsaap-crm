@@ -14,6 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 class EnquiryTestProxyController extends Controller
 {
+    // Test form ke liye configured enquiry types fetch karta hai.
     public function types(Request $request, Router $router): Response
     {
         try {
@@ -26,6 +27,7 @@ class EnquiryTestProxyController extends Controller
         }
     }
 
+    // Settings form se test enquiry submit karta hai.
     public function submit(Request $request, Router $router): Response
     {
         try {
@@ -68,6 +70,7 @@ class EnquiryTestProxyController extends Controller
         }
     }
 
+    // Test request ko existing Enquiry API par forward karta hai.
     private function forward(Request $outer, Router $router, string $path, array $payload = []): Response
     {
         try {

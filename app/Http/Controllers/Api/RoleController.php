@@ -1,5 +1,7 @@
 <?php
 
+// Ye Team page ke workspace roles aur module access manage karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
@@ -15,6 +17,7 @@ use Illuminate\Validation\Rule;
 
 class RoleController extends Controller
 {
+    // Workspace roles ki list fetch karta hai.
     public function index()
     {
         $ownerId = AccountContext::currentOwnerId();
@@ -58,6 +61,7 @@ class RoleController extends Controller
         ]);
     }
 
+    // Workspace mein naya role banata hai.
     public function store(Request $request)
     {
         $owner = $request->user();
@@ -85,6 +89,7 @@ class RoleController extends Controller
         });
     }
 
+    // Role aur uska module access update karta hai.
     public function update(Request $request, Role $role)
     {
         $ownerId = AccountContext::currentOwnerId();
@@ -158,6 +163,7 @@ class RoleController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    // Selected workspace role delete karta hai.
     public function destroy(Role $role)
     {
         abort(403, 'Global roles are managed by Super Admin.');

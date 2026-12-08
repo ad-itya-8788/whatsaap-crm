@@ -25,6 +25,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ContactController extends Controller
 {
+    // Contacts page ke liye filtered list deta hai.
     public function index(Request $request): JsonResponse
     {
         try {
@@ -71,6 +72,7 @@ class ContactController extends Controller
         }
     }
 
+    // Workspace mein naya contact save karta hai.
     public function store(ContactRequest $request): JsonResponse
     {
         try {
@@ -108,6 +110,7 @@ class ContactController extends Controller
         }
     }
 
+    // Selected contact ki details fetch karta hai.
     public function show(Contact $contact): JsonResponse
     {
         try {
@@ -118,6 +121,7 @@ class ContactController extends Controller
         }
     }
 
+    // Contact ke notes fetch karta hai.
     public function notes(Contact $contact): JsonResponse
     {
         try {
@@ -128,6 +132,7 @@ class ContactController extends Controller
         }
     }
 
+    // Contact par naya note save karta hai.
     public function storeNote(Request $request, Contact $contact): JsonResponse
     {
         try {
@@ -141,6 +146,7 @@ class ContactController extends Controller
         }
     }
 
+    // Contact ka selected note delete karta hai.
     public function destroyNote(Contact $contact, int $note): Response
     {
         try {
@@ -153,6 +159,7 @@ class ContactController extends Controller
         }
     }
 
+    // Selected contact ki details update karta hai.
     public function update(ContactRequest $request, Contact $contact): JsonResponse
     {
         try {
@@ -188,6 +195,7 @@ class ContactController extends Controller
         }
     }
 
+    // Selected contact delete karta hai.
     public function destroy(Contact $contact): Response
     {
         try {
@@ -206,6 +214,7 @@ class ContactController extends Controller
         }
     }
 
+    // Contact ke chats mein tags sync karta hai.
     public function syncConversationTags(Request $request, Conversation $conversation): JsonResponse
     {
         try {
@@ -216,6 +225,7 @@ class ContactController extends Controller
         }
     }
 
+    // Contact ke tags sync karta hai.
     public function syncTags(Request $request, Contact $contact): JsonResponse
     {
         try {
@@ -233,6 +243,7 @@ class ContactController extends Controller
         }
     }
 
+    // Filtered contacts CSV mein export karta hai.
     public function export(Request $request): StreamedResponse
     {
         try {
@@ -285,6 +296,7 @@ class ContactController extends Controller
         }
     }
 
+    // CSV se workspace contacts import karta hai.
     public function import(Request $request): JsonResponse
     {
         try {
@@ -357,6 +369,7 @@ class ContactController extends Controller
         }
     }
 
+    // Contacts query par search aur filters lagata hai.
     private function applyFilters(Builder $query, array $filters): Builder
     {
         if (! empty($filters['search'])) {
@@ -386,6 +399,7 @@ class ContactController extends Controller
         return $query;
     }
 
+    // Contact ko API response ke liye format karta hai.
     private function contactPayload(Contact $contact): array
     {
         try {
@@ -396,6 +410,7 @@ class ContactController extends Controller
         }
     }
 
+    // CSV ki ek contact row process karta hai.
     private function importRow(
         array $row,
         callable $get,
@@ -474,6 +489,7 @@ class ContactController extends Controller
         }
     }
 
+    // Rejected import row ke liye error banata hai.
     private function importError(array &$result, array &$errors, int $rowNumber, string $message): void
     {
         try {

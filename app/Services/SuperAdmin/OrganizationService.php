@@ -1,5 +1,7 @@
 <?php
 
+// Ye service Super Admin ke liye organizations aur unke CRM counts fetch karti hai.
+
 namespace App\Services\SuperAdmin;
 
 use App\Models\Organization;
@@ -11,11 +13,7 @@ class OrganizationService
 {
     private const CONNECTED_STATUSES = ['connected', 'active', 'verified', 'ok'];
 
-    /**
-     * Self-heal the platform registry from the existing owner users. Only the
-     * registry row is created; no CRM data is touched and existing rows are
-     * never overwritten.
-     */
+    // Purane owner accounts ke liye sirf missing organization rows banata hai.
     public function syncRegistry(): void
     {
         try {
@@ -49,13 +47,14 @@ class OrganizationService
                     if ($rows !== []) {
                         DB::table('organizations')->insertOrIgnore($rows);
                     }
-                }, 'users.id', 'users.id');
+                }, 'users.id', 'id');
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
 
+    // Filters laga kar Organizations page ke records aur counts fetch karta hai.
     public function paginate(array $filters = [], int $perPage = 20): LengthAwarePaginator
     {
         $this->syncRegistry();
@@ -77,6 +76,7 @@ class OrganizationService
         return $paginator;
     }
 
+    // Organization header ke liye naam, status aur WhatsApp connection deta hai.
     public function context(Organization $organization): array
     {
         return $organization->only(['id', 'name', 'status']) + [
@@ -85,6 +85,7 @@ class OrganizationService
         ];
     }
 
+    // Overview page ke liye owner, modules, message trend aur CRM counts fetch karta hai.
     public function overview(Organization $organization, int $days): array
     {
         $organization->loadMissing('ownerUser:id,name,email,is_active,last_seen_at,created_at');
@@ -123,6 +124,7 @@ class OrganizationService
         ];
     }
 
+    // Diye gaye owners ke CRM counts database mein group karta hai.
     public function statsFor(array $ownerIds): array
     {
         $ownerIds = array_values(array_filter(array_map('intval', $ownerIds)));
@@ -182,6 +184,7 @@ class OrganizationService
         return $stats;
     }
 
+    // Di gayi table ki rows owner ke hisaab se count karta hai.
     private function counts(string $table, array $ownerIds): Collection
     {
         return DB::table($table)
@@ -191,6 +194,7 @@ class OrganizationService
             ->pluck('aggregate', 'owner_id');
     }
 
+    // Bina records wale workspace ke liye zero counts deta hai.
     private function emptyStats(): array
     {
         return [

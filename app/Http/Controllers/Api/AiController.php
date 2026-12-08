@@ -24,6 +24,7 @@ use Illuminate\Validation\ValidationException;
 
 class AiController extends Controller
 {
+    // AI setup handle karta hai.
     public function __construct(
         private AiConfigService $configs,
         private AiProviderService $providers,
@@ -32,6 +33,7 @@ class AiController extends Controller
         private ConversationAssignmentService $assignments,
     ) {}
 
+    // AI configuration fetch karta hai.
     public function config(Request $request): JsonResponse
     {
         try {
@@ -46,6 +48,7 @@ class AiController extends Controller
         }
     }
 
+    // AI configuration save karta hai.
     public function saveConfig(Request $request): JsonResponse
     {
         try {
@@ -77,6 +80,7 @@ class AiController extends Controller
         }
     }
 
+    // AI configuration hata deta hai.
     public function deleteConfig(): JsonResponse
     {
         try {
@@ -89,6 +93,7 @@ class AiController extends Controller
         }
     }
 
+    // AI connection test karta hai.
     public function testConfig(Request $request): JsonResponse
     {
         try {
@@ -122,6 +127,7 @@ class AiController extends Controller
         }
     }
 
+    // Playground prompt ka response deta hai.
     public function playground(Request $request): JsonResponse
     {
         try {
@@ -144,6 +150,7 @@ class AiController extends Controller
         }
     }
 
+    // Inbox ke liye reply draft banata hai.
     public function draft(Request $request): JsonResponse
     {
         try {
@@ -170,6 +177,7 @@ class AiController extends Controller
         }
     }
 
+    // AI usage ka report deta hai.
     public function usage(Request $request): JsonResponse
     {
         try {
@@ -217,6 +225,7 @@ class AiController extends Controller
         }
     }
 
+    // Chat ka AI auto-reply pause ya resume karta hai.
     public function updateAutoreply(Request $request, Conversation $conversation): JsonResponse
     {
         try {
@@ -250,6 +259,7 @@ class AiController extends Controller
         }
     }
 
+    // Knowledge base ki list fetch karta hai.
     public function knowledge(): JsonResponse
     {
         try {
@@ -260,6 +270,7 @@ class AiController extends Controller
         }
     }
 
+    // Knowledge entry add karta hai.
     public function storeKnowledge(Request $request): JsonResponse
     {
         try {
@@ -272,6 +283,7 @@ class AiController extends Controller
         }
     }
 
+    // Knowledge entry update karta hai.
     public function updateKnowledge(Request $request, AiKnowledgeDocument $document): JsonResponse
     {
         try {
@@ -282,6 +294,7 @@ class AiController extends Controller
         }
     }
 
+    // Knowledge entry delete karta hai.
     public function deleteKnowledge(AiKnowledgeDocument $document): JsonResponse
     {
         try {
@@ -294,6 +307,7 @@ class AiController extends Controller
         }
     }
 
+    // Knowledge entry ka search index dobara banata hai.
     public function reindexKnowledge(): JsonResponse
     {
         try {
@@ -311,6 +325,7 @@ class AiController extends Controller
         }
     }
 
+    // Knowledge form ka data validate karta hai.
     private function knowledgeData(Request $request): array
     {
         try {
@@ -326,6 +341,7 @@ class AiController extends Controller
         }
     }
 
+    // AI error ko API response mein badalta hai.
     private function aiError(AiException $exception): JsonResponse
     {
         try {

@@ -1,6 +1,6 @@
 <?php
 
-// Ye file backend exceptions ko context ke saath log karna ke liye hai.
+// Ye helper sensitive details ke bina backend errors log karta hai.
 
 namespace App\Support;
 
@@ -18,6 +18,7 @@ final class BackendExceptionLog
 {
     private static ?WeakMap $logged = null;
 
+    // Unexpected error ka type aur operation log karta hai, ek exception ke liye ek baar.
     public static function write(Throwable $error, string $operation): void
     {
         try {
@@ -28,25 +29,19 @@ final class BackendExceptionLog
                 return;
             }
 
-            try {
-                self::$logged ??= new WeakMap;
-                if (isset(self::$logged[$error])) {
-                    return;
-                }
-
-                Log::error('Backend operation failed', [
-                    'operation' => $operation,
-                    'exception_type' => $error::class,
-                    'line' => $error->getLine(),
-                ]);
-                self::$logged[$error] = true;
-            } catch (Throwable $loggingError) {
-                \App\Support\BackendExceptionLog::write($loggingError, __METHOD__);
-                error_log('Backend exception could not be logged: '.$loggingError::class);
+            self::$logged ??= new WeakMap;
+            if (isset(self::$logged[$error])) {
+                return;
             }
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
+
+            self::$logged[$error] = true;
+            Log::error('Backend operation failed', [
+                'operation' => $operation,
+                'exception_type' => $error::class,
+                'line' => $error->getLine(),
+            ]);
+        } catch (Throwable $loggingError) {
+            error_log('Backend exception could not be logged: '.$loggingError::class);
         }
     }
 }

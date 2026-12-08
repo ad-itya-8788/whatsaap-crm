@@ -589,12 +589,12 @@ export default function ApiKeysPanel({ canManage }) {
       <header className="panel-header api-panel-header">
         <h2><span className="api-control-icon"><Icon name="shield" size={20} /></span> API keys &amp; integrations</h2>
         {canManage && (
-          <a className="button button-sm button-secondary" href="/settings/enquiry-test" target="_blank" rel="noopener noreferrer">
-            <Icon name="send" size={15} /> Test API
-          </a>
+          <button type="button" className="button button-sm button-secondary" disabled={busy} onClick={() => selectTab('guide')}>
+            <Icon name="send" size={15} /> Code &amp; API test
+          </button>
         )}
       </header>
-      {!canManage ? <p className="muted">Only administrators can manage API keys.</p> : (
+      {!canManage ? <p className="muted">Only workspace owners can manage API keys.</p> : (
         <div className="settings-panel-stack">
           <div className="tabs api-tabs" role="tablist" aria-label="API key sections" onKeyDown={handleTabKey}>
             {TABS.map((tab) => (
@@ -657,7 +657,7 @@ export default function ApiKeysPanel({ canManage }) {
                 onMediaChange={updateTemplateMedia}
               />
             )}
-            {!needsKey && activeTab === 'guide' && <ApiEnquiryGuide key={selectedKey.id} selectedKey={selectedKey} mappings={selectedMappings.items} loading={mappingsLoading} error={selectedMappings.error} toast={toast} />}
+            {!needsKey && activeTab === 'guide' && <ApiEnquiryGuide key={selectedKey.id} selectedKey={selectedKey} keyUsable={isUsable(selectedKey)} mappings={selectedMappings.items} loading={mappingsLoading} error={selectedMappings.error} toast={toast} />}
             {!needsKey && activeTab === 'logs' && (
               <LogsTab
                 logs={logs}

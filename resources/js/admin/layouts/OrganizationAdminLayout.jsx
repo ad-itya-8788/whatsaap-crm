@@ -1,8 +1,10 @@
+// Ye layout selected organization ka header, navigation aur tabs dikhata hai.
 import { Link, usePage } from '@inertiajs/react'
 import { Activity, ArrowLeft, ChevronDown, Database, LayoutDashboard, MessageCircle, Settings, UsersRound } from 'lucide-react'
 import StatusBadge from '../components/StatusBadge.jsx'
 import { initials } from '../utils/format.js'
 
+// Current route se sidebar section aur active tab select karta hai.
 export default function OrganizationAdminLayout({ organization, Shell, children }) {
   const { url } = usePage()
   const base = `/super-admin/organizations/${organization.id}`

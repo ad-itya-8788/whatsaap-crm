@@ -1,5 +1,7 @@
 <?php
 
+// Ye signup ke baad email verification aur resend flow handle karta hai.
+
 namespace App\Http\Controllers;
 
 use App\Models\User;
@@ -9,6 +11,7 @@ use Inertia\Inertia;
 
 class SignupVerificationController extends Controller
 {
+    // Signup email verify karne ka notice dikhata hai.
     public function notice(Request $request)
     {
         return $request->user()->requiresSignupVerification()
@@ -16,6 +19,7 @@ class SignupVerificationController extends Controller
             : redirect('/');
     }
 
+    // Signed link se signup email verify karta hai.
     public function verify(Request $request, string $id, string $hash)
     {
         $user = User::query()->whereNotNull('signup_terms_accepted_at')->where('is_active', true)->findOrFail($id);
@@ -29,6 +33,7 @@ class SignupVerificationController extends Controller
         return redirect($request->user() ? '/' : '/login');
     }
 
+    // Signup verification email dobara bhejta hai.
     public function resend(Request $request)
     {
         if ($request->user()->requiresSignupVerification()) {

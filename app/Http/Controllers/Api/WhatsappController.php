@@ -24,8 +24,10 @@ class WhatsappController extends Controller
 {
     private const DUPLICATE_PHONE_MESSAGE = 'This WhatsApp number is already connected to another account. Please disconnect it from that account before connecting it here.';
 
+    // WhatsApp setup ke dependencies leta hai.
     public function __construct(private MetaCloudApiService $meta) {}
 
+    // WhatsApp business account ki details fetch karta hai.
     public function accountInformation(Request $request): JsonResponse
     {
         try {
@@ -94,6 +96,7 @@ class WhatsappController extends Controller
         }
     }
 
+    // Workspace ka WhatsApp connection status deta hai.
     public function status(): JsonResponse
     {
         try {
@@ -113,6 +116,7 @@ class WhatsappController extends Controller
         }
     }
 
+    // Workspace ka WhatsApp setup fetch karta hai.
     public function getConfig(): JsonResponse
     {
         try {
@@ -151,6 +155,7 @@ class WhatsappController extends Controller
         }
     }
 
+    // Workspace ki WhatsApp configuration save karta hai.
     public function saveConfig(SaveWhatsappConfigRequest $request): JsonResponse
     {
         try {
@@ -192,6 +197,7 @@ class WhatsappController extends Controller
         }
     }
 
+    // Validated WhatsApp configuration database mein save karta hai.
     private function saveConfigData(array $data, int $ownerId): JsonResponse
     {
         $config = WhatsappConfig::query()->where('owner_id', $ownerId)->latest('id')->first();
@@ -339,6 +345,7 @@ class WhatsappController extends Controller
         ]);
     }
 
+    // Phone number ID dusre workspace se linked hai ya nahi check karta hai.
     private function phoneNumberBelongsToAnotherOwner(int $ownerId, string $phoneNumberId): bool
     {
         return WhatsappConfig::withoutGlobalScope('account')
@@ -347,6 +354,7 @@ class WhatsappController extends Controller
             ->exists();
     }
 
+    // Phone number ID ka database conflict pehchanta hai.
     private function isPhoneNumberIdConflict(UniqueConstraintViolationException $exception): bool
     {
         $message = strtolower($exception->getMessage());
@@ -355,6 +363,7 @@ class WhatsappController extends Controller
             || str_contains($message, 'whatsapp_configs.phone_number_id');
     }
 
+    // Meta par phone registration verify karta hai.
     public function verifyRegistration(): JsonResponse
     {
         try {
@@ -406,6 +415,7 @@ class WhatsappController extends Controller
         }
     }
 
+    // Inbound media copy karne ki setting update karta hai.
     public function updateMirrorMedia(Request $request): JsonResponse
     {
         try {
@@ -420,6 +430,7 @@ class WhatsappController extends Controller
         }
     }
 
+    // Workspace ka WhatsApp connection disconnect karta hai.
     public function disconnect(): JsonResponse
     {
         try {
@@ -485,6 +496,7 @@ class WhatsappController extends Controller
         }
     }
 
+    // WhatsApp connection ki health check karta hai.
     public function health(): JsonResponse
     {
         try {
@@ -504,6 +516,7 @@ class WhatsappController extends Controller
         }
     }
 
+    // Meta ka display phone number cache se fetch karta hai.
     private function cachedDisplayPhoneNumber(WhatsappConfig $config): ?string
     {
         try {
@@ -525,6 +538,7 @@ class WhatsappController extends Controller
         }
     }
 
+    // Display phone number ke liye workspace cache key banata hai.
     private function displayPhoneNumberCacheKey(WhatsappConfig $config): string
     {
         try {

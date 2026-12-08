@@ -1,5 +1,7 @@
 <?php
 
+// Ye Super Admin ke organization operations pages aur disable actions handle karta hai.
+
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
@@ -24,11 +26,13 @@ class OperationsController extends Controller
         'enquiry-mappings' => ['enquiry_template_mappings', ['enquiry_type', 'message_template_id']],
     ];
 
+    // Selected organization ka operations page dikhata hai.
     public function workspaceIndex(Request $request, Organization $organization, string $resource)
     {
         return $this->index($request, $resource, $organization);
     }
 
+    // Operations ke selected resource ki list fetch karta hai.
     public function index(Request $request, string $resource, ?Organization $organization = null)
     {
         [$table, $columns] = self::RESOURCES[$resource];
@@ -94,6 +98,7 @@ class OperationsController extends Controller
         ]);
     }
 
+    // Selected operations resource disable karta hai.
     public function disable(Organization $organization, string $resource, int $record)
     {
         [$table, $matches, $changes] = match ($resource) {

@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 
 class WorkspaceController extends Controller
 {
+    // Workspace page ke liye tags aur quick replies ka summary deta hai.
     public function summary(Request $request): JsonResponse
     {
         try {

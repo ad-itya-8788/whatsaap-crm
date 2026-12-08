@@ -21,6 +21,7 @@ class ApiMessageReportController extends Controller
         'error_code', 'error_reason',
     ];
 
+    // API message report ki filtered list deta hai.
     public function index(Request $request): JsonResponse
     {
         try {
@@ -45,6 +46,7 @@ class ApiMessageReportController extends Controller
         }
     }
 
+    // API message report ke filter options deta hai.
     public function options(): JsonResponse
     {
         try {
@@ -61,6 +63,7 @@ class ApiMessageReportController extends Controller
         }
     }
 
+    // Filtered API message report CSV mein export karta hai.
     public function export(Request $request): StreamedResponse
     {
         try {
@@ -94,6 +97,7 @@ class ApiMessageReportController extends Controller
         }
     }
 
+    // Workspace aur filters ke hisaab se report query banata hai.
     private function filtered(Request $request): Builder
     {
         try {

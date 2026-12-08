@@ -1,5 +1,7 @@
 <?php
 
+// Ye Super Admin Dashboard ko platform metrics aur message activity deta hai.
+
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
@@ -12,16 +14,19 @@ use Inertia\Response;
 
 class DashboardController extends Controller
 {
+    // Platform dashboard service leta hai.
     public function __construct(private readonly DashboardService $dashboard)
     {
     }
 
+    // Super Admin dashboard page dikhata hai.
     public function index(): Response
     {
         // Render shell immediately; data loads async.
         return Inertia::render('SuperAdmin/Dashboard');
     }
 
+    // Selected date range ke platform metrics fetch karta hai.
     public function data(Request $request): JsonResponse
     {
         try {

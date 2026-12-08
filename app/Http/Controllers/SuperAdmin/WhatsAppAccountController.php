@@ -1,5 +1,7 @@
 <?php
 
+// Ye Super Admin ko organization ke WhatsApp accounts aur diagnostics manage karne deta hai.
+
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
@@ -23,15 +25,18 @@ class WhatsAppAccountController extends Controller
 {
     private const CONNECTED_STATUSES = ['connected', 'active', 'verified', 'ok'];
 
+    // WhatsApp diagnostics ke dependencies leta hai.
     public function __construct(private readonly OrganizationService $organizations)
     {
     }
 
+    // Platform ke WhatsApp accounts ki list dikhata hai.
     public function accounts(Request $request): Response
     {
         return $this->render($request, 'SuperAdmin/WhatsApp/Accounts');
     }
 
+    // Selected organization ki WhatsApp configuration dikhata hai.
     public function workspace(Request $request, Organization $organization, WhatsAppDiagnostics $diagnostics): Response
     {
         $tab = $request->string('tab')->toString();
@@ -42,6 +47,7 @@ class WhatsAppAccountController extends Controller
             ->with('diagnostics', $diagnostics->snapshot($organization, $diagnostics->configuration($organization)));
     }
 
+    // Meta se selected organization ki account details refresh karta hai.
     public function refreshWorkspace(Request $request, Organization $organization, WhatsAppDiagnostics $diagnostics): JsonResponse
     {
         $config = $diagnostics->configuration($organization);
@@ -51,6 +57,7 @@ class WhatsAppAccountController extends Controller
         return response()->json(['verification' => $result])->header('Cache-Control', 'no-store');
     }
 
+    // Selected organization ki WhatsApp configuration save karta hai.
     public function saveWorkspace(SaveOrganizationWhatsAppRequest $request, Organization $organization, WhatsappController $controller): JsonResponse
     {
         abort_unless($organization->status === Organization::STATUS_ACTIVE, 409, 'Activate the organization before saving a connection.');
@@ -63,6 +70,7 @@ class WhatsAppAccountController extends Controller
             : 'WhatsApp could not be connected. Check the account IDs, access token and permissions.'], $connected ? 200 : ($status >= 400 ? $status : 422));
     }
 
+    // Selected organization ka WhatsApp connection disconnect karta hai.
     public function disconnectWorkspace(Organization $organization, WhatsappController $controller): JsonResponse
     {
         $result = AccountContext::runFor((int) $organization->owner_user_id, fn () => $controller->disconnect());
@@ -73,6 +81,7 @@ class WhatsAppAccountController extends Controller
             : 'WhatsApp could not be disconnected. Try again.'], $result->getStatusCode());
     }
 
+    // Selected connection ko Meta par verify karta hai.
     public function verify(Organization $organization, int $record, MetaCloudApiService $meta): RedirectResponse
     {
         $config = WhatsappConfig::query()->forOwner($organization->owner_user_id)->findOrFail($record);
@@ -84,6 +93,7 @@ class WhatsAppAccountController extends Controller
         return back()->with('success', 'Meta verified the saved phone number and business account.');
     }
 
+    // WhatsApp settings page ke liye props taiyar karta hai.
     private function render(Request $request, string $page, ?Organization $organization = null): Response
     {
         try {
@@ -107,6 +117,7 @@ class WhatsAppAccountController extends Controller
         }
     }
 
+    // WhatsApp accounts ki filtered list fetch karta hai.
     private function listing(array $filters): array
     {
         if (! $filters['organization_id']) {

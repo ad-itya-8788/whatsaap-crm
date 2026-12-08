@@ -1,5 +1,7 @@
 <?php
 
+// Ye Team page ke users, roles aur workspace ownership manage karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
@@ -27,6 +29,7 @@ class UserController extends Controller
         'enquiry_api_logs', 'account_invitations', 'crm_settings',
     ];
 
+    // Workspace ke team members fetch karta hai.
     public function index(Request $request): JsonResponse
     {
         $ownerId = AccountContext::currentOwnerId();
@@ -60,6 +63,7 @@ class UserController extends Controller
         return response()->json($payload);
     }
 
+    // Current workspace mein naya team member banata hai.
     public function store(Request $request): JsonResponse
     {
         $ownerId = AccountContext::currentOwnerId();
@@ -90,6 +94,7 @@ class UserController extends Controller
         return response()->json($user, 201);
     }
 
+    // Selected member ki details aur role update karta hai.
     public function update(Request $request, User $user): JsonResponse
     {
         $ownerId = AccountContext::currentOwnerId();
@@ -151,6 +156,7 @@ class UserController extends Controller
         }, 3);
     }
 
+    // Workspace ownership selected member ko transfer karta hai.
     public function transferOwnership(Request $request, User $user): JsonResponse
     {
         $ownerId = AccountContext::currentOwnerId();
@@ -190,17 +196,20 @@ class UserController extends Controller
         }, 3);
     }
 
+    // Current workspace ke users ki query banata hai.
     private function accountUsers(int $ownerId): Builder
     {
         return User::query()->inWorkspace($ownerId);
     }
 
+    // Assign kiye ja sakne wale roles ki query banata hai.
     private function assignableRoleQuery(int $ownerId)
     {
         return Role::query()->visibleTo($ownerId)
             ->whereNotIn('slug', ['owner', 'super_admin']);
     }
 
+    // Member update ke dauran workspace users ki rows lock karta hai.
     private function lockMembers(int $actorId, int $memberId, int $ownerId)
     {
         return $this->accountUsers($ownerId)

@@ -1,5 +1,7 @@
 <?php
 
+// Ye selected organization ke roles aur permissions manage karta hai.
+
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
@@ -14,6 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 class WorkspaceRoleController extends Controller
 {
+    // Selected workspace ka role aur permissions save karta hai.
     public function save(Request $request, Organization $organization, ?int $record = null)
     {
         $definitions = PermissionCatalog::definitionsForOrganization($organization->id)->keyBy('id');
@@ -57,6 +60,7 @@ class WorkspaceRoleController extends Controller
         return back()->with('success', 'Workspace role saved.');
     }
 
+    // Selected workspace role delete karta hai.
     public function destroy(Organization $organization, int $record)
     {
         DB::transaction(function () use ($organization, $record): void {
@@ -74,6 +78,7 @@ class WorkspaceRoleController extends Controller
         return back()->with('success', 'Workspace role deleted.');
     }
 
+    // Role ko selected organization ke scope mein fetch karta hai.
     private function role(Organization $organization, int $record, bool $allowShared = false): Role
     {
         return Role::query()->where(fn ($query) => $query

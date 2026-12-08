@@ -1,5 +1,7 @@
 <?php
 
+// Ye smoke test isolated database mein Super Admin aur WhatsApp flows check karta hai.
+
 use App\Models\ApiKey;
 use App\Models\Organization;
 use App\Models\QuickReply;
@@ -35,6 +37,7 @@ if (DB::connection()->getDatabaseName() !== ':memory:' || ! $app->environment('t
     throw new RuntimeException('The smoke test requires isolated in-memory SQLite.');
 }
 
+// Check fail hone par reason print karke test rokta hai.
 function check(bool $condition, string $message): void
 {
     if (! $condition) {
@@ -213,4 +216,18 @@ check($visit($admin, 'PUT', $organizationPath, ['status' => 'archived'])->isRedi
 check($b->fresh()->status === 'archived' && ! $ownerB->fresh()->is_active, 'Archive did not preserve the organization and disable access.');
 check($visit($admin, 'PUT', "/super-admin/users/{$admin->id}", ['role_id' => $ownerRole->id, 'is_active' => false])->getStatusCode() === 403, 'Platform admin could be disabled through the workspace member form.');
 
-echo "Super Admin authorization, tenant isolation, CRUD, credential masking, Meta diagnostics, signed webhooks, historical reports and health passed.\n";
+$legacyOwners = array_map(fn (int $number) => [
+    'name' => "Legacy owner {$number}",
+    'email' => "legacy-{$number}@example.test",
+    'role_id' => $ownerRole->id,
+    'password' => $ownerA->getAuthPassword(),
+], range(1, 201));
+foreach (array_chunk($legacyOwners, 100) as $batch) {
+    DB::table('users')->insert($batch);
+}
+$registry = app(\App\Services\SuperAdmin\OrganizationService::class);
+$registry->syncRegistry();
+$registry->syncRegistry();
+check(Organization::query()->where('name', 'like', 'Legacy owner %')->count() === 201, 'Registry failed to import all pages of legacy owners exactly once.');
+
+echo "Super Admin authorization, tenant isolation, CRUD, credential masking, Meta diagnostics, signed webhooks, historical reports, health and registry batching passed.\n";

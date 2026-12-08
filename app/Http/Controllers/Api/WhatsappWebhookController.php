@@ -31,11 +31,13 @@ use function Illuminate\Support\defer;
 
 class WhatsappWebhookController extends Controller
 {
+    // Meta webhook processing ke dependencies leta hai.
     public function __construct(
         private MessageStatusService $statuses,
         private RealtimeBroadcaster $realtime,
     ) {}
 
+    // Meta ka verification challenge check karta hai.
     public function verify(Request $request): JsonResponse|Response
     {
         try {
@@ -68,6 +70,7 @@ class WhatsappWebhookController extends Controller
         }
     }
 
+    // Meta IDs se matching WhatsApp config fetch karta hai.
     private function resolveConnection(string $wabaId, ?string $phoneNumberId = null): ?WhatsappConfig
     {
         if ($wabaId === '') {
@@ -90,6 +93,7 @@ class WhatsappWebhookController extends Controller
         return $owner?->is_active && $owner->isOwner() ? $config : null;
     }
 
+    // Webhook signature verify karke Meta events process karta hai.
     public function handle(Request $request): JsonResponse
     {
         $context = ['event_id' => (string) Str::uuid()];
@@ -150,16 +154,19 @@ class WhatsappWebhookController extends Controller
             : response()->json(['ok' => true]);
     }
 
+    // Incoming Meta ID validate karta hai.
     private static function metaId(mixed $value): ?string
     {
         return is_string($value) && preg_match('/\A[0-9]{1,32}\z/', $value) ? $value : null;
     }
 
+    // Incoming WhatsApp message ID validate karta hai.
     private static function wamid(mixed $value): ?string
     {
         return is_string($value) && preg_match('/\Awamid\.[A-Za-z0-9_+=\/.\-]{1,249}\z/', $value) ? $value : null;
     }
 
+    // Webhook processing failure ka context log karta hai.
     private function logProcessingFailure(\Throwable $error, array $context): void
     {
         Log::error('whatsapp.webhook.processing_failed', $context + [
@@ -168,6 +175,7 @@ class WhatsappWebhookController extends Controller
         ]);
     }
 
+    // Meta change ko sahi message ya status handler tak bhejta hai.
     private function processChange(array $change, string $wabaId, Request $request, array &$connections, float $receivedAt, array $context): bool
     {
         $value = $change['value'] ?? null;
@@ -327,6 +335,7 @@ class WhatsappWebhookController extends Controller
         return ! $retry;
     }
 
+    // Incoming WhatsApp reaction CRM mein sync karta hai.
     private function ingestReaction(array $data, string $from, ?string $normalized, ?string $name): void
     {
         try {
@@ -377,6 +386,7 @@ class WhatsappWebhookController extends Controller
         }
     }
 
+    // Sender number se existing contact dhoondhta hai.
     private function findInboundContact(string $from, ?string $normalized, bool $lock = false): ?Contact
     {
         try {
@@ -393,6 +403,7 @@ class WhatsappWebhookController extends Controller
         }
     }
 
+    // Incoming message, contact aur chat ko CRM mein save karta hai.
     private function ingestInbound(array $data, ?array $metaContact, WhatsappConfig $config, float $receivedAt, float $resolvedAt): string
     {
         $wamid = $data['id'];
@@ -547,6 +558,7 @@ class WhatsappWebhookController extends Controller
         return 'persisted';
     }
 
+    // Meta message se text, type aur media details nikalta hai.
     private function parseContent(array $data): array
     {
         try {

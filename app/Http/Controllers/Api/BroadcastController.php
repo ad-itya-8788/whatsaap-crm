@@ -21,8 +21,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BroadcastController extends Controller
 {
+    // Broadcast actions ke dependencies leta hai.
     public function __construct(private BroadcastService $broadcasts) {}
 
+    // Broadcasts page ki list fetch karta hai.
     public function index(Request $request): JsonResponse
     {
         try {
@@ -92,6 +94,7 @@ class BroadcastController extends Controller
         }
     }
 
+    // Broadcast form ke options fetch karta hai.
     public function options(): JsonResponse
     {
         try {
@@ -108,6 +111,7 @@ class BroadcastController extends Controller
         }
     }
 
+    // Audience validate karke sending preview deta hai.
     public function preview(Request $request): JsonResponse
     {
         try {
@@ -127,6 +131,7 @@ class BroadcastController extends Controller
         }
     }
 
+    // CSV audience ki rejected rows download karwata hai.
     public function rejectedRows(Request $request): StreamedResponse
     {
         try {
@@ -155,6 +160,7 @@ class BroadcastController extends Controller
         }
     }
 
+    // Broadcast aur recipients save karta hai.
     public function store(StoreBroadcastRequest $request): JsonResponse
     {
         if ($request->boolean('send_now') || $request->filled('scheduled_at')) {
@@ -182,6 +188,7 @@ class BroadcastController extends Controller
         }
     }
 
+    // Selected broadcast ki details fetch karta hai.
     public function show(Request $request, Broadcast $broadcast): JsonResponse
     {
         try {
@@ -355,6 +362,7 @@ class BroadcastController extends Controller
                 throw $unexpectedError;
             }
         }
+    // Broadcast ko sending ke liye queue karta hai.
     public function send(Request $request, Broadcast $broadcast): JsonResponse
     {
         try {
@@ -373,6 +381,7 @@ class BroadcastController extends Controller
         }
     }
 
+    // Broadcast ki sending resume karta hai.
     public function resume(Broadcast $broadcast): JsonResponse
     {
         try {
@@ -413,6 +422,7 @@ class BroadcastController extends Controller
             }
         }
 
+    // Pending recipients ko retry ke liye bhejta hai.
     public function retryPending(Broadcast $broadcast): JsonResponse
     {
         try {
@@ -423,6 +433,7 @@ class BroadcastController extends Controller
         }
     }
 
+    // Eligible recipients ki sending retry karta hai.
     private function retry(Broadcast $broadcast, string $status): JsonResponse
     {
         try {
@@ -438,6 +449,7 @@ class BroadcastController extends Controller
         }
     }
 
+    // Selected broadcast delete karta hai.
     public function destroy(Broadcast $broadcast): JsonResponse
     {
         try {
@@ -456,6 +468,7 @@ class BroadcastController extends Controller
         }
     }
 
+    // Broadcast ka data CSV mein export karta hai.
     public function export(Request $request, Broadcast $broadcast): StreamedResponse
     {
         try {
@@ -512,6 +525,7 @@ class BroadcastController extends Controller
         }
     }
 
+    // Request se broadcast audience resolve karta hai.
     private function audience(Request $request, array $audience): array
     {
         try {

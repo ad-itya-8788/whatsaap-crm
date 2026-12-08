@@ -1,5 +1,7 @@
 <?php
 
+// Ye Super Admin ke platform settings dikhata aur save karta hai.
+
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
@@ -11,6 +13,7 @@ use Inertia\Response;
 
 class SettingsController extends Controller
 {
+    // Super Admin settings page dikhata hai.
     public function index(): Response
     {
         return Inertia::render('SuperAdmin/Settings/Index', [
@@ -22,6 +25,7 @@ class SettingsController extends Controller
         ]);
     }
 
+    // Platform settings update karta hai.
     public function update(Request $request): RedirectResponse
     {
         $data = $request->validate(['display_name' => ['required', 'string', 'max:120']]);

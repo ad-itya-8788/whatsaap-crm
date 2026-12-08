@@ -22,6 +22,7 @@ class DeliverOutboundWebhook implements ShouldQueue
 
     public function __construct(public int $endpointId, public array $event) {}
 
+    // Signed CRM webhook bhejta hai aur endpoint ka delivery status update karta hai.
     public function handle(OutboundWebhookTarget $target): void
     {
         try {

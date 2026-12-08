@@ -1,5 +1,7 @@
 <?php
 
+// Ye Super Admin ke user management, sessions aur password reset actions handle karta hai.
+
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
@@ -21,6 +23,7 @@ use Inertia\Response;
 
 class UserController extends Controller
 {
+    // Super Admin ke liye user list dikhata hai.
     public function index(Request $request, ?Organization $organization = null): Response
     {
         try {
@@ -52,6 +55,7 @@ class UserController extends Controller
         }
     }
 
+    // Scope aur filters ke hisaab se users paginate karta hai.
     private function paginateUsers(array $filters): \Illuminate\Contracts\Pagination\LengthAwarePaginator
     {
         $query = User::query()
@@ -93,6 +97,7 @@ class UserController extends Controller
         return $users;
     }
 
+    // Naya workspace member banane ka form dikhata hai.
     public function create(?Organization $organization = null): Response
     {
         PlatformPermissionBootstrap::sync();
@@ -106,6 +111,7 @@ class UserController extends Controller
         ]);
     }
 
+    // Selected workspace mein member save karta hai.
     public function store(Request $request, ?Organization $organization = null): RedirectResponse
     {
         $scoped = $organization !== null;
@@ -145,6 +151,7 @@ class UserController extends Controller
             : redirect()->route('super-admin.users.show', $user))->with('success', 'User created.');
     }
 
+    // Selected workspace member ki details dikhata hai.
     public function showWorkspaceMember(Request $request, Organization $organization, User $user): Response
     {
         abort_unless($user->id === $organization->owner_user_id || $user->owner_id === $organization->owner_user_id, 404);
@@ -152,6 +159,7 @@ class UserController extends Controller
         return $this->show($request, $user)->with('organizationContext', app(\App\Services\SuperAdmin\OrganizationService::class)->context($organization));
     }
 
+    // User ki admin details fetch karta hai.
     public function show(Request $request, User $user): Response
     {
         try {
@@ -192,6 +200,7 @@ class UserController extends Controller
         }
     }
 
+    // User ki details, role aur access update karta hai.
     public function update(Request $request, User $user): RedirectResponse
     {
         abort_if($user->isSuperAdmin() || $user->isOwner(), 403);
@@ -234,6 +243,7 @@ class UserController extends Controller
         return back()->with('success', 'User updated.');
     }
 
+    // Selected user ke sessions revoke karta hai.
     public function revokeSessions(Request $request, User $user): RedirectResponse
     {
         abort_unless(config('session.driver') === 'database', 409, 'This session driver cannot revoke sessions by account.');
@@ -247,6 +257,7 @@ class UserController extends Controller
         return back()->with('success', 'Sessions and personal access tokens revoked.');
     }
 
+    // User ke sessions aur tokens hata kar access revoke karta hai.
     private function revokeAccess(User $user): void
     {
         $user->setRememberToken(\Illuminate\Support\Str::random(60));
@@ -257,6 +268,7 @@ class UserController extends Controller
         $user->tokens()->delete();
     }
 
+    // Selected user ko password reset link bhejta hai.
     public function sendPasswordReset(User $user): RedirectResponse
     {
         abort_unless($user->is_active && ! $user->isSuperAdmin(), 403);
@@ -267,6 +279,7 @@ class UserController extends Controller
             : back()->withErrors(['reset' => __($status)]);
     }
 
+    // Workspace member ke liye assignable roles fetch karta hai.
     private function memberRoles(int $ownerId): \Illuminate\Database\Eloquent\Builder
     {
         return Role::query()->where('is_active', true)

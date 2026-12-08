@@ -1,4 +1,6 @@
-import { useId, useState } from 'react'
+// Ye guide external API ka sample code aur workspace enquiry test dikhati hai.
+import { useId, useRef, useState } from 'react'
+import api from '../../api/client.js'
 import Icon from '../common/Icon.jsx'
 
 const BASE_FIELDS = {
@@ -208,7 +210,77 @@ export function CopyButton({ value, label = 'Copy', copiedLabel = label, toast }
   )
 }
 
-export default function ApiEnquiryGuide({ selectedKey, mappings, loading, error, toast }) {
+// Selected mapping ka payload test endpoint ko bhejkar HTTP result dikhata hai.
+function EnquiryApiTest({ mapping, selectedKey, disabled }) {
+  const id = useId()
+  const pending = useRef(false)
+  const [payload, setPayload] = useState(() => JSON.stringify({
+    ...examplePayload([mapping]),
+    enquiry_id: `TEST-${Date.now()}`,
+    phone: '',
+  }, null, 2))
+  const [busy, setBusy] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
+  const [result, setResult] = useState(null)
+
+  async function submit(event) {
+    event.preventDefault()
+    if (pending.current || !confirmed || disabled) return
+
+    let data
+    try {
+      data = JSON.parse(payload)
+      if (data?.enquiry_type !== mapping.enquiry_type || !/^\+[1-9]\d{6,14}$/.test(data?.phone ?? '')) {
+        throw new Error('Keep the selected enquiry type and enter a WhatsApp test number with its country code, starting with +.')
+      }
+    } catch (error) {
+      setResult({ error: error instanceof SyntaxError ? 'Enter valid request JSON.' : error.message })
+      return
+    }
+
+    pending.current = true
+    setBusy(true)
+    setResult(null)
+    try {
+      const response = await api.post(`/api/app/api-keys/${selectedKey.id}/test`, data)
+      setResult({ status: response.status, body: response.data })
+      setConfirmed(false)
+    } catch (error) {
+      setResult(error.response
+        ? { status: error.response.status, body: error.response.data }
+        : { error: 'No response received. Check API Logs before retrying with the same enquiry ID.' })
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+
+  return <section className="api-config-card">
+    <div className="api-subheading"><h3>Test this enquiry mapping</h3></div>
+    <p>This sends a real WhatsApp template using <strong>{selectedKey.name}</strong>. Use a number you control. This form uses your workspace session. Use the demo file to verify the actual bearer key.</p>
+    {disabled ? <p className="muted">Select an active key with <code>enquiries:send</code> and complete the template mapping to run a test.</p> :
+      <form className="settings-panel-stack" onSubmit={submit}>
+        <label className="field-label" htmlFor={id}>Request JSON</label>
+        <textarea id={id} className="input" rows={10} spellCheck={false} value={payload} disabled={busy}
+          onChange={(event) => { setPayload(event.target.value); setConfirmed(false) }} />
+        <label className="checkbox-label">
+          <input type="checkbox" checked={confirmed} disabled={busy} onChange={(event) => setConfirmed(event.target.checked)} />
+          I confirm this number can receive my test message.
+        </label>
+        <div className="settings-actions">
+          <button className="button button-primary" disabled={!confirmed || busy}>{busy ? 'Sending…' : 'Send test enquiry'}</button>
+        </div>
+      </form>}
+    {result && <div role="status">
+      {result.error ? <p>{result.error}</p> : <>
+        <strong>HTTP {result.status}</strong>
+        <pre className="api-code-block"><code>{JSON.stringify(result.body, null, 2)}</code></pre>
+      </>}
+    </div>}
+  </section>
+}
+
+export default function ApiEnquiryGuide({ selectedKey, keyUsable, mappings, loading, error, toast }) {
   const fieldId = useId()
   const [selectedType, setSelectedType] = useState('')
   const activeMappings = mappings.filter((mapping) => mapping.is_active)
@@ -237,6 +309,26 @@ export default function ApiEnquiryGuide({ selectedKey, mappings, loading, error,
   return (
     <div className="settings-panel-stack">
       {error && <p className="alert alert-error" role="alert">{error}</p>}
+      <section className="api-config-card">
+        <div className="api-subheading"><h3>Run the API from your server</h3></div>
+        <p>Download the Node.js demo and set <code>PING_API_BASE_URL</code> to <code>{apiBaseUrl()}</code> and <code>PING_API_KEY</code> to the key you copied at creation. Keep the key in your server environment.</p>
+        <pre className="api-code-block"><code>{'node ping-api-demo.mjs\nnode ping-api-demo.mjs --types\nnode ping-api-demo.mjs --send-enquiry enquiry.json'}</code></pre>
+        <p>The first command checks authentication without sending a message. The second lists configured enquiry fields. The third sends a real WhatsApp template using the JSON file.</p>
+        <a className="button button-sm button-secondary" href="/assets/ping-api-demo.mjs" download>Download Node.js demo</a>
+      </section>
+      {mapping && <>
+        <div className="field">
+          <label className="field-label" htmlFor={fieldId}>Enquiry type</label>
+          <select className="select" id={fieldId} value={mapping.enquiry_type} onChange={(event) => setSelectedType(event.target.value)}>
+            {activeMappings.map((item) => (
+              <option key={item.enquiry_type} value={item.enquiry_type}>{item.enquiry_type}</option>
+            ))}
+          </select>
+          <p className="muted">{mapping.template_name} ({mapping.template_language})</p>
+        </div>
+        <EnquiryApiTest key={mapping.enquiry_type} mapping={mapping} selectedKey={selectedKey}
+          disabled={!keyUsable || !selectedKey.scopes?.includes('enquiries:send') || missing.length > 0} />
+      </>}
       <section className="api-config-card">
         <div className="api-subheading"><h3>Send WhatsApp messages</h3></div>
         <p>Send text, approved-template, or supported media messages from your server. Use an API key with the <code>messages:send</code> scope; keep the key out of browser code.</p>
@@ -293,15 +385,6 @@ export default function ApiEnquiryGuide({ selectedKey, mappings, loading, error,
         </section>
       ) : (
         <>
-      <div className="field">
-        <label className="field-label" htmlFor={fieldId}>Enquiry type</label>
-        <select className="select" id={fieldId} value={mapping.enquiry_type} onChange={(event) => setSelectedType(event.target.value)}>
-          {activeMappings.map((item) => (
-            <option key={item.enquiry_type} value={item.enquiry_type}>{item.enquiry_type}</option>
-          ))}
-        </select>
-        <p className="muted">{mapping.template_name} ({mapping.template_language})</p>
-      </div>
       <div className="api-guide-notes">
         <section>
           <strong>Server-side API request</strong>

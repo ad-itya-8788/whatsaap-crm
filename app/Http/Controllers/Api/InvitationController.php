@@ -1,5 +1,7 @@
 <?php
 
+// Ye Team page ke invitations aur join flow handle karta hai.
+
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
@@ -26,6 +28,7 @@ use Throwable;
 
 class InvitationController extends Controller
 {
+    // Workspace invitations fetch karta hai.
     public function index(): JsonResponse
     {
         $ownerId = AccountContext::currentOwnerId();
@@ -35,6 +38,7 @@ class InvitationController extends Controller
         return response()->json(AccountInvitation::query()->pending()->latest('id')->paginate(15));
     }
 
+    // Team join karne ke liye invitation banata hai.
     public function store(Request $request): JsonResponse
     {
         $ownerId = AccountContext::currentOwnerId();
@@ -81,6 +85,7 @@ class InvitationController extends Controller
         ], 201)->header('Cache-Control', 'no-store');
     }
 
+    // Selected invitation email par bhejta hai.
     public function sendEmail(Request $request, AccountInvitation $invitation): JsonResponse
     {
         $ownerId = AccountContext::currentOwnerId();
@@ -128,6 +133,7 @@ class InvitationController extends Controller
         return response()->json(['message' => 'Invitation email queued for delivery.'], 202);
     }
 
+    // Selected invitation revoke karta hai.
     public function destroy(AccountInvitation $invitation): Response
     {
         $user = request()->user();
@@ -137,6 +143,7 @@ class InvitationController extends Controller
         return response()->noContent();
     }
 
+    // Join form ke liye invitation details validate karta hai.
     public function peek(string $token): JsonResponse
     {
         $invitation = AccountInvitation::withoutGlobalScope('account')->pending()
@@ -147,6 +154,7 @@ class InvitationController extends Controller
         return response()->json($invitation)->header('Cache-Control', 'no-store');
     }
 
+    // Invitation accept karke member account setup karta hai.
     public function redeem(Request $request, string $token): JsonResponse
     {
         abort_unless($request->hasSession(), 419, 'Open this invitation in the CRM to continue.');

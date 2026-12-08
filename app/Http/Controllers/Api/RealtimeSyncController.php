@@ -16,8 +16,10 @@ use Illuminate\Validation\Rule;
 
 class RealtimeSyncController extends Controller
 {
+    // Inbox sync service leta hai.
     public function __construct(private RealtimePayload $payload) {}
 
+    // Reconnect ke baad updated chats aur messages fetch karta hai.
     public function index(Request $request): JsonResponse
     {
         try {

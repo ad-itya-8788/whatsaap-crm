@@ -25,6 +25,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class AuthController extends Controller
 {
+    // Credentials verify karke user ko sign in karta hai.
     public function login(Request $request)
     {
         try {
@@ -69,6 +70,7 @@ class AuthController extends Controller
         }
     }
 
+    // Naya workspace account register karta hai.
     public function register(Request $request)
     {
         try {
@@ -150,6 +152,7 @@ class AuthController extends Controller
         }
     }
 
+    // Current user ko sign out karta hai.
     public function logout(Request $request)
     {
         try {
@@ -165,6 +168,7 @@ class AuthController extends Controller
         }
     }
 
+    // Signed-in user ki details deta hai.
     public function user(Request $request)
     {
         try {
@@ -175,6 +179,7 @@ class AuthController extends Controller
         }
     }
 
+    // Password reset link request karta hai.
     public function forgotPassword(Request $request)
     {
         try {
@@ -188,6 +193,7 @@ class AuthController extends Controller
         }
     }
 
+    // Reset token verify karke password badalta hai.
     public function resetPassword(Request $request)
     {
         try {

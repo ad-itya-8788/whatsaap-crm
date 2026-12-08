@@ -15,6 +15,7 @@ use Illuminate\Validation\Rule;
 
 class TagController extends Controller
 {
+    // Workspace ke contact tags fetch karta hai.
     public function index(): JsonResponse
     {
         try {
@@ -34,6 +35,7 @@ class TagController extends Controller
         }
     }
 
+    // Workspace mein naya tag save karta hai.
     public function store(Request $request): JsonResponse
     {
         try {
@@ -49,6 +51,7 @@ class TagController extends Controller
         }
     }
 
+    // Selected contact tag update karta hai.
     public function update(Request $request, Tag $tag): Response
     {
         try {
@@ -66,6 +69,7 @@ class TagController extends Controller
         }
     }
 
+    // Selected contact tag delete karta hai.
     public function destroy(Tag $tag): Response
     {
         try {

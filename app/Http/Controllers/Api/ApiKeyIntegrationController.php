@@ -21,6 +21,7 @@ use Illuminate\Validation\ValidationException;
 
 class ApiKeyIntegrationController extends Controller
 {
+    // Integration form ke options fetch karta hai.
     public function options(): JsonResponse
     {
         $templates = MessageTemplate::query()->approved()->orderBy('name')->orderBy('language')->get();
@@ -36,6 +37,7 @@ class ApiKeyIntegrationController extends Controller
         ]]);
     }
 
+    // Enquiry mappings ki list deta hai.
     public function mappings(ApiKey $apiKey): JsonResponse
     {
         $mappings = $apiKey->mappings()->with(['template', 'sender:id,phone_number_id,status,access_token'])->latest('id')->get();
@@ -43,6 +45,7 @@ class ApiKeyIntegrationController extends Controller
         return response()->json(['data' => $mappings->map(fn (EnquiryTemplateMapping $mapping) => $this->mapping($mapping))]);
     }
 
+    // API key ke liye enquiry mapping banata hai.
     public function storeMapping(Request $request, ApiKey $apiKey): JsonResponse
     {
         $data = $this->validateMapping($request, $apiKey);
@@ -55,6 +58,7 @@ class ApiKeyIntegrationController extends Controller
         return response()->json(['data' => $this->mapping($mapping)], 201);
     }
 
+    // Enquiry mapping update karta hai.
     public function updateMapping(Request $request, ApiKey $apiKey, EnquiryTemplateMapping $mapping): JsonResponse
     {
         $this->ownedMapping($apiKey, $mapping);
@@ -70,6 +74,7 @@ class ApiKeyIntegrationController extends Controller
         return response()->json(['data' => $this->mapping($mapping->refresh())]);
     }
 
+    // Enquiry mapping delete karta hai.
     public function destroyMapping(ApiKey $apiKey, EnquiryTemplateMapping $mapping): JsonResponse
     {
         $this->ownedMapping($apiKey, $mapping);
@@ -78,6 +83,7 @@ class ApiKeyIntegrationController extends Controller
         return response()->json(['data' => ['ok' => true]]);
     }
 
+    // Integration requests ke logs fetch karta hai.
     public function logs(ApiKey $apiKey): JsonResponse
     {
         $logs = $apiKey->enquiryLogs()->latest('id')->limit(100)->get()->map(fn (EnquiryApiLog $log) => [
@@ -101,20 +107,23 @@ class ApiKeyIntegrationController extends Controller
         return response()->json(['data' => $logs])->header('Cache-Control', 'private, no-store');
     }
 
+    // Integration ki test request process karta hai.
     public function test(Request $request, ApiKey $apiKey, EnquiryMessagingService $enquiries): JsonResponse
     {
         abort_unless($apiKey->isUsable(), 422, 'Select an active API key before testing.');
+        abort_unless(in_array('enquiries:send', $apiKey->scopes ?? [], true), 403, 'This API key is missing the enquiries:send scope.');
         $data = EnquiryMessagingService::requestData($request);
 
         try {
             $result = $enquiries->send($apiKey, $data);
         } catch (EnquiryApiException $error) {
-            return response()->json(['error' => $error->responseError()], $error->status);
+            return response()->json(['error' => $error->responseError()], $error->status)->header('Cache-Control', 'private, no-store');
         }
 
-        return response()->json(['data' => $result['data']], $result['status']);
+        return response()->json(['data' => $result['data']], $result['status'])->header('Cache-Control', 'private, no-store');
     }
 
+    // Enquiry mapping ka data validate karta hai.
     private function validateMapping(Request $request, ApiKey $apiKey, ?EnquiryTemplateMapping $existing = null): array
     {
         $unique = Rule::unique('enquiry_template_mappings', 'enquiry_type')
@@ -169,11 +178,13 @@ class ApiKeyIntegrationController extends Controller
         ];
     }
 
+    // Current API key ki mapping fetch karta hai.
     private function ownedMapping(ApiKey $apiKey, EnquiryTemplateMapping $mapping): void
     {
         abort_unless((int) $mapping->api_key_id === (int) $apiKey->id, 404);
     }
 
+    // Mapping ko response ke liye format karta hai.
     private function mapping(EnquiryTemplateMapping $mapping): array
     {
         $mapping->loadMissing(['template', 'sender:id,phone_number_id,status,access_token']);
@@ -198,6 +209,7 @@ class ApiKeyIntegrationController extends Controller
         ];
     }
 
+    // Template ko select option ke liye format karta hai.
     private function templateOption(MessageTemplate $template): array
     {
         return $template->only([

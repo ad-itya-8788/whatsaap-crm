@@ -27,12 +27,14 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MessageController extends Controller
 {
+    // Message actions ke dependencies leta hai.
     public function __construct(
         private MessagingService $messaging,
         private MetaCloudApiService $meta,
         private RealtimeBroadcaster $realtime,
     ) {}
 
+    // Selected chat ki message history fetch karta hai.
     public function index(Request $request, Conversation $conversation): JsonResponse
     {
         try {
@@ -74,6 +76,7 @@ class MessageController extends Controller
         }
     }
 
+    // Selected chat mein naya message bhejta hai.
     public function store(SendMessageRequest $request, Conversation $conversation): JsonResponse
     {
         try {
@@ -102,6 +105,7 @@ class MessageController extends Controller
         }
     }
 
+    // Selected message delete karta hai.
     public function destroy(Message $message, InboundMediaMirror $mediaMirror): JsonResponse
     {
         try {
@@ -152,6 +156,7 @@ class MessageController extends Controller
         }
     }
 
+    // Selected message par reaction update karta hai.
     public function react(ReactMessageRequest $request, Message $message): JsonResponse
     {
         try {
@@ -209,6 +214,7 @@ class MessageController extends Controller
         }
     }
 
+    // Authorized message attachment access karwata hai.
     public function media(Message $message, InboundMediaMirror $mediaMirror): StreamedResponse|JsonResponse
     {
         try {

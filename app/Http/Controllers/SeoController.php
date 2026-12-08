@@ -8,6 +8,7 @@ use Illuminate\Http\Response;
 
 class SeoController extends Controller
 {
+    // Public routes ke liye robots.txt response banata hai.
     public function robots(): Response
     {
         try {
@@ -47,6 +48,7 @@ class SeoController extends Controller
         }
     }
 
+    // Public pages ka XML sitemap deta hai.
     public function sitemap(): Response
     {
         try {

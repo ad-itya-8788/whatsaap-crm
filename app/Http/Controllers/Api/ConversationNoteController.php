@@ -13,6 +13,7 @@ use Illuminate\Http\Response;
 
 class ConversationNoteController extends Controller
 {
+    // Selected chat ke internal notes fetch karta hai.
     public function index(Conversation $conversation): JsonResponse
     {
         try {
@@ -25,6 +26,7 @@ class ConversationNoteController extends Controller
         }
     }
 
+    // Chat mein internal note add karta hai.
     public function store(Request $request, Conversation $conversation): JsonResponse
     {
         try {
@@ -44,6 +46,7 @@ class ConversationNoteController extends Controller
         }
     }
 
+    // Chat ka selected internal note delete karta hai.
     public function destroy(Request $request, Conversation $conversation, ConversationNote $note): Response
     {
         try {

@@ -12,6 +12,7 @@ use Illuminate\Validation\Rule;
 
 class ApiKeyController extends Controller
 {
+    // Workspace ki API keys fetch karta hai.
     public function index(): JsonResponse
     {
         try {
@@ -22,6 +23,7 @@ class ApiKeyController extends Controller
         }
     }
 
+    // Nayi API key banata hai.
     public function store(Request $request): JsonResponse
     {
         try {
@@ -45,6 +47,7 @@ class ApiKeyController extends Controller
         }
     }
 
+    // API key ki details aur access update karta hai.
     public function update(Request $request, ApiKey $apiKey): JsonResponse
     {
         try {
@@ -65,6 +68,7 @@ class ApiKeyController extends Controller
         }
     }
 
+    // Selected API key revoke karta hai.
     public function destroy(ApiKey $apiKey): JsonResponse
     {
         try {

@@ -16,8 +16,10 @@ use Illuminate\Validation\ValidationException;
 
 class WebhookEndpointController extends Controller
 {
+    // Outbound webhook ke dependencies leta hai.
     public function __construct(private OutboundWebhookTarget $target) {}
 
+    // Workspace ke outbound endpoints fetch karta hai.
     public function index(): JsonResponse
     {
         try {
@@ -28,6 +30,7 @@ class WebhookEndpointController extends Controller
         }
     }
 
+    // Selected outbound endpoint ki details deta hai.
     public function show(WebhookEndpoint $webhookEndpoint): JsonResponse
     {
         try {
@@ -38,6 +41,7 @@ class WebhookEndpointController extends Controller
         }
     }
 
+    // Naya outbound webhook endpoint save karta hai.
     public function store(Request $request): JsonResponse
     {
         try {
@@ -56,6 +60,7 @@ class WebhookEndpointController extends Controller
         }
     }
 
+    // Selected outbound endpoint update karta hai.
     public function update(Request $request, WebhookEndpoint $webhookEndpoint): JsonResponse
     {
         try {
@@ -73,6 +78,7 @@ class WebhookEndpointController extends Controller
         }
     }
 
+    // Selected outbound endpoint delete karta hai.
     public function destroy(WebhookEndpoint $webhookEndpoint): Response
     {
         try {
@@ -85,6 +91,7 @@ class WebhookEndpointController extends Controller
         }
     }
 
+    // Endpoint URL aur events ka input validate karta hai.
     private function validateInput(Request $request): array
     {
         try {

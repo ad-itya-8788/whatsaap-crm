@@ -32,6 +32,7 @@ use Throwable;
 
 class TemplateController extends Controller
 {
+    // Template actions ke dependencies leta hai.
     public function __construct(
         private MetaCloudApiService $meta,
         private MessagingService $messaging,
@@ -39,6 +40,7 @@ class TemplateController extends Controller
         private TemplateLifecycleService $lifecycle,
     ) {}
 
+    // Workspace ke WhatsApp templates fetch karta hai.
     public function index(): JsonResponse
     {
         try {
@@ -49,6 +51,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Template bhejne ke liye contacts fetch karta hai.
     public function contacts(Request $request): JsonResponse
     {
         try {
@@ -63,6 +66,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Template header media upload karta hai.
     public function uploadMedia(UploadTemplateMediaRequest $request): JsonResponse
     {
         try {
@@ -85,6 +89,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Preview ke liye media upload karta hai.
     public function uploadPreview(UploadTemplatePreviewRequest $request, MessageTemplate $message_template): JsonResponse
     {
         try {
@@ -123,6 +128,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Template ka header media save karta hai.
     public function saveHeaderMedia(SaveTemplateHeaderMediaRequest $request, MessageTemplate $message_template): JsonResponse
     {
         try {
@@ -140,6 +146,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Sample values se template preview banata hai.
     public function preview(Request $request, MessageTemplate $message_template): BinaryFileResponse|\Symfony\Component\HttpFoundation\StreamedResponse
     {
         try {
@@ -186,6 +193,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Naya WhatsApp template save karta hai.
     public function store(StoreTemplateRequest $request): JsonResponse
     {
         try {
@@ -200,6 +208,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Selected WhatsApp template update karta hai.
     public function update(StoreTemplateRequest $request, MessageTemplate $message_template): JsonResponse
     {
         try {
@@ -218,6 +227,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Selected WhatsApp template delete karta hai.
     public function destroy(MessageTemplate $message_template): Response
     {
         try {
@@ -240,6 +250,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Template ko Meta approval ke liye submit karta hai.
     public function submit(MessageTemplate $message_template): JsonResponse
     {
         try {
@@ -277,6 +288,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Meta se WhatsApp templates sync karta hai.
     public function sync(): JsonResponse
     {
         try {
@@ -312,6 +324,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Selected template contact ko bhejta hai.
     public function send(SendTemplateRequest $request, MessageTemplate $message_template): JsonResponse
     {
         try {
@@ -356,6 +369,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Template ka approval status check karta hai.
     private function isApproved(MessageTemplate $template): bool
     {
         try {
@@ -366,6 +380,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Template body mein variables ke values lagata hai.
     private function renderTemplateBody(string $body, array $variables): string
     {
         try {
@@ -390,6 +405,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Header details ko template components mein map karta hai.
     private function mapHeader(array &$data): void
     {
         try {
@@ -406,6 +422,7 @@ class TemplateController extends Controller
         }
     }
 
+    // Meta request ke liye template payload banata hai.
     private function metaPayload(MessageTemplate $template): array
     {
         try {

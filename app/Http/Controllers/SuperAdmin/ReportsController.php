@@ -1,5 +1,7 @@
 <?php
 
+// Ye platform aur organization level par reporting data deta hai.
+
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
@@ -14,6 +16,7 @@ use Inertia\Inertia;
 
 class ReportsController extends Controller
 {
+    // Platform ya selected organization ki report dikhata hai.
     public function index(Request $request, ?Organization $organization = null)
     {
         $workspace = $organization;
@@ -121,6 +124,7 @@ class ReportsController extends Controller
         ]);
     }
 
+    // Organization mili ho to report query ko uske owner tak filter karta hai.
     private function workspaceTable(string $table, ?Organization $organization): Builder
     {
         return DB::table($table)->when($organization, fn ($query) => $query->where('owner_id', $organization->owner_user_id));

@@ -13,10 +13,12 @@ use Illuminate\Validation\ValidationException;
 
 class ReportController extends Controller
 {
+    // Reports service leta hai.
     public function __construct(private readonly ReportService $reports)
     {
     }
 
+    // Reports page ke summary metrics deta hai.
     public function overview(Request $request): JsonResponse
     {
         try {
@@ -29,6 +31,7 @@ class ReportController extends Controller
         }
     }
 
+    // Agent performance ka report deta hai.
     public function agents(Request $request): JsonResponse
     {
         try {
@@ -41,6 +44,7 @@ class ReportController extends Controller
         }
     }
 
+    // Selected date range ki reporting trend deta hai.
     public function trend(Request $request): JsonResponse
     {
         try {
@@ -53,6 +57,7 @@ class ReportController extends Controller
         }
     }
 
+    // Report ki date range validate karta hai.
     private function range(Request $request): array
     {
         try {

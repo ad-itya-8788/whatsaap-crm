@@ -1,5 +1,7 @@
 <?php
 
+// Ye selected organization ke contacts, templates aur doosre CRM records manage karta hai.
+
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
@@ -25,11 +27,13 @@ use Inertia\Response;
 
 class DirectoryController extends Controller
 {
+    // CRM directory ke dependencies leta hai.
     public function __construct(
         private readonly AiKnowledgeService $knowledge,
         private readonly BroadcastService $broadcasts,
     ) {}
 
+    // Selected organization ki CRM directory list deta hai.
     public function index(Request $request, Organization $organization, string $directory, \App\Services\SuperAdmin\OrganizationService $organizations): Response
     {
 
@@ -58,11 +62,13 @@ class DirectoryController extends Controller
         ]);
     }
 
+    // Selected directory mein naya record save karta hai.
     public function store(Request $request, Organization $organization, string $directory): RedirectResponse
     {
         return $this->save($request, $organization, $directory);
     }
 
+    // Organization ke WhatsApp templates Meta se sync karta hai.
     public function syncTemplates(Organization $organization, TemplateController $templates): RedirectResponse
     {
         abort_unless($organization->status === Organization::STATUS_ACTIVE, 409, 'Activate the organization before synchronizing templates.');
@@ -73,6 +79,7 @@ class DirectoryController extends Controller
             : back()->withErrors(['sync' => 'Templates could not be synchronized. Check the selected workspace WhatsApp connection.']);
     }
 
+    // Selected broadcast ke recipients dikhata hai.
     public function recipients(Request $request, Organization $organization, int $record, \App\Services\SuperAdmin\OrganizationService $organizations): Response
     {
         $broadcast = Broadcast::query()->forOwner($organization->owner_user_id)->findOrFail($record, ['id', 'name', 'status']);
@@ -93,11 +100,13 @@ class DirectoryController extends Controller
         ]);
     }
 
+    // Selected organization ka directory record update karta hai.
     public function update(Request $request, Organization $organization, string $directory, int $record): RedirectResponse
     {
         return $this->save($request, $organization, $directory, $record);
     }
 
+    // Directory input validate karke record save karta hai.
     private function save(Request $request, Organization $organization, string $directory, ?int $id = null): RedirectResponse
     {
         $ownerId = (int) $organization->owner_user_id;
@@ -211,6 +220,7 @@ class DirectoryController extends Controller
         return back()->with('success', $id ? 'Record updated.' : 'Record created.');
     }
 
+    // Selected organization ka directory record delete karta hai.
     public function destroy(Organization $organization, string $directory, int $record): RedirectResponse
     {
         AccountContext::runFor((int) $organization->owner_user_id, function () use ($directory, $record): void {
