@@ -56,6 +56,19 @@ $types = $json($visit(null, 'GET', $url.'/types'));
 check(in_array('form_fixture', $types['data'], true) && ! in_array('hidden_fixture', $types['data'], true), 'Types exposed an incomplete mapping.');
 check($types['fields']['form_fixture'] === ['name', 'variables.email', 'course'], 'The form did not get dynamic API fields.');
 
+$basePath = '/whatsapp_CRM/public';
+$subdirectoryRequest = static fn (string $path) => Request::create('http://localhost'.$basePath.$path, 'GET', [], [], [], [
+    'SCRIPT_NAME' => $basePath.'/index.php',
+    'SCRIPT_FILENAME' => public_path('index.php'),
+]);
+$subdirectoryPage = $kernel->handle($subdirectoryRequest($url));
+preg_match('/data-endpoint="([^"]+)"/', $subdirectoryPage->getContent(), $endpoint);
+check($subdirectoryPage->getStatusCode() === 200 && ($endpoint[1] ?? null) === $basePath.$url,
+    'The public form endpoint dropped its installation subdirectory.');
+$subdirectoryTypes = $kernel->handle($subdirectoryRequest(substr($endpoint[1], strlen($basePath)).'/types'));
+check($subdirectoryTypes->getStatusCode() === 200 && $json($subdirectoryTypes) === $types,
+    'The public form could not load enquiry types from its installation subdirectory.');
+
 $submit = function (array $input) use ($kernel, $url, $cookies, $matches) {
     Auth::forgetGuards();
     $request = Request::create($url.'/submit', 'POST', $input, $cookies, [], [

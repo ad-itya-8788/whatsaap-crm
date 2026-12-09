@@ -24,7 +24,7 @@ class AdminEnquiryPublicController extends Controller
         $issued = time();
 
         return response()->view('admin-enquiry-form', [
-            'endpoint' => route('admin-enquiry.public', ['owner' => $owner, 'token' => $token], false),
+            'endpoint' => $request->getBaseUrl().route('admin-enquiry.public', ['owner' => $owner, 'token' => $token], false),
             'proof' => $issued.'.'.$this->signature($request, $owner, $token, $issued),
         ])->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer')
             ->header('X-Robots-Tag', 'noindex, nofollow');
