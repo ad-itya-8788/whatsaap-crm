@@ -139,7 +139,7 @@ export default function ContactDetail({ initialContact, onClose, onEdit, onOpenC
       await api.post('/api/app/conversations/' + conversation.id + '/messages', templateMessagePayload(template, values, attempt.current.key))
       attempt.current = null
       setPickerOpen(false)
-      toast.success('Template sent.')
+      toast.success('Template queued.')
     } catch (err) {
       if (err.response?.data?.data?.status === 'failed') attempt.current = null
       toast.error(errorMessage(err, 'Unable to send template.'))

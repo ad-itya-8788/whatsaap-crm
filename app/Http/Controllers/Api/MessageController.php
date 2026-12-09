@@ -44,7 +44,7 @@ class MessageController extends Controller
             $query = $conversation->messages()
                 ->with([
                     'replyTo:id,content_text,sender_type,content_type,filename',
-                    'template:name,body_text',
+                    'template:id,owner_id,name,language,body_text',
                     'reactions:id,message_id,actor_type,actor_id,emoji,created_at',
                 ])
                 ->orderByDesc('id');
@@ -62,14 +62,17 @@ class MessageController extends Controller
                 });
             }
 
+            $load = function () use ($query, $perPage): array {
+                $watermark = now()->toISOString();
+                return $query->cursorPaginate($perPage)->toArray() + ['server_time' => $watermark];
+            };
             $ownerId = AccountContext::currentOwnerId();
-            if ($ownerId === null || app()->runningUnitTests() || $search !== '' || $request->filled('cursor') || $perPage !== 50) {
-                return response()->json($query->cursorPaginate($perPage));
+            if ($ownerId === null || app()->runningUnitTests() || $search !== '' || $request->filled('cursor') || $perPage !== 50
+                || $request->boolean('refresh')) {
+                return response()->json($load());
             }
 
-            $payload = InboxResponseCache::remember($ownerId, 'thread:'.$conversation->id, fn () => $query->cursorPaginate($perPage)->toArray());
-
-            return response()->json($payload);
+            return response()->json(InboxResponseCache::remember($ownerId, 'thread:'.$conversation->id, $load));
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -88,7 +91,7 @@ class MessageController extends Controller
                 $startedAt = $finishedAt;
             };
             try {
-                $message = $this->messaging->send($conversation, $request->validated(), $request->user()->id, recordStage: $record);
+                $message = $this->messaging->send($conversation, $request->validated(), $request->user()->id, recordStage: $record, queued: true);
             } catch (MessagingException $e) {
                 \App\Support\BackendExceptionLog::write($e, __METHOD__);
                 return response()->json([
@@ -97,7 +100,7 @@ class MessageController extends Controller
                 ], $e->status)->header('Server-Timing', implode(', ', $timings));
             }
 
-            return response()->json($message, $message->wasRecentlyCreated ? 201 : 200)
+            return response()->json($message, $message->status === 'queued' ? 202 : ($message->wasRecentlyCreated ? 201 : 200))
                 ->header('Server-Timing', implode(', ', $timings));
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);

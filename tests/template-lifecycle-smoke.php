@@ -1,0 +1,179 @@
+<?php
+
+use App\Models\MessageTemplate;
+use App\Services\MetaCloudApiService;
+use App\Services\TemplateApprovalPayload;
+use App\Services\TemplateSendBuilder;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
+
+require __DIR__.'/api-integration-smoke.php';
+
+$approval = new TemplateApprovalPayload;
+$build = fn (array $overrides = []) => $approval->build(new MessageTemplate($overrides + [
+    'name' => 'template_regression', 'language' => 'en_US', 'category' => 'UTILITY', 'body_text' => 'Your order is ready.',
+]));
+$invalid = function (array $overrides, string $field) use ($build): void {
+    try {
+        $build($overrides);
+        check(false, "Invalid template accepted: {$field}");
+    } catch (ValidationException $failure) {
+        check(isset($failure->errors()[$field]), "Missing validation at {$field}");
+    }
+};
+
+check($build()['components'] === [['type' => 'BODY', 'text' => 'Your order is ready.']], 'Plain body has unexpected fields.');
+$positionals = $build([
+    'body_text' => 'Hello {{1}}, order {{2}} is ready.', 'header_type' => 'TEXT', 'header_content' => 'Store {{1}}',
+    'sample_values' => [2 => 'A123', 1 => 'Aditi', '_header' => [1 => 'North']],
+]);
+check($positionals['parameter_format'] === 'POSITIONAL' && $positionals['components'][1]['example'] === ['body_text' => [['Aditi', 'A123']]]
+    && $positionals['components'][0]['example'] === ['header_text' => ['North']], 'Incorrect positional examples.');
+$named = [
+    'category' => 'MARKETING', 'body_text' => 'Hello {{customer}}, claim {{offer}} today.',
+    'header_type' => 'TEXT', 'header_content' => 'Shop {{store}}',
+    'sample_values' => ['offer' => '15% off', 'customer' => 'Aditi', '_header' => ['store' => 'North']],
+    'buttons' => [
+        'Later',
+        ['type' => 'URL', 'text' => 'Shop', 'url' => 'https://example.test/shop'],
+        ['type' => 'URL', 'text' => 'Claim', 'url' => 'https://example.test/deals/{{1}}', 'example' => ['https://example.test/deals/abc']],
+        ['type' => 'PHONE_NUMBER', 'text' => 'Call', 'phone_number' => '+14155550123'],
+        ['type' => 'COPY_CODE', 'example' => ['SAVE15']],
+    ],
+];
+$namedPayload = $build($named);
+check($namedPayload['parameter_format'] === 'NAMED'
+    && $namedPayload['components'][0]['example'] === ['header_text_named_params' => [['param_name' => 'store', 'example' => 'North']]]
+    && $namedPayload['components'][1]['example'] === ['body_text_named_params' => [
+        ['param_name' => 'customer', 'example' => 'Aditi'], ['param_name' => 'offer', 'example' => '15% off'],
+    ]], 'Incorrect named examples.');
+check($namedPayload['components'][2]['buttons'] === [
+    ['type' => 'QUICK_REPLY', 'text' => 'Later'], $named['buttons'][1], $named['buttons'][2], $named['buttons'][3], $named['buttons'][4],
+], 'Structured buttons changed.');
+check($build(['header_type' => 'TEXT', 'header_content' => 'Store update'])['components'][0] === [
+    'type' => 'HEADER', 'format' => 'TEXT', 'text' => 'Store update',
+], 'Static header has unexpected fields.');
+foreach (['IMAGE', 'VIDEO', 'DOCUMENT'] as $type) {
+    check($build(['header_type' => $type, 'header_handle' => '4::mock_approval_handle'])['components'][0] === [
+        'type' => 'HEADER', 'format' => $type, 'example' => ['header_handle' => ['4::mock_approval_handle']],
+    ], 'Media approval payload mismatch.');
+}
+$auth = [
+    'category' => 'AUTHENTICATION', 'body_text' => null,
+    'sample_values' => ['_authentication' => ['add_security_recommendation' => true, 'code_expiration_minutes' => 5]],
+    'buttons' => [['type' => 'OTP', 'otp_type' => 'COPY_CODE', 'text' => 'Copy Code']],
+];
+check($build($auth)['components'] === [
+    ['type' => 'BODY', 'add_security_recommendation' => true],
+    ['type' => 'FOOTER', 'code_expiration_minutes' => 5],
+    ['type' => 'BUTTONS', 'buttons' => $auth['buttons']],
+], 'Authentication approval payload mismatch.');
+$otpSend = (new TemplateSendBuilder)->components(new MessageTemplate($auth), ['body' => ['325710']]);
+check($otpSend[0]['parameters'] === [['type' => 'text', 'text' => '325710']]
+    && $otpSend[1]['sub_type'] === 'url' && $otpSend[1]['parameters'][0]['text'] === '325710', 'OTP send did not reuse the code.');
+$invalid(['body_text' => 'Hello {{1}}, your order is ready.'], 'sample_values.1');
+$invalid(['body_text' => 'Hello {{2}}, your order is ready.'], 'body_text');
+$invalid(['body_text' => 'Hello {{person}}, your order is ready.', 'header_type' => 'TEXT', 'header_content' => 'Store {{1}}'], 'body_text');
+$invalid(['body_text' => 'Hello {{{1}}}, your order is ready.', 'sample_values' => [1 => 'Aditi']], 'body_text');
+$invalid(['footer_text' => 'Reference {{1}}'], 'footer_text');
+$invalid(['header_type' => 'IMAGE', 'header_handle' => '123456789'], 'header_data.handle');
+$invalid(['buttons' => [['type' => 'COPY_CODE', 'example' => ['SAVE']]]], 'buttons.0');
+$invalid(['buttons' => [['type' => 'URL', 'text' => 'View', 'url' => 'https://example.test/{{1}}']]], 'buttons.0.example');
+
+$app->instance(MetaCloudApiService::class, new MetaCloudApiService);
+$remoteItem = ['id' => '987654321', 'status' => 'APPROVED'] + $namedPayload;
+$posted = [];
+Http::fake(function (Request $request) use (&$posted, $remoteItem) {
+    if (! str_contains($request->url(), '/message_templates')) {
+        return null;
+    }
+    if ($request->method() === 'GET') {
+        return Http::response(['data' => [$remoteItem]]);
+    }
+    $posted[] = $request->data();
+    if ($request['name'] === 'failed_template') {
+        return Http::response(['error' => [
+            'message' => 'Invalid parameter access_token=secret-token',
+            'code' => 100, 'error_subcode' => 2388043, 'error_user_msg' => 'Provide a valid example.', 'fbtrace_id' => 'trace-fixture',
+        ]], 400);
+    }
+    return Http::response(['id' => $request['name'] === 'authentication_regression' ? '987654322' : $remoteItem['id'], 'status' => 'PENDING']);
+});
+
+$path = '/api/app/whatsapp/templates';
+$draft = ['name' => $namedPayload['name'], 'category' => 'MARKETING', 'language' => 'en_US',
+    'body_text' => $named['body_text'], 'buttons' => $named['buttons'], 'sample_values' => array_diff_key($named['sample_values'], ['_header' => true]),
+    'header_data' => ['type' => 'TEXT', 'text' => $named['header_content'], 'samples' => $named['sample_values']['_header']],
+];
+$created = $visit($a, 'POST', $path, $draft);
+check($created->getStatusCode() === 201, 'Draft creation failed: '.$created->getContent());
+$id = $json($created)['id'];
+check($visit($a, 'POST', $path, $draft)->getStatusCode() === 422, 'Duplicate language variant allowed.');
+check($visit($a, 'POST', $path, ['language' => 'hi'] + $draft)->getStatusCode() === 201, 'Other language variant rejected.');
+check($visit($b, 'POST', $path, $draft)->getStatusCode() === 201, 'Other workspace rejected.');
+check($visit($b, 'POST', "{$path}/{$id}/submit")->getStatusCode() === 404, 'Cross-workspace submission permitted.');
+$submitted = $visit($a, 'POST', "{$path}/{$id}/submit");
+check($submitted->getStatusCode() === 200 && $json($submitted)['status'] === 'PENDING', 'Submission failed: '.$submitted->getContent());
+check(count($posted) === 1 && $posted[0] === $namedPayload, 'Exact outgoing Meta JSON differs.');
+check($visit($a, 'POST', "{$path}/{$id}/submit")->getStatusCode() === 422 && count($posted) === 1, 'Repeat submission reached Meta.');
+
+$bad = $visit($a, 'POST', $path, ['name' => 'failed_template'] + $draft);
+$badId = $json($bad)['id'];
+$failure = $visit($a, 'POST', "{$path}/{$badId}/submit");
+$error = $json($failure);
+check($failure->getStatusCode() === 422 && ($error['meta_error']['subcode'] ?? null) === 2388043
+    && $error['message'] === 'Provide a valid example.' && ! str_contains($failure->getContent(), 'secret-token'), 'Meta error detail or redaction failed.');
+check(MessageTemplate::withoutGlobalScopes()->findOrFail($badId)->status === 'DRAFT', 'Rejected request advanced draft status.');
+check($visit($a, 'POST', "{$path}/sync")->getStatusCode() === 200, 'Template sync failed.');
+$synced = MessageTemplate::withoutGlobalScopes()->findOrFail($id);
+check($synced->status === 'APPROVED' && $synced->buttons === $namedPayload['components'][2]['buttons']
+    && $synced->sample_values['_header'] === ['store' => 'North']
+    && $synced->sample_values['customer'] === 'Aditi', 'Sync lost named samples, status, or structured buttons.');
+
+$authDraft = $visit($a, 'POST', $path, [
+    'name' => 'authentication_regression', 'language' => 'en_US', 'category' => 'AUTHENTICATION',
+    'authentication' => $auth['sample_values']['_authentication'], 'buttons' => $auth['buttons'],
+]);
+check($authDraft->getStatusCode() === 201 && str_contains($json($authDraft)['body_text'], '{{1}}'), 'Authentication draft creation failed.');
+$authId = $json($authDraft)['id'];
+check($visit($a, 'POST', "{$path}/{$authId}/submit")->getStatusCode() === 200
+    && $posted[array_key_last($posted)]['components'] === $build($auth)['components'], 'Authentication approval payload changed during submission.');
+
+$broadcast = $app->make(App\Services\BroadcastService::class);
+$contact = new App\Models\Contact(['name' => 'Aditi']);
+$broadcastParams = $broadcast->templateVariables($synced, $contact, ['body' => [
+    'customer' => ['source' => 'field', 'value' => 'name'],
+    'offer' => ['source' => 'static', 'value' => '15% off'],
+]]);
+check($broadcastParams === ['customer' => 'Aditi', 'offer' => '15% off'], 'Broadcast personalization lost named parameters.');
+$sendComponents = (new TemplateSendBuilder)->components($synced, [
+    'body' => $broadcastParams, 'header_text' => 'North', 'button_params' => [2 => 'abc', 4 => 'SAVE15'],
+]);
+check($sendComponents[0]['parameters'] === [['type' => 'text', 'text' => 'North', 'parameter_name' => 'store']]
+    && $sendComponents[1]['parameters'] === [
+        ['type' => 'text', 'text' => 'Aditi', 'parameter_name' => 'customer'],
+        ['type' => 'text', 'text' => '15% off', 'parameter_name' => 'offer'],
+    ] && $sendComponents[2]['index'] === '2' && $sendComponents[3]['index'] === '4', 'Approved send components lost parameter names or positions.');
+
+config(['services.whatsapp.app_id' => '4321']);
+$mediaRequests = [];
+Http::fake(function (Request $request) use (&$mediaRequests) {
+    if (str_contains($request->url(), '/4321/uploads?')) {
+        $mediaRequests[] = 'start';
+        check(str_contains($request->url(), 'file_type=image%2Fpng'), 'Approval upload did not send the validated MIME type.');
+        return Http::response(['id' => 'upload:dGVzdA==?sig=mock_signature']);
+    }
+    if (str_contains($request->url(), '/upload:dGVzdA==?sig=mock_signature')) {
+        $mediaRequests[] = 'upload';
+        check($request->hasHeader('file_offset', '0') && $request->hasHeader('Authorization', 'OAuth fixture-only'), 'Incorrect resumable upload headers.');
+        return Http::response(['h' => '4::mock_approval_handle']);
+    }
+    return null;
+});
+$sampleFile = Illuminate\Http\UploadedFile::fake()->image('approval.png', 5, 5);
+$handle = $app->make(MetaCloudApiService::class)->uploadTemplateHeader($senderA, $sampleFile);
+check($handle === '4::mock_approval_handle' && $mediaRequests === ['start', 'upload'], 'Resumable approval upload failed.');
+
+echo "Template approval and lifecycle smoke passed.\n";
+

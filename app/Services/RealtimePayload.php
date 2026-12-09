@@ -14,9 +14,12 @@ class RealtimePayload
         try {
             $message->loadMissing([
                 'replyTo:id,content_text,sender_type,content_type,filename',
-                'template:name,body_text',
+                'template:id,owner_id,name,language,body_text',
                 'reactions:id,message_id,actor_type,actor_id,emoji,created_at',
             ]);
+            if ($message->template && (int) $message->template->owner_id !== (int) $message->owner_id) {
+                $message->setRelation('template', null);
+            }
             $message->reactions->each(fn ($reaction) => $reaction->setAttribute('conversation_id', $message->conversation_id));
 
             return $message->toArray();

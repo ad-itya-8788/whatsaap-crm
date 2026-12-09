@@ -18,12 +18,14 @@ use App\Models\WhatsappConfig;
 use App\Services\MessagingService;
 use App\Services\MetaCloudApiService;
 use App\Services\TemplateHeaderMediaService;
+use App\Services\TemplateApprovalPayload;
+use App\Services\TemplateSendBuilder;
 use App\Services\TemplateLifecycleService;
 use App\Support\AccountContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -41,14 +43,109 @@ class TemplateController extends Controller
     ) {}
 
     // Workspace ke WhatsApp templates fetch karta hai.
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         try {
-            return response()->json(MessageTemplate::orderByDesc('updated_at')->get());
+            $query = MessageTemplate::query();
+            if ($request->boolean('approved_only')) {
+                $query->approved();
+            }
+            if (! $request->filled('per_page')) {
+                return response()->json($query->latest('updated_at')->orderByDesc('id')->get());
+            }
+
+            $input = $request->validate([
+                'per_page' => ['required', 'integer', 'between:1,100'],
+                'search' => ['nullable', 'string', 'max:255'],
+                'category' => ['nullable', 'string', 'max:50'],
+                'language' => ['nullable', 'string', 'max:16'],
+                'status' => ['nullable', 'string', 'max:50'],
+            ]);
+            $meta = [];
+            if (! $request->filled('cursor') && ! $request->boolean('approved_only')) {
+                $facets = (clone $query)->select('status', 'language', 'category')
+                    ->selectRaw('COUNT(*) as total')->groupBy('status', 'language', 'category')->get();
+                $meta = [
+                    'summary' => $this->templateCounts($facets),
+                    'languages' => $facets->pluck('language')->filter()->unique()->values(),
+                    'categories' => $facets->pluck('category')->filter()->unique()->values(),
+                ];
+            }
+
+            if (filled($input['search'] ?? null)) {
+                $term = '%'.$this->escapeLike($input['search']).'%';
+                $query->where(fn ($rows) => $rows->whereRaw("name LIKE ? ESCAPE '!'", [$term])
+                    ->orWhereRaw("body_text LIKE ? ESCAPE '!'", [$term]));
+            }
+            foreach (['category', 'language'] as $field) {
+                if (filled($input[$field] ?? null)) {
+                    $query->where($field, $input[$field]);
+                }
+            }
+            if ($meta) {
+                $meta['tabs'] = $this->templateCounts((clone $query)->select('status')
+                    ->selectRaw('COUNT(*) as total')->groupBy('status')->get());
+            }
+            if ($status = $input['status'] ?? null) {
+                $query->whereIn('status', match ($status) {
+                    'PENDING' => self::PENDING_STATUSES,
+                    'REJECTED' => self::REJECTED_STATUSES,
+                    default => [$status],
+                });
+            }
+
+            return response()->json($query->latest('updated_at')->orderByDesc('id')
+                ->cursorPaginate($input['per_page'])->toArray() + ['facets' => $meta]);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    private const PENDING_STATUSES = ['PENDING', 'IN_REVIEW', 'PENDING_REVIEW', 'PENDING_DELETION', 'PENDING_DELETE'];
+    private const REJECTED_STATUSES = ['REJECTED', 'DISAPPROVED'];
+
+    private function escapeLike(string $value): string
+    {
+        return strtr($value, ['!' => '!!', '%' => '!%', '_' => '!_']);
+    }
+
+    private function templateCounts(iterable $rows): array
+    {
+        $counts = ['total' => 0, 'approved' => 0, 'pending' => 0, 'rejected' => 0];
+        foreach ($rows as $row) {
+            $counts['total'] += (int) $row->total;
+            $group = match (true) {
+                $row->status === 'APPROVED' => 'approved',
+                in_array($row->status, self::PENDING_STATUSES, true) => 'pending',
+                in_array($row->status, self::REJECTED_STATUSES, true) => 'rejected',
+                default => null,
+            };
+            if ($group) {
+                $counts[$group] += (int) $row->total;
+            }
+        }
+
+        return $counts;
+    }
+
+    public function show(Request $request, MessageTemplate $message_template): JsonResponse
+    {
+        $payload = $message_template->toArray();
+        if ($request->boolean('revision')) {
+            $base = preg_replace('/_v\d+$/', '', $message_template->name) ?: 'template';
+            $prefix = rtrim(substr($base, 0, 247), '_');
+            $names = MessageTemplate::query()->whereRaw("name LIKE ? ESCAPE '!'", [$this->escapeLike($prefix).'%'])
+                ->pluck('name')->mapWithKeys(fn ($name) => [strtolower($name) => true]);
+            $version = 2;
+            do {
+                $suffix = '_v'.$version++;
+                $candidate = substr($base, 0, 255 - strlen($suffix)).$suffix;
+            } while ($names->has(strtolower($candidate)));
+            $payload['revision_name'] = $candidate;
+        }
+
+        return response()->json($payload);
     }
 
     // Template bhejne ke liye contacts fetch karta hai.
@@ -77,6 +174,12 @@ class TemplateController extends Controller
 
             try {
                 $handle = $this->meta->uploadTemplateHeader($config, $request->file('file'));
+            } catch (MetaApiException $failure) {
+                $details = $failure->templateError();
+                return response()->json([
+                    'message' => $details['user_message'] ?? $details['message'] ?? 'Meta could not upload the approval sample.',
+                    'meta_error' => $details,
+                ], 422);
             } catch (\RuntimeException $e) {
                 \App\Support\BackendExceptionLog::write($e, __METHOD__);
                 return response()->json(['message' => $e->getMessage()], 422);
@@ -197,9 +300,8 @@ class TemplateController extends Controller
     public function store(StoreTemplateRequest $request): JsonResponse
     {
         try {
-            $data = $request->validated();
+            $data = $request->attributesForTemplate($request->validated());
             $data['status'] = 'DRAFT';
-            $this->mapHeader($data);
 
             return response()->json(MessageTemplate::create($data), 201);
         } catch (\Throwable $unexpectedError) {
@@ -212,12 +314,11 @@ class TemplateController extends Controller
     public function update(StoreTemplateRequest $request, MessageTemplate $message_template): JsonResponse
     {
         try {
-            if ($this->isApproved($message_template)) {
-                return response()->json(['message' => 'Approved templates cannot be edited locally. Sync or create a new version in Meta.'], 422);
+            if ($message_template->meta_template_id || $this->isApproved($message_template) || $message_template->status === 'PENDING') {
+                return response()->json(['message' => 'This template is managed by Meta. Create a revision to make changes.'], 422);
             }
 
-            $data = $request->validated();
-            $this->mapHeader($data);
+            $data = $request->attributesForTemplate($request->validated());
             $message_template->update($data);
 
             return response()->json($message_template);
@@ -251,40 +352,60 @@ class TemplateController extends Controller
     }
 
     // Template ko Meta approval ke liye submit karta hai.
-    public function submit(MessageTemplate $message_template): JsonResponse
+    public function submit(MessageTemplate $message_template, TemplateApprovalPayload $approval): JsonResponse
     {
+        $lock = Cache::lock('template:submit:'.$message_template->owner_id.':'.$message_template->id, 120);
+        if (! $lock->get()) {
+            return response()->json(['message' => 'This template is already being submitted.'], 409);
+        }
+
         try {
-            $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
+            $message_template->refresh();
+            if ($message_template->meta_template_id || ! in_array($message_template->status, ['DRAFT', 'REJECTED'], true)) {
+                return response()->json(['message' => 'This template already has a Meta submission. Sync its status or create a revision.'], 422);
+            }
+            $payload = $approval->build($message_template);
+            $config = WhatsappConfig::query()->latest('id')->first();
             if (! $config || ! $config->waba_id || ! $config->access_token || $config->status !== 'connected') {
                 return response()->json(['message' => 'Connect WhatsApp with a WABA ID before submitting templates.'], 422);
             }
 
             try {
-                $response = $this->meta->createTemplate($config, $this->metaPayload($message_template));
-            } catch (\Throwable $e) {
-                \App\Support\BackendExceptionLog::write($e, __METHOD__);
-                $error = $e instanceof MetaApiException ? $e->getMessage() : 'WhatsApp could not submit the template.';
-                $message_template->update([
-                    'submission_error' => $error,
-                    'last_submitted_at' => now(),
-                ]);
+                $response = $this->meta->createTemplate($config, $payload);
+                if (! is_scalar($response['id'] ?? null) || ! ctype_digit((string) $response['id'])) {
+                    throw new MetaApiException('Meta did not confirm creation. Sync templates before retrying.', 502, true);
+                }
+            } catch (MetaApiException $failure) {
+                $details = $failure->templateError();
+                $error = $details['user_message'] ?: ($details['details'] ?: ($details['message'] ?: 'Meta could not submit the template.'));
+                if ($message_template->mediaHeaderType() && preg_match('/handle|media|upload|expired/i', $error)) {
+                    $error .= ' Upload a fresh approval sample for the header and save the draft before retrying.';
+                }
+                $message_template->update(['submission_error' => $error, 'last_submitted_at' => now()]);
+                \Illuminate\Support\Facades\Log::warning('whatsapp.template_submit_failed', [
+                    'template_id' => $message_template->id, 'owner_id' => $message_template->owner_id,
+                ] + $details);
 
-                return response()->json(['message' => $error], 422);
+                return response()->json(['message' => $error, 'meta_error' => $details], $failure->acceptanceUnknown ? 502 : 422);
+            } catch (\Illuminate\Http\Client\ConnectionException $failure) {
+                \App\Support\BackendExceptionLog::write($failure, __METHOD__);
+                $error = 'The submission could not be confirmed. Sync templates before retrying.';
+                $message_template->update(['submission_error' => $error, 'last_submitted_at' => now()]);
+                return response()->json(['message' => $error], 502);
             }
 
             $status = TemplateLifecycleService::status($response['status'] ?? '') ?? 'PENDING';
             $message_template->update([
-                'meta_template_id' => $response['id'] ?? $message_template->meta_template_id,
+                'meta_template_id' => (string) $response['id'],
                 'status' => $status,
                 'submission_error' => null,
-                'rejection_reason' => null,
+                'rejection_reason' => $status === 'REJECTED' ? 'Meta rejected the submission. Sync to check the rejection reason.' : null,
                 'last_submitted_at' => now(),
             ]);
 
             return response()->json($message_template);
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
+        } finally {
+            $lock->release();
         }
     }
 
@@ -297,25 +418,22 @@ class TemplateController extends Controller
                 return response()->json(['message' => 'WhatsApp is not configured with a WABA ID.'], 422);
             }
 
+            $lock = Cache::lock('template-sync:'.$config->owner_id.':'.$config->id, 900);
+            if (! $lock->get()) {
+                return response()->json(['message' => 'Templates are already syncing. Try again after the current sync finishes.'], 409);
+            }
+
             try {
                 $items = $this->meta->fetchTemplates($config);
+                $count = $this->lifecycle->syncRemoteItems($config, $items);
             } catch (\Throwable $e) {
                 \App\Support\BackendExceptionLog::write($e, __METHOD__);
                 return response()->json([
-                    'message' => $e instanceof MetaApiException ? $e->getMessage() : 'WhatsApp could not load templates.',
+                    'message' => $e instanceof MetaApiException ? ($e->templateError()['message'] ?: 'WhatsApp could not load templates.') : 'WhatsApp could not load templates.',
                 ], 422);
+            } finally {
+                $lock->release();
             }
-
-            $count = DB::transaction(function () use ($config, $items) {
-                $count = 0;
-                foreach ($items as $item) {
-                    if ($this->lifecycle->syncRemoteItem($config, $item)) {
-                        $count++;
-                    }
-                }
-
-                return $count;
-            });
 
             return response()->json(['ok' => true, 'count' => $count]);
         } catch (\Throwable $unexpectedError) {
@@ -342,7 +460,7 @@ class TemplateController extends Controller
             try {
                 $message = $this->messaging->send($conversation, [
                     'content_type' => 'template',
-                    'content_text' => $this->renderTemplateBody((string) $message_template->body_text, $variables),
+                    'content_text' => TemplateSendBuilder::renderText($message_template->body_text, $variables),
                     'template_name' => $message_template->name,
                     'template_language' => $message_template->language,
                     'template_params' => $variables,
@@ -353,7 +471,7 @@ class TemplateController extends Controller
                     'header_media_url' => $request->validated('header_media_url'),
                     'header_filename' => $request->validated('header_filename'),
                     'idempotency_key' => $request->validated('idempotency_key'),
-                ], $request->user()->id, $message_template);
+                ], $request->user()->id, $message_template, queued: true);
             } catch (MessagingException $e) {
                 \App\Support\BackendExceptionLog::write($e, __METHOD__);
                 return response()->json([
@@ -362,7 +480,7 @@ class TemplateController extends Controller
                 ], $e->status);
             }
 
-            return response()->json($message, $message->wasRecentlyCreated ? 201 : 200);
+            return response()->json($message, $message->status === 'queued' ? 202 : ($message->wasRecentlyCreated ? 201 : 200));
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -380,92 +498,4 @@ class TemplateController extends Controller
         }
     }
 
-    // Template body mein variables ke values lagata hai.
-    private function renderTemplateBody(string $body, array $variables): string
-    {
-        try {
-            $isList = array_is_list($variables);
-
-            return preg_replace_callback('/\{\{\s*(\d+)\s*\}\}/', function (array $matches) use ($variables, $isList): string {
-                try {
-                    $number = (int) $matches[1];
-                    $key = $isList ? $number - 1 : $number;
-
-                    return array_key_exists($key, $variables)
-                        ? (string) $variables[$key]
-                        : $matches[0];
-                } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-                    throw $unexpectedError;
-                }
-            }, $body);
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
-
-    // Header details ko template components mein map karta hai.
-    private function mapHeader(array &$data): void
-    {
-        try {
-            if (array_key_exists('header_data', $data)) {
-                $header = $data['header_data'];
-                $data['header_type'] = $header['type'] ?? null;
-                $data['header_content'] = $header['text'] ?? null;
-                $data['header_handle'] = $header['handle'] ?? null;
-                unset($data['header_data']);
-            }
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
-
-    // Meta request ke liye template payload banata hai.
-    private function metaPayload(MessageTemplate $template): array
-    {
-        try {
-            $body = ['type' => 'BODY', 'text' => $template->body_text];
-            if (! empty($template->sample_values)) {
-                $body['example'] = ['body_text' => array_values($template->sample_values)];
-            }
-            $components = [$body];
-
-            if ($template->header_type) {
-                $header = [
-                    'type' => 'HEADER',
-                    'format' => strtoupper($template->header_type),
-                ];
-                if (strtoupper($template->header_type) === 'TEXT') {
-                    $header['text'] = $template->header_content;
-                } elseif ($template->header_handle) {
-                    $header['example'] = ['header_handle' => [$template->header_handle]];
-                }
-                $components[] = $header;
-            }
-            if ($template->footer_text) {
-                $components[] = ['type' => 'FOOTER', 'text' => $template->footer_text];
-            }
-            if (! empty($template->buttons)) {
-                $components[] = [
-                    'type' => 'BUTTONS',
-                    'buttons' => array_map(
-                        fn ($text) => ['type' => 'QUICK_REPLY', 'text' => $text],
-                        array_values($template->buttons),
-                    ),
-                ];
-            }
-
-            return [
-                'name' => $template->name,
-                'category' => $template->category,
-                'language' => $template->language,
-                'components' => $components,
-            ];
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
 }

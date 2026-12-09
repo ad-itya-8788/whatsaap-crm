@@ -31,6 +31,7 @@ export default function TemplateCard({
   const menuRef = useRef(null)
   const status = String(template?.approval_status || template?.status || 'PENDING').toUpperCase()
   const approved = status === 'APPROVED'
+  const remoteManaged = approved || status === 'PENDING' || Boolean(template?.meta_template_id)
   const mediaType = templateMediaType(template)
   const isBusy = Boolean(busy)
   const category = String(template.category || 'UTILITY').toUpperCase()
@@ -93,12 +94,12 @@ export default function TemplateCard({
                   <Icon name="edit" size={14} /> {template.header_media_configured ? 'Change header media' : 'Set up header media'}
                 </button>
               )}
-              {permissions.create && approved && (
+              {permissions.create && remoteManaged && (
                 <button type="button" role="menuitem" disabled={isBusy} onClick={() => act(() => onRevision(template))}>
                   <Icon name="copy" size={14} /> Create revision
                 </button>
               )}
-              {!approved && (
+              {!remoteManaged && (
                 <>
                   {permissions.manage && <button type="button" role="menuitem" disabled={busy === `submit-${template.id}`} onClick={() => act(() => onSubmit(template))}>
                     <Icon name="send" size={14} /> Submit to Meta

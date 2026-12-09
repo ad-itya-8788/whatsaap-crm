@@ -30,6 +30,9 @@ class RealtimeBroadcaster
     public function messageCreated(Message $message, ?float $webhookReceivedAt = null, ?Conversation $conversation = null): bool
     {
         try {
+            if ($this->pollingOnly((int) $message->owner_id)) {
+                return true;
+            }
             // The message-created observer may have loaded the conversation before the inbox update.
             $conversation ??= $message->conversation()->firstOrFail();
             return $this->dispatch(new MessageCreated(
@@ -49,6 +52,9 @@ class RealtimeBroadcaster
     public function messageUpdated(Message $message): void
     {
         try {
+            if ($this->pollingOnly((int) $message->owner_id)) {
+                return;
+            }
             $fresh = $message->fresh() ?: $message;
             $conversation = $this->conversationFor($fresh);
             $this->dispatch(new MessageUpdated(
@@ -65,6 +71,9 @@ class RealtimeBroadcaster
     public function messageStatusChanged(Message $message): void
     {
         try {
+            if ($this->pollingOnly((int) $message->owner_id)) {
+                return;
+            }
             $fresh = $message->fresh() ?: $message;
             $conversation = $this->conversationFor($fresh);
             $this->dispatch(new MessageStatusChanged(
@@ -81,6 +90,9 @@ class RealtimeBroadcaster
     public function messageDeleted(Message $message, Conversation $conversation): void
     {
         try {
+            if ($this->pollingOnly((int) $conversation->owner_id)) {
+                return;
+            }
             $this->dispatch(new MessageDeleted(
                 (int) $conversation->owner_id,
                 (int) $message->conversation_id,
@@ -97,6 +109,9 @@ class RealtimeBroadcaster
     public function conversationUpdated(Conversation $conversation, array $extraRecipients = []): void
     {
         try {
+            if ($this->pollingOnly((int) $conversation->owner_id)) {
+                return;
+            }
             $recipients = $this->recipients($conversation);
             $this->dispatch(new ConversationUpdated(
                 (int) $conversation->owner_id,
@@ -262,5 +277,18 @@ class RealtimeBroadcaster
 
             return false;
         }
+    }
+
+    private function pollingOnly(int $ownerId): bool
+    {
+        if (! in_array(config('broadcasting.default'), [null, 'null'], true)) {
+            return false;
+        }
+
+        if ($ownerId > 0 && ! app()->runningUnitTests()) {
+            InboxResponseCache::invalidate($ownerId);
+        }
+
+        return true;
     }
 }

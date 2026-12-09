@@ -17,6 +17,9 @@ export default function ApiIntegrationPage() {
         <Link className="button button-sm button-ghost api-workbench-back" href="/settings?tab=api">
           <Icon name="back" size={16} /> Back to API settings
         </Link>
+        <Link className="button button-sm button-secondary api-enquiry-shortcut" href="/settings/admin-enquiry-form">
+          <Icon name="inbox" size={15} /> Test Enquiry Form
+        </Link>
         <ApiKeysPanel guideOnly initialKeyId={params.get('key') || ''} canManage={user?.role === 'owner'}
           canTest={hasPermission(user, 'settings', 'manage')} canEditMedia={hasPermission(user, 'templates', 'edit')}
           canRotateKey={hasPermission(user, 'settings', 'edit')} />

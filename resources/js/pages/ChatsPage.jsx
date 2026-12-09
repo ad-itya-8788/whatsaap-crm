@@ -23,9 +23,9 @@ import { fileType, hasWhatsApp, isIncoming, mediaItem, messageText } from '../co
 import { subscribeToRealtime } from '../lib/realtime.js'
 import {
   applyInboxRealtimeEvent,
-  conversationMatchesFilters,
   conversationVisibleToUser,
   getInboxMessages,
+  forgetInboxMessages,
   getInboxSnapshot,
   isInboxCacheFresh,
   mergeConversations,
@@ -75,6 +75,7 @@ function dispatchInboxChanged({ conversationId, messagesChanged = false } = {}) 
 const INBOX_FILTERS = ['all', 'waiting', 'unassigned', 'expiring', 'unread', 'open', 'pending', 'closed']
 const CONVERSATION_CACHE_TTL = 30_000
 const MESSAGE_CACHE_TTL = 5 * 60_000
+const INITIAL_INBOX_RECOVERY_WINDOW = 60_000
 const OPTIONS_CACHE_TTL = 10 * 60_000
 
 function inboxListKey(query, status, assignee) {
@@ -107,17 +108,18 @@ export default function ChatsPage() {
   const cachedInitialInboxMessages = initialSelectedId && !restoredUi.messageSearch
     ? getInboxMessages(inboxScope, initialSelectedId)
     : null
-  const cachedInitialMessages = initialSelectedId
-    ? getCachedApiResponse(`/api/app/conversations/${initialSelectedId}/messages`, {
-      params: { cursor: undefined, per_page: 50, search: restoredUi.messageSearch || undefined },
-    })
-    : null
-  const cachedConversations = getCachedApiResponse('/api/app/conversations', {
-    params: { search: initialQuery || undefined, status: initialStatusFilter, assigned: initialAssigneeFilter, per_page: 30, page: 1 },
-  })
-  const cachedAgents = getCachedApiResponse('/api/app/agents', { params: { assignment_picker: 1 } })
-  const cachedReplies = getCachedApiResponse('/api/app/quick-replies')
-  const cachedTags = getCachedApiResponse('/api/app/tags')
+  const initialMessageSearch = restoredUi.messageSearch || ''
+  const { cachedInitialMessages, cachedConversations, cachedAgents, cachedReplies, cachedTags } = useMemo(() => ({
+    cachedInitialMessages: initialSelectedId ? getCachedApiResponse(`/api/app/conversations/${initialSelectedId}/messages`, {
+      params: { cursor: undefined, per_page: 50, search: initialMessageSearch || undefined },
+    }) : null,
+    cachedConversations: getCachedApiResponse('/api/app/conversations', {
+      params: { search: initialQuery || undefined, status: initialStatusFilter, assigned: initialAssigneeFilter, per_page: 30, page: 1 },
+    }),
+    cachedAgents: getCachedApiResponse('/api/app/agents', { params: { assignment_picker: 1 } }),
+    cachedReplies: getCachedApiResponse('/api/app/quick-replies'),
+    cachedTags: getCachedApiResponse('/api/app/tags'),
+  }), [inboxScope, initialSelectedId, initialMessageSearch, initialQuery, initialStatusFilter, initialAssigneeFilter])
 
   const hasCachedConversationList = Boolean(cachedInboxList || cachedConversations)
   const cachedMessageData = cachedInitialInboxMessages
@@ -200,6 +202,8 @@ export default function ChatsPage() {
   const listRequestSeqRef = useRef(0)
   const listRealtimeChangesRef = useRef(null)
   const threadAbortRef = useRef(null)
+  const failedThreadRef = useRef(null)
+  const failedListRef = useRef(false)
   const outgoingRef = useRef(new Map())
   const outgoingScopeRef = useRef(inboxScope)
   outgoingScopeRef.current = inboxScope
@@ -213,6 +217,7 @@ export default function ChatsPage() {
     return () => {
       for (const [key, attempt] of attempts) {
         if (attempt.scope !== inboxScope) continue
+        attempt.controller?.abort()
         if (attempt.preview) URL.revokeObjectURL(attempt.preview)
         attempts.delete(key)
       }
@@ -247,8 +252,9 @@ export default function ChatsPage() {
   const debouncedQueryRef = useRef(debouncedQuery)
   const currentUserIdRef = useRef(user?.id)
   const messagesRef = useRef(messages)
-  const realtimeSinceRef = useRef(new Date(Date.now() - 60_000).toISOString())
-  const recoveryInFlightRef = useRef(false)
+  const realtimeSinceRef = useRef(inboxSnapshot?.realtimeSince ?? new Date(Date.now() - INITIAL_INBOX_RECOVERY_WINDOW).toISOString())
+  const recoveryInFlightRef = useRef(null)
+  const threadRealtimeChangesRef = useRef(null)
   const readRequestRef = useRef(null)
   const selectedUnreadRef = useRef(0)
   const messageSearchRef = useRef(debouncedMessageSearch)
@@ -300,7 +306,7 @@ export default function ChatsPage() {
       const attempt = active.get(message.idempotency_key)
       if (!attempt) {
         const stale = message.sender_type !== 'customer' && !message.message_id
-          && ['sending', 'pending', 'queued'].includes(message.status)
+          && ['sending', 'pending'].includes(message.status)
           && (message.error_title || statusCheckAt - Date.parse(message.created_at) >= 120_000)
         return stale ? { ...message, status: 'unconfirmed', error_details: message.error_details || 'Waiting for WhatsApp confirmation.' } : message
       }
@@ -327,7 +333,7 @@ export default function ChatsPage() {
   useEffect(() => {
     const oldestDeadline = messages.reduce((deadline, message) => {
       const expiry = Date.parse(message.created_at) + 120_000
-      return !message.message_id && ['sending', 'pending', 'queued'].includes(message.status) && expiry > statusCheckAt
+      return !message.message_id && ['sending', 'pending'].includes(message.status) && expiry > statusCheckAt
         ? Math.min(deadline, expiry) : deadline
     }, Infinity)
     if (!Number.isFinite(oldestDeadline)) return
@@ -353,6 +359,7 @@ export default function ChatsPage() {
     const controller = new AbortController()
     listAbortRef.current = controller
     const requestId = ++listRequestSeqRef.current
+    failedListRef.current = false
     const requestParams = {
       search: debouncedQuery || undefined,
       status: statusFilter,
@@ -434,7 +441,10 @@ export default function ChatsPage() {
       setListError('')
       return true
     } catch (requestError) {
-      if (!refreshInBackground && !controller.signal.aborted && requestError.code !== 'ERR_CANCELED') setListError(errorMessage(requestError, 'Unable to load conversations.'))
+      if (!controller.signal.aborted && requestId === listRequestSeqRef.current && requestError.code !== 'ERR_CANCELED') {
+        failedListRef.current = !requestError.response || requestError.response.status >= 500 || requestError.response.status === 429
+        if (!refreshInBackground) setListError(errorMessage(requestError, 'Unable to load conversations.'))
+      }
       return false
     } finally {
       if (listRealtimeChangesRef.current === realtimeChanges) listRealtimeChangesRef.current = null
@@ -445,6 +455,9 @@ export default function ChatsPage() {
       }
     }
   }, [debouncedQuery, statusFilter, assigneeFilter, inboxScope, user?.id])
+
+  const reloadConversationsRef = useRef(loadConversations)
+  reloadConversationsRef.current = loadConversations
 
   const loadOptions = useCallback(async (signal) => {
     const cachedOptions = getInboxSnapshot(inboxScope)?.options
@@ -493,14 +506,18 @@ export default function ChatsPage() {
   }, [toast])
 
   const loadMessages = useCallback(async (id, options = {}) => {
-    const { background = false, cursor = null, search = debouncedMessageSearch, markRead = false } = options
+    const { background = false, cursor = null, search = messageSearchRef.current, force = false } = options
     if (!id) return false
 
-    if (threadAbortRef.current && background) return false
+    if (threadAbortRef.current && (background || cursor)) return false
     threadAbortRef.current?.abort()
     const controller = new AbortController()
     threadAbortRef.current = controller
+    failedThreadRef.current = null
     const requestParams = { cursor: cursor || undefined, per_page: 50, search: search || undefined }
+    const removedDuringLoad = new Set()
+    const changesDuringLoad = { id, removed: removedDuringLoad, messages: [] }
+    threadRealtimeChangesRef.current = changesDuringLoad
     const cachedSnapshot = !cursor && !search ? getInboxMessages(inboxScope, id) : null
     const cached = cursor
       ? null
@@ -509,7 +526,7 @@ export default function ChatsPage() {
 
     if (!cursor && !background) {
       if (cachedSnapshot) {
-        setMessages(chronological(cachedSnapshot.messages))
+        setMessages(cachedSnapshot.messages)
         setMessageCursor(cachedSnapshot.cursor || { next: null, hasMore: false })
         messagesConversationRef.current = id
         hasLoadedMessagesRef.current = true
@@ -534,115 +551,70 @@ export default function ChatsPage() {
       scrollToBottomRef.current = Boolean(node && node.scrollHeight - node.scrollTop - node.clientHeight < 120)
     }
 
-    const markConversationRead = async (viewedMessages) => {
-      if (!markRead || document.visibilityState !== 'visible' || selectedIdRef.current !== id) return
-      const throughMessageId = newestViewedInboundId(viewedMessages, id)
-      if (!throughMessageId) return
-      try {
-        const { data } = await api.post(`/api/app/conversations/${id}/read`, { through_message_id: throughMessageId }, { signal: controller.signal })
-        dispatchInboxChanged({ conversationId: id })
-        setConversations((items) => items.map((item) => String(item.id) === String(id) ? { ...item, unread_count: data.unread_count } : item))
-      } catch (requestError) {
-        if (requestError.code !== 'ERR_CANCELED') toast.error(errorMessage(requestError, 'Unable to mark the conversation as read.'))
-      }
-    }
-
     try {
-      if (!cursor && !search && cachedSnapshot) {
-        if (!background && isInboxCacheFresh(cachedSnapshot, MESSAGE_CACHE_TTL)) {
-          await markConversationRead(cachedSnapshot.messages)
-          return true
-        }
-
-        const ids = cachedSnapshot.messages.map((message) => Number(message.id)).filter(Number.isFinite)
-        const since = new Date(cachedSnapshot.updatedAt).toISOString()
-        const oldestId = ids.length ? Math.min(...ids) : 0
-        const latestId = ids.length ? Math.max(...ids) : 0
-        let nextMessages = mergeMessageList(
-          getInboxMessages(inboxScope, id)?.messages || cachedSnapshot.messages,
-          messagesRef.current.filter((message) => String(message.conversation_id) === String(id)),
-        )
-        let messageCursor
-        do {
-          const { data } = await api.get('/api/app/realtime/sync', {
-            signal: controller.signal,
-            params: {
-              conversation_id: id,
-              after_id: latestId,
-              oldest_id: oldestId,
-              since,
-              message_cursor: messageCursor,
-              skip_conversations: true,
-            },
-          })
-          if (controller.signal.aborted || selectedIdRef.current !== id) return false
-          nextMessages = mergeMessageList(nextMessages, data.messages || [])
-          messageCursor = data.next_message_cursor || undefined
-        } while (messageCursor)
-
-        setMessages(nextMessages)
-        setInboxMessages(inboxScope, id, { messages: nextMessages, cursor: cachedSnapshot.cursor })
-        messagesConversationRef.current = id
-        hasLoadedMessagesRef.current = true
-        messagesCacheTrustedRef.current = true
-        loadedMessageSearchRef.current = ''
-        await markConversationRead(nextMessages)
-        return true
-      }
-
-      if (!cursor && !search && cached && cached.isFresh && !background) {
-        messagesCacheTrustedRef.current = true
-        setInboxMessages(inboxScope, id, {
-          messages: extractList(cached.data),
-          cursor: { next: cached.data?.next_cursor || null, hasMore: Boolean(cached.data?.next_cursor) },
-        })
-        await markConversationRead(extractList(cached.data))
-        return true
-      }
+      if (!force && !background && !cursor && !search && cachedSnapshot?.syncedThrough
+        && isInboxCacheFresh(cachedSnapshot, MESSAGE_CACHE_TTL)) return true
 
       const { data } = await api.get(`/api/app/conversations/${id}/messages`, {
-        params: requestParams,
+        params: { ...requestParams, refresh: force || background || undefined },
         signal: controller.signal,
+        cache: force || background ? false : undefined,
       })
       if (controller.signal.aborted || selectedIdRef.current !== id) return false
 
-      const batch = chronological(extractList(data))
+      const batch = removeMessages(chronological(extractList(data)), [...(cachedSnapshot?.deleted || []), ...removedDuringLoad])
       let nextMessages
       if (cursor) {
         nextMessages = mergeMessageList(messagesRef.current, batch)
-        setMessages(nextMessages)
       } else if (messagesConversationRef.current === id && loadedMessageSearchRef.current === search) {
-        nextMessages = mergeMessageList(messagesRef.current, batch)
-        setMessages(nextMessages)
+        // Replace the authoritative newest page while retaining older pages and rows
+        // received after the server took its snapshot.
+        const oldest = batch[0]?.id
+        const retained = oldest ? messagesRef.current.filter((row) => Number(row.id) < Number(oldest)) : []
+        nextMessages = mergeMessageList(retained, batch)
       } else {
         nextMessages = batch
-        setMessages(batch)
       }
 
+      const concurrent = changesDuringLoad.messages.filter((row) => !search || nextMessages.some((item) => item.id === row.id)
+        || [row.content_text, row.filename, row.template_name].some((value) => String(value || '').toLowerCase().includes(search.toLowerCase())))
+      nextMessages = removeMessages(mergeMessageList(nextMessages, concurrent), [...removedDuringLoad])
+      messagesRef.current = nextMessages
+      setMessages(nextMessages)
       messagesConversationRef.current = id
       hasLoadedMessagesRef.current = true
       messagesCacheTrustedRef.current = true
       loadedMessageSearchRef.current = search
-      const nextCursor = { next: data.next_cursor || null, hasMore: Boolean(data.next_cursor) }
-      if (!background || cursor) {
-        setMessageCursor(nextCursor)
-      }
+      const hasRetainedOlder = !cursor && Boolean(batch[0] && Number(nextMessages[0]?.id) < Number(batch[0].id))
+      const nextCursor = hasRetainedOlder && cachedSnapshot?.cursor ? cachedSnapshot.cursor
+        : { next: data.next_cursor || null, hasMore: Boolean(data.next_cursor) }
+      setMessageCursor(nextCursor)
       if (!search) {
         setInboxMessages(inboxScope, id, {
-          messages: cursor ? nextMessages : mergeMessageList(cachedSnapshot?.messages || [], batch),
-          cursor: cursor || !background
-            ? nextCursor
-            : cachedSnapshot?.cursor || { next: null, hasMore: false },
+          messages: nextMessages,
+          cursor: nextCursor,
+          syncedThrough: cursor ? undefined : data.server_time,
+          verified: !cursor,
         })
       }
 
-      await markConversationRead(nextMessages)
+      setThreadError('')
       return true
     } catch (requestError) {
       if (requestError?.name === 'CanceledError' || requestError?.code === 'ERR_CANCELED') return false
+      if (selectedIdRef.current !== id || controller.signal.aborted) return false
+      if ([403, 404].includes(requestError.response?.status)) {
+        setMessages([])
+        setMessageCursor({ next: null, hasMore: false })
+        forgetInboxMessages(inboxScope, id)
+      }
+      if (!requestError.response || requestError.response.status >= 500 || requestError.response.status === 429) {
+        failedThreadRef.current = { id, search }
+      }
       if (!background) setThreadError(errorMessage(requestError, 'Unable to load messages.'))
       return false
     } finally {
+      if (threadRealtimeChangesRef.current?.removed === removedDuringLoad) threadRealtimeChangesRef.current = null
       if (threadAbortRef.current === controller) {
         threadAbortRef.current = null
         setLoadingMessages(false)
@@ -650,20 +622,26 @@ export default function ChatsPage() {
         loadingOlderRef.current = false
       }
     }
-  }, [debouncedMessageSearch, inboxScope, toast])
+  }, [inboxScope, toast])
 
   const applyMessages = useCallback((incoming, existingOnly = false, forceScroll = false) => {
     const rows = Array.isArray(incoming) ? incoming : [incoming]
     const conversationId = rows[0]?.conversation_id
     if (!rows.length || (conversationId && String(conversationId) !== String(selectedIdRef.current))) return
 
+    const pending = threadRealtimeChangesRef.current
+    if (pending && String(pending.id) === String(conversationId)) {
+      pending.messages = mergeMessageList(pending.messages, rows)
+    }
     setMessages((current) => {
       if (conversationId && String(conversationId) !== String(selectedIdRef.current)) return current
-      const matching = existingOnly || messageSearchRef.current
-        ? rows.filter((row) => outgoingRef.current.has(row.idempotency_key)
-          || current.some((message) => String(message.id) === String(row.id)
-          || (row.idempotency_key && row.idempotency_key === message.idempotency_key))
-          || (!existingOnly && [row.content_text, row.filename, row.template_name].some((value) => String(value || '').toLowerCase().includes(messageSearchRef.current.toLowerCase()))))
+      const search = messageSearchRef.current.toLowerCase()
+      const currentIds = existingOnly || search ? new Set(current.map((row) => String(row.id))) : null
+      const currentKeys = currentIds ? new Set(current.map((row) => row.idempotency_key).filter(Boolean)) : null
+      const matching = currentIds
+        ? rows.filter((row) => outgoingRef.current.has(row.idempotency_key) || currentIds.has(String(row.id))
+          || currentKeys.has(row.idempotency_key)
+          || (!existingOnly && [row.content_text, row.filename, row.template_name].some((value) => String(value || '').toLowerCase().includes(search))))
         : rows
       const next = mergeMessageList(current, matching)
       if (next === current) return current
@@ -683,24 +661,24 @@ export default function ChatsPage() {
       changes?.set(id, { ...changes.get(id), ...row })
     })
     setConversations((current) => {
-      let next = current
-      rows.forEach((row) => {
-        if (!row?.id) return
+      const existing = new Map(current.map((row) => [String(row.id), row]))
+      const changes = new Map()
+      for (const row of rows) {
+        if (!row?.id) continue
         const id = String(row.id)
-        const previous = next.find((item) => String(item.id) === id)
+        const previous = changes.get(id) || existing.get(id)
+        if (previous?.updated_at && row.updated_at && Date.parse(previous.updated_at) > Date.parse(row.updated_at)) continue
         const stalePreview = preserveLatest && Date.parse(row.last_message_at) < Date.parse(previous?.last_message_at)
-        const update = stalePreview ? { ...row, last_message_at: previous.last_message_at, last_message_text: previous.last_message_text } : row
-        const merged = previous ? mergeConversations([previous], [update])[0] : update
-        const visible = conversationMatchesFilters(
-          merged,
-          statusFilterRef.current,
-          assigneeFilterRef.current,
-          debouncedQueryRef.current,
-          currentUserIdRef.current,
-        )
-        next = visible ? mergeConversations(next, [merged], statusFilterRef.current) : removeConversations(next, [id])
+        changes.set(id, {
+          ...previous, ...row,
+          contact: row.contact ? { ...previous?.contact, ...row.contact } : previous?.contact,
+          ...(stalePreview ? { last_message_at: previous.last_message_at, last_message_text: previous.last_message_text } : {}),
+        })
+      }
+      return reconcileConversationList(current, changes, {
+        status: statusFilterRef.current, assignee: assigneeFilterRef.current,
+        query: debouncedQueryRef.current, userId: currentUserIdRef.current,
       })
-      return next
     })
     setLinkedConversation((current) => {
       if (!current) return current
@@ -715,6 +693,7 @@ export default function ChatsPage() {
   }
 
   const removeMessageItems = useCallback((ids) => {
+    for (const id of Array.isArray(ids) ? ids : [ids]) threadRealtimeChangesRef.current?.removed.add(String(id))
     setMessages((current) => removeMessages(current, ids))
   }, [])
 
@@ -754,63 +733,107 @@ export default function ChatsPage() {
   }, [canUpdate])
 
   const recoverRealtime = useCallback(async () => {
-    if (recoveryInFlightRef.current) return
-    recoveryInFlightRef.current = true
+    const active = recoveryInFlightRef.current
+    if (active) {
+      const requestedId = selectedIdRef.current
+      if (requestedId && active.conversationId !== requestedId && getInboxMessages(inboxScope, requestedId)?.syncedThrough) {
+        return active.promise.then(() => (
+          !active.controller.signal.aborted && selectedIdRef.current === requestedId ? recoverRealtime() : false
+        ))
+      }
+      return active.promise
+    }
+    const controller = new AbortController()
+    const request = { controller, promise: null }
+    recoveryInFlightRef.current = request
+    const conversationId = selectedIdRef.current
+    const snapshot = conversationId ? getInboxMessages(inboxScope, conversationId) : null
+    const includeThread = Boolean(snapshot?.syncedThrough && !threadAbortRef.current && !messageSearchRef.current)
+    request.conversationId = includeThread ? conversationId : null
+    const ids = includeThread ? snapshot.messages.map((message) => Number(message.id)).filter(Number.isFinite) : []
+    const latestId = ids.length ? Math.max(...ids) : 0
+    const since = realtimeSinceRef.current
 
-    try {
-      const conversationId = selectedIdRef.current || undefined
-      const ids = conversationId && messagesConversationRef.current === conversationId
-        ? messagesRef.current.map((message) => Number(message.id)).filter(Number.isFinite)
-        : []
-      const since = realtimeSinceRef.current
+    request.promise = (async () => {
       let through
       let messageCursor
       let conversationCursor
-      let messagesChanged = false
-      let conversationsChanged = false
-      do {
-        const { data } = await api.get('/api/app/realtime/sync', {
-          params: {
-            conversation_id: conversationId,
-            after_id: ids.length ? Math.max(...ids) : undefined,
-            oldest_id: ids.length ? Math.min(...ids) : undefined,
-            since,
-            through,
-            message_cursor: messageCursor,
-            conversation_cursor: conversationCursor,
-            skip_messages: Boolean(through && !messageCursor),
-            skip_conversations: Boolean(through && !conversationCursor),
-          },
-        })
-        through ??= data.server_time
-        messageCursor = data.next_message_cursor
-        conversationCursor = data.next_conversation_cursor
-        if (data.messages?.length) {
-          if (data.messages.some((message) => message.sender_type === 'customer') && !nearBottomRef.current) {
-            setNewMessagesAvailable(true)
-            setShowScrollToBottom(true)
-          }
-          data.messages.forEach((message) => applyInboxRealtimeEvent(inboxScope, 'message.updated', { message }, user))
-          applyMessages(data.messages, false, nearBottomRef.current)
-          messagesChanged = true
-        }
-        if (data.conversations?.length) {
-          conversationsChanged = true
-          data.conversations.forEach((conversation) => {
-            applyInboxRealtimeEvent(inboxScope, 'conversation.updated', { conversation }, user)
+      let changed = false
+      let threadAccessible = includeThread
+      try {
+        do {
+          const { data } = await api.get('/api/app/realtime/sync', {
+            signal: controller.signal,
+            params: {
+              conversation_id: includeThread ? conversationId : undefined,
+              after_id: latestId || undefined,
+              oldest_id: ids.length ? Math.min(...ids) : undefined,
+              message_since: includeThread ? snapshot.syncedThrough : undefined,
+              since, through, message_cursor: messageCursor, conversation_cursor: conversationCursor,
+              skip_messages: !includeThread || (through && !messageCursor) ? 1 : undefined,
+              skip_conversations: through && !conversationCursor ? 1 : undefined,
+            },
           })
-          applyConversations(data.conversations)
-          markIncomingRead(data.conversations.find((row) => String(row.id) === selectedIdRef.current))
+          if (controller.signal.aborted) return false
+          through ??= data.server_time
+          messageCursor = data.next_message_cursor
+          conversationCursor = data.next_conversation_cursor
+          if (data.conversation_accessible === false) {
+            threadAccessible = false
+            removeConversationItems(conversationId)
+          }
+          if (data.messages?.length && threadAccessible) {
+            const current = getInboxMessages(inboxScope, conversationId)
+            if (current) {
+              const rows = removeMessages(data.messages, current.deleted)
+              setInboxMessages(inboxScope, conversationId, { messages: mergeMessageList(current.messages, rows), cursor: current.cursor })
+              if (selectedIdRef.current === conversationId && !messageSearchRef.current) {
+                if (!nearBottomRef.current && rows.some((message) => Number(message.id) > latestId && message.sender_type === 'customer')) {
+                  setNewMessagesAvailable(true)
+                  setShowScrollToBottom(true)
+                }
+                applyMessages(rows, false, nearBottomRef.current)
+              }
+              changed = true
+            }
+          }
+          if (data.conversations?.length) {
+            const visible = data.conversations.filter((conversation) => conversationVisibleToUser(conversation, user))
+            visible.forEach((conversation) => applyInboxRealtimeEvent(inboxScope, 'conversation.updated', { conversation }, user))
+            applyConversations(visible)
+            markIncomingRead(visible.find((row) => String(row.id) === selectedIdRef.current))
+            changed = true
+          }
+        } while (messageCursor || conversationCursor)
+        if (through) {
+          realtimeSinceRef.current = through
+          const inbox = getInboxSnapshot(inboxScope)
+          if (inbox) inbox.realtimeSince = through
+          const current = threadAccessible ? getInboxMessages(inboxScope, conversationId) : null
+          if (current && current.syncedThrough === snapshot.syncedThrough) {
+            setInboxMessages(inboxScope, conversationId, { messages: current.messages, cursor: current.cursor, syncedThrough: through })
+          }
         }
-      } while (messageCursor || conversationCursor)
-      if (through) realtimeSinceRef.current = through
-      if (messagesChanged || conversationsChanged) dispatchInboxChanged({ conversationId, messagesChanged })
-    } catch {
-      void 0
-    } finally {
-      recoveryInFlightRef.current = false
-    }
-  }, [applyConversations, applyMessages, inboxScope, markIncomingRead, user])
+        if (changed) dispatchInboxChanged({ conversationId, messagesChanged: includeThread })
+        return changed
+      } catch (error) {
+        if (includeThread && !controller.signal.aborted && [403, 404, 422].includes(error.response?.status)) {
+          forgetInboxMessages(inboxScope, conversationId)
+          if (selectedIdRef.current === conversationId) void loadMessages(conversationId, { force: true })
+        }
+        return false
+      } finally {
+        if (recoveryInFlightRef.current === request) recoveryInFlightRef.current = null
+      }
+    })()
+    return request.promise
+  }, [applyConversations, applyMessages, inboxScope, markIncomingRead, user, loadMessages, removeConversationItems])
+
+  useEffect(() => () => {
+    recoveryInFlightRef.current?.controller.abort()
+    recoveryInFlightRef.current = null
+    window.clearTimeout(readRequestRef.current)
+  }, [inboxScope])
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query), 300)
@@ -848,6 +871,7 @@ export default function ChatsPage() {
   useEffect(() => {
     if (inboxStateScope === inboxScope) return
     setInboxStateScope(inboxScope)
+    realtimeSinceRef.current = getInboxSnapshot(inboxScope)?.realtimeSince ?? new Date(Date.now() - INITIAL_INBOX_RECOVERY_WINDOW).toISOString()
     loadedListKeyRef.current = null
     setConversations([])
     conversationsRef.current = []
@@ -914,7 +938,7 @@ export default function ChatsPage() {
       || loadedMessageSearchRef.current || debouncedMessageSearch) return
     const cached = getInboxMessages(inboxScope, selectedId)
     const cursorMatches = cached && JSON.stringify(cached.cursor) === JSON.stringify(messageCursor)
-    if (cached && cursorMatches && JSON.stringify(cached.messages) === JSON.stringify(messages)) return
+    if (cached && cursorMatches && cached.messages.length === messages.length && cached.messages.every((row, index) => row === messages[index])) return
     setInboxMessages(inboxScope, selectedId, { messages, cursor: messageCursor })
   }, [inboxScope, inboxStateScope, selectedId, messages, messageCursor, debouncedMessageSearch])
 
@@ -964,12 +988,13 @@ export default function ChatsPage() {
     messagesCacheTrustedRef.current = Boolean(cachedSnapshot || cachedApi?.isFresh)
     loadedMessageSearchRef.current = cachedSnapshot ? '' : activeMessageSearch
     setMessages(cachedSnapshot
-      ? chronological(cachedSnapshot.messages)
+      ? cachedSnapshot.messages
       : cachedApi ? chronological(extractList(cachedApi.data)) : [])
     setMessageCursor(cachedSnapshot?.cursor || (cachedApi
       ? { next: cachedApi.data?.next_cursor || null, hasMore: Boolean(cachedApi.data?.next_cursor) }
       : { next: null, hasMore: false }))
     setLoadingMessages(Boolean(selectedId && !hasCached))
+    setThreadError('')
     setDraft(restoredUi.drafts?.[String(selectedId)] || '')
     scrollRestoreRef.current = null
     const shouldOpenAtLatest = forceLatestOnSelectionRef.current
@@ -1000,25 +1025,21 @@ export default function ChatsPage() {
   useEffect(() => {
     if (!selectedId) return
     const timer = window.setTimeout(() => {
-      loadMessages(selectedId, {
-        // Always confirm the read state when a thread is opened. The backend
-        // deduplicates Meta read receipts by wamid, so repeated opens are safe.
-        markRead: canUpdate && !debouncedMessageSearch,
-      })
+      void loadMessages(selectedId).then((loaded) => { if (loaded) void recoverRealtime() })
     }, 0)
     return () => {
       window.clearTimeout(timer)
       threadAbortRef.current?.abort()
       threadAbortRef.current = null
     }
-  }, [debouncedMessageSearch, loadMessages, canUpdate, selectedId])
+  }, [debouncedMessageSearch, loadMessages, recoverRealtime, selectedId])
 
   useEffect(() => {
     // A conversation opened from a URL or a filtered list may arrive before
     // the thread load runs; mark it read as soon as its unread state is known.
     if (!selected || !selectedUnreadCount) return
     markIncomingRead(selected)
-  }, [selected?.id, selectedUnreadCount, markIncomingRead])
+  }, [selected?.id, selectedUnreadCount, loadingMessages, markIncomingRead])
 
   useEffect(() => {
     if (!selectedId || (sidePanel !== 'notes' && sidePanel !== 'info')) return
@@ -1040,16 +1061,6 @@ export default function ChatsPage() {
       if (!payload?.message) return void recoverRealtime()
       const isActiveConversation = String(payload.message.conversation_id) === String(selectedIdRef.current)
       const isNearBottom = nearBottomRef.current
-      if (typeof payload.webhook_received_at === 'number' && typeof performance.mark === 'function') {
-        const messageId = payload.message.id
-        const socketReceivedAt = Date.now()
-        window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-          performance.clearMarks('wacrm:inbox-message')
-          performance.mark('wacrm:inbox-message', {
-            detail: { messageId, webhookReceivedAt: payload.webhook_received_at * 1000, socketReceivedAt, frameAt: Date.now() },
-          })
-        }))
-      }
       if (isActiveConversation && payload.message.sender_type === 'customer' && !isNearBottom) {
         setNewMessagesAvailable(true)
         setShowScrollToBottom(true)
@@ -1072,7 +1083,7 @@ export default function ChatsPage() {
     },
     onMessageDeleted: (payload) => {
       if (!payload?.message_id && !payload?.messageId) {
-        if (selectedIdRef.current) void loadMessages(selectedIdRef.current)
+        if (selectedIdRef.current) void loadMessages(selectedIdRef.current, { force: true })
         return
       }
       if (payload?.message_id || payload?.messageId) removeMessageItems(payload.message_id || payload.messageId)
@@ -1080,7 +1091,7 @@ export default function ChatsPage() {
     },
     onConversationUpdated: (payload) => {
       if (!payload?.conversation) {
-        void loadConversations(1, false, true)
+        void reloadConversationsRef.current(1, false, true)
         if (selectedIdRef.current) {
           const id = selectedIdRef.current
           api.get(`/api/app/conversations/${id}`).catch((error) => {
@@ -1095,7 +1106,7 @@ export default function ChatsPage() {
     },
     onConversationDeleted: (payload) => {
       if (!payload?.conversation_id && !payload?.conversationId) {
-        void loadConversations(1, false, true)
+        void reloadConversationsRef.current(1, false, true)
         if (selectedIdRef.current) {
           const id = selectedIdRef.current
           api.get(`/api/app/conversations/${id}`).catch((error) => {
@@ -1109,7 +1120,7 @@ export default function ChatsPage() {
     onReconnected: () => {
       void recoverRealtime()
     },
-  }), [user?.id, user?.account_owner_id, user?.role, receiveActivity, applyConversations, applyMessages, recoverRealtime, removeConversationItems, removeMessageItems, markIncomingRead, loadConversations, loadMessages])
+  }), [user?.id, user?.account_owner_id, user?.role, receiveActivity, applyConversations, applyMessages, recoverRealtime, removeConversationItems, removeMessageItems, markIncomingRead, loadMessages])
 
   useEffect(() => {
     if (realtimeConnected || !hasConnectedRef.current) return undefined
@@ -1118,18 +1129,42 @@ export default function ChatsPage() {
   }, [realtimeConnected, toast])
 
   useEffect(() => {
-    const recoverVisible = () => {
-      if (document.visibilityState === 'visible') void recoverRealtime()
+    const baseDelay = !realtimeConnected || pollWorkspaceInbox ? 5_000 : 15_000
+    let delay = baseDelay
+    let timer
+    let stopped = false
+    let running = false
+    const recoverVisible = async () => {
+      window.clearTimeout(timer)
+      if (stopped || running || document.visibilityState !== 'visible' || navigator.onLine === false) return
+      running = true
+      const changed = await recoverRealtime()
+      if (stopped) return
+      const failed = failedThreadRef.current
+      if (failed?.id === selectedIdRef.current && failed.search === messageSearchRef.current && !threadAbortRef.current) {
+        void loadMessages(failed.id, { background: true, search: failed.search, force: true })
+      }
+      if (failedListRef.current && !listAbortRef.current) void reloadConversationsRef.current(1, false, true)
+      running = false
+      const activeThread = Boolean(selectedIdRef.current)
+      delay = changed || activeThread ? baseDelay : Math.min(delay + baseDelay, 30_000)
+      if (!stopped && document.visibilityState === 'visible') timer = window.setTimeout(recoverVisible, delay)
     }
-    const pollDelay = !realtimeConnected || pollWorkspaceInbox ? 5_000 : 15_000
-    if (!realtimeConnected || pollWorkspaceInbox) recoverVisible()
-    const timer = window.setInterval(recoverVisible, pollDelay)
-    document.addEventListener('visibilitychange', recoverVisible)
+    const resume = () => {
+      delay = baseDelay
+      void recoverVisible()
+    }
+    if (!realtimeConnected || pollWorkspaceInbox) resume()
+    else timer = window.setTimeout(recoverVisible, delay)
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('online', resume)
     return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', recoverVisible)
+      stopped = true
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('online', resume)
     }
-  }, [realtimeConnected, recoverRealtime, pollWorkspaceInbox])
+  }, [realtimeConnected, recoverRealtime, pollWorkspaceInbox, loadMessages])
 
   useEffect(() => () => window.clearTimeout(readRequestRef.current), [])
 
@@ -1641,7 +1676,7 @@ export default function ChatsPage() {
       const activityAt = data?.created_at
       applyConversations([{ id: Number(conversationId), last_message_text: messagePreview(data), last_message_at: activityAt, last_reply_at: activityAt }])
       if (selectedIdRef.current === conversationId) setReplyTo(null)
-      if (data?.status !== 'failed') toast.success('Message sent successfully.')
+      if (data?.status === 'queued') toast.success('Message queued.')
       return true
     } catch (requestError) {
       const failed = requestError.response?.data?.data
@@ -1866,7 +1901,7 @@ export default function ChatsPage() {
                   <span className="loading-state__title">Loading messages</span>
                 </div>
               )}
-              {threadError && <div className="alert alert-error alert-inline thread-error"><span>{threadError}</span><button type="button" className="button button-sm button-secondary" onClick={() => loadMessages(selectedId)}>Retry</button></div>}
+              {threadError && <div className="alert alert-error alert-inline thread-error"><span>{threadError}</span><button type="button" className="button button-sm button-secondary" onClick={() => loadMessages(selectedId, { force: true })}>Retry</button></div>}
               {!loadingMessages && !threadError && !visibleMessages.length && <div className="thread-empty"><Icon name="chat" size={28} /><span>{debouncedMessageSearch ? 'No messages match this search.' : 'No messages yet.'}</span></div>}
               {visibleMessages.map((message, index) => {
                 const incoming = isIncoming(message)

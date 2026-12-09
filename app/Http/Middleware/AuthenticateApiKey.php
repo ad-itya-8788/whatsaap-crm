@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use App\Models\ApiKey;
 use App\Models\User;
 use App\Support\AccountContext;
+use App\Support\AdminEnquiryApplication;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -18,9 +19,14 @@ class AuthenticateApiKey
     {
         try {
             $token = $request->bearerToken() ?? '';
-            $key = preg_match('/\Awacrm_live_[a-f0-9]{64}\z/', $token)
-                ? ApiKey::withoutGlobalScope('account')->where('key_hash', hash('sha256', $token))->first()
-                : null;
+            $application = $request->attributes->get(AdminEnquiryApplication::class);
+            $key = null;
+            if ($application instanceof AdminEnquiryApplication && $scope === 'enquiries:send'
+                && in_array($request->method().' '.$request->path(), ['GET api/v1/enquiry-types', 'POST api/v1/enquiries'], true)) {
+                $key = ApiKey::forOwner($application->ownerId)->find($application->keyId);
+            } elseif (preg_match('/\Awacrm_live_[a-f0-9]{64}\z/', $token)) {
+                $key = ApiKey::withoutGlobalScope('account')->where('key_hash', hash('sha256', $token))->first();
+            }
 
             if (! $key || ! $key->isUsable()) {
                 return response()->json(['error' => ['code' => 'unauthorized', 'message' => 'A valid API key is required.']], 401);

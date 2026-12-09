@@ -6,7 +6,6 @@ namespace App\Providers;
 
 use App\Models\Conversation;
 use App\Models\Message;
-use App\Services\EnquiryMessagingService;
 use App\Services\OutboundWebhookEvents;
 use App\Support\BackendExceptionLog;
 use Illuminate\Auth\Notifications\ResetPassword;
@@ -111,42 +110,6 @@ class AppServiceProvider extends ServiceProvider
                 }
             });
 
-            RateLimiter::for('school-enquiry-read', function (Request $request) {
-                try {
-                    $rateLimits = config('services.enquiry_test.rate_limits');
-
-                    return [
-                        Limit::perMinute(self::limit($rateLimits['read_per_ip_minute']))->by('ip:'.$request->ip()),
-                        Limit::perMinute(self::limit($rateLimits['read_global_per_minute']))->by('school-enquiry-read'),
-                    ];
-                } catch (\Throwable $unexpectedError) {
-                    BackendExceptionLog::write($unexpectedError, __METHOD__);
-                    throw $unexpectedError;
-                }
-            });
-
-            RateLimiter::for('school-enquiry-submit', function (Request $request) {
-                try {
-                    $rateLimits = config('services.enquiry_test.rate_limits');
-                    $limits = [
-                        Limit::perMinute(self::limit($rateLimits['per_ip_minute']))->by('ip:'.$request->ip()),
-                        Limit::perMinute(self::limit($rateLimits['global_per_minute']))->by('school-enquiry-submit'),
-                    ];
-                    $phone = $request->input('phone');
-                    if (is_string($phone) && strlen($phone) <= 50) {
-                        $digits = EnquiryMessagingService::phoneDigits($phone);
-                        if ($digits !== null) {
-                            $limits[] = Limit::perHour(self::limit($rateLimits['per_phone_hour']))->by('phone:'.hash('sha256', $digits));
-                        }
-                    }
-
-                    return $limits;
-                } catch (\Throwable $unexpectedError) {
-                    BackendExceptionLog::write($unexpectedError, __METHOD__);
-                    throw $unexpectedError;
-                }
-            });
-
             RateLimiter::for('webhook', function (Request $request) {
                 try {
                     // Meta sends bursts from a small set of IPs; a 429 here makes Meta
@@ -175,13 +138,4 @@ class AppServiceProvider extends ServiceProvider
         }
     }
 
-    private static function limit(mixed $value): int
-    {
-        try {
-            return max(1, (int) $value);
-        } catch (\Throwable $unexpectedError) {
-            BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
 }

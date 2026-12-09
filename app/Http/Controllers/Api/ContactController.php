@@ -38,18 +38,17 @@ class ContactController extends Controller
                 'date_to' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             ]);
 
-            $query = Contact::query()
-                ->with('tags')
-                ->addSelect([
-                    'conversation_id' => Conversation::query()
-                        ->select('id')->whereColumn('contact_id', 'contacts.id')->limit(1),
-                    'last_interaction_at' => Conversation::query()
-                        ->select('last_message_at')->whereColumn('contact_id', 'contacts.id')
-                        ->orderByDesc('last_message_at')->limit(1),
-                ]);
+            $query = Contact::query();
             $this->applyFilters($query, $filters);
 
-            $paginator = $query->orderByDesc('updated_at')->orderByDesc('id')->paginate($perPage);
+            $total = (clone $query)->count();
+            $paginator = $query->with('tags')->leftJoin('conversations as contact_conversation', function ($join): void {
+                $join->on('contact_conversation.owner_id', '=', 'contacts.owner_id')
+                    ->on('contact_conversation.contact_id', '=', 'contacts.id');
+            })->orderByDesc('contacts.updated_at')->orderByDesc('contacts.id')->paginate($perPage, [
+                'contacts.*', 'contact_conversation.id as conversation_id',
+                'contact_conversation.last_message_at as last_interaction_at',
+            ], total: $total);
             $totals = Contact::query()
                 ->selectRaw('COUNT(*) as total, COUNT(CASE WHEN created_at >= ? THEN 1 END) as recently_added', [now()->subDays(7)])
                 ->selectSub(Contact::has('conversations')->selectRaw('COUNT(*)'), 'with_conversation')
@@ -360,12 +359,12 @@ class ContactController extends Controller
         if (! empty($filters['search'])) {
             $search = $filters['search'];
             $query->where(function (Builder $builder) use ($search) {
-                $builder->where('name', 'like', "%{$search}%")
-                    ->orWhere('phone', 'like', "%{$search}%")
-                    ->orWhere('phone_normalized', 'like', "%{$search}%")
-                    ->orWhere('wa_user_id', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
-                    ->orWhere('company', 'like', "%{$search}%");
+                $builder->where('contacts.name', 'like', "%{$search}%")
+                    ->orWhere('contacts.phone', 'like', "%{$search}%")
+                    ->orWhere('contacts.phone_normalized', 'like', "%{$search}%")
+                    ->orWhere('contacts.wa_user_id', 'like', "%{$search}%")
+                    ->orWhere('contacts.email', 'like', "%{$search}%")
+                    ->orWhere('contacts.company', 'like', "%{$search}%");
             });
         }
 
@@ -374,11 +373,11 @@ class ContactController extends Controller
         }
 
         if (! empty($filters['date_from'])) {
-            $query->whereDate('created_at', '>=', $filters['date_from']);
+            $query->where('contacts.created_at', '>=', $filters['date_from'].' 00:00:00');
         }
 
         if (! empty($filters['date_to'])) {
-            $query->whereDate('created_at', '<=', $filters['date_to']);
+            $query->where('contacts.created_at', '<', \Illuminate\Support\Carbon::parse($filters['date_to'])->addDay()->startOfDay());
         }
 
         return $query;

@@ -11,23 +11,32 @@ export default function TemplatePicker({ open, onClose, onSend, sending = false 
   const [headerText, setHeaderText] = useState('')
   const [headerFile, setHeaderFile] = useState(null)
   const [buttonParams, setButtonParams] = useState({})
+  const [cursor, setCursor] = useState(null)
+  const [request, setRequest] = useState(null)
   const [loading, setLoading] = useState(false)
   const [localError, setLocalError] = useState('')
 
   useEffect(() => {
     if (!open) return
+    const controller = new AbortController()
     let active = true
+    const params = { approved_only: true, per_page: 30, cursor: request || undefined }
     setLoading(true)
     setLocalError('')
-    api.get('/api/app/whatsapp/templates')
+    api.get('/api/app/whatsapp/templates', { params, signal: controller.signal })
       .then(({ data }) => {
         if (!active) return
-        const rows = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : [])
-        setTemplates(rows.filter(isApprovedTemplate))
+        const rows = (data?.data || []).filter(isApprovedTemplate)
+        setTemplates((current) => request ? [...new Map([...current, ...rows].map((row) => [row.id, row])).values()] : rows)
+        setCursor(data?.next_cursor || null)
       })
-      .catch((error) => { if (active) setLocalError(errorMessage(error, 'Unable to load templates.')) })
+      .catch((error) => { if (active && error.code !== 'ERR_CANCELED') setLocalError(errorMessage(error, 'Unable to load templates.')) })
       .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
+    return () => { active = false; controller.abort() }
+  }, [open, request])
+
+  useEffect(() => {
+    if (!open) setRequest(null)
   }, [open])
 
   const selected = templates.find((template) => String(template.id) === String(selectedId)) || null
@@ -77,7 +86,7 @@ export default function TemplatePicker({ open, onClose, onSend, sending = false 
           <button type="button" className="icon-button" onClick={onClose} disabled={sending} aria-label="Close" title="Close"><Icon name="close" size={17} /></button>
         </div>
         {localError && <div className="alert alert-error alert-inline">{localError}</div>}
-        {loading ? (
+        {loading && !templates.length ? (
           <div className="loading-state loading-state--purple" role="status" aria-label="Loading message templates">
             <span className="loading-state__ring"><Icon name="document" /></span>
             <span className="loading-state__title">Loading Templates</span>
@@ -97,6 +106,8 @@ export default function TemplatePicker({ open, onClose, onSend, sending = false 
                   <span>{template.language || 'en_US'}</span>
                 </button>
               ))}
+              {cursor && <button type="button" className="template-picker-item" disabled={loading}
+                onClick={() => setRequest(cursor)}>{loading ? 'Loading...' : 'Load more templates'}</button>}
             </div>
             <div className="template-picker-detail">
               {!selected ? (
@@ -147,7 +158,7 @@ export default function TemplatePicker({ open, onClose, onSend, sending = false 
                     </div>
                   )}
                   {buttons.map((button, index) => {
-                    const label = templateButtonParameterLabel(button, index)
+                    const label = templateButtonParameterLabel(button, index, selected)
                     if (!label) return null
                     return (
                       <div className="field" key={`button-${index}`}>

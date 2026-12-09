@@ -125,6 +125,7 @@ export default function TemplatePreviewModal({
 
   const status = String(template.approval_status || template.status || 'PENDING').toUpperCase()
   const approved = status === 'APPROVED'
+  const remoteManaged = approved || status === 'PENDING' || Boolean(template?.meta_template_id)
   const isBusy = Boolean(busy)
   const headerType = String(template.header_type || '').toUpperCase()
   const mediaType = templateMediaType(template)
@@ -308,12 +309,12 @@ export default function TemplatePreviewModal({
               <Icon name="send" size={14} /> {busy === `send-${template.id}` ? 'Sending...' : 'Send'}
             </button>
           )}
-          {approved && permissions.create && (
+          {remoteManaged && permissions.create && (
             <button type="button" className="button button-sm button-secondary" onClick={() => onRevision(template)} disabled={isBusy}>
               <Icon name="copy" size={14} /> Create revision
             </button>
           )}
-          {!approved && (
+          {!remoteManaged && (
             <>
               {permissions.manage && <button
                 type="button"

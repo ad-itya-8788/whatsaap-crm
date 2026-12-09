@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Log;
 
 class MetaCloudApiService
 {
-    private const TEMPLATE_FIELDS = 'id,name,language,status,category,components,quality_score';
+    private const TEMPLATE_FIELDS = 'id,name,language,status,category,components,quality_score,rejected_reason,parameter_format';
 
     public function fetchAccountInformation(WhatsappConfig $config): array
     {
@@ -933,7 +933,7 @@ class MetaCloudApiService
             ]);
 
             try {
-                $session = Http::withHeaders($authorization)
+                $session = Http::withHeaders($authorization)->withoutRedirecting()
                     ->connectTimeout(10)
                     ->timeout(30)
                     ->post($this->url($appId.'/uploads').'?'.$query);
@@ -947,14 +947,14 @@ class MetaCloudApiService
             }
 
             $sessionId = $session->json('id');
-            if (! is_string($sessionId) || $sessionId === '') {
+            if (! is_string($sessionId) || ! preg_match('/\Aupload:[A-Za-z0-9_.+%=:\/-]+(?:\?sig=[A-Za-z0-9_.+%=\/-]+)?\z/', $sessionId)) {
                 throw new MetaApiException('Meta did not return a template upload session.', $session->status());
             }
 
             $stream = Utils::tryFopen($file->getPathname(), 'rb');
 
             try {
-                $upload = Http::withHeaders($authorization + ['file_offset' => '0'])
+                $upload = Http::withHeaders($authorization + ['file_offset' => '0'])->withoutRedirecting()
                     ->connectTimeout(10)
                     ->timeout(60)
                     ->withBody($stream, $file->getMimeType())
@@ -973,7 +973,7 @@ class MetaCloudApiService
             }
 
             $handle = $upload->json('h');
-            if (! is_string($handle) || $handle === '') {
+            if (! is_string($handle) || ! TemplateApprovalPayload::approvalHandle($handle)) {
                 throw new MetaApiException('Meta did not return a template header handle.', $upload->status());
             }
 
@@ -1055,7 +1055,7 @@ class MetaCloudApiService
     public function sendMessage(WhatsappConfig $config, string $to, array $payload): array
     {
         try {
-            $response = Http::withToken($config->access_token)
+            $response = Http::withToken($config->access_token)->acceptJson()->withoutRedirecting()
                 ->connectTimeout(10)
                 ->timeout(30)
                 ->post($this->url($config->phone_number_id.'/messages'), array_merge([
@@ -1069,13 +1069,14 @@ class MetaCloudApiService
                 throw new MetaApiException(
                     $this->errorMessage($response),
                     $response->status(),
-                    $response->status() >= 500,
+                    $response->redirect() || $response->status() >= 500,
                     is_numeric($providerCode) ? (int) $providerCode : null,
                     $this->errorDetails($response),
                 );
             }
 
-            $wamid = $response->json('messages.0.id');
+            $decoded = $response->json();
+            $wamid = data_get($decoded, 'messages.0.id');
             if (! $wamid) {
                 throw new MetaApiException(
                     'WhatsApp accepted the request without returning a message ID',
@@ -1086,8 +1087,8 @@ class MetaCloudApiService
 
             return [
                 'wamid' => $wamid,
-                'timestamp' => $response->json('messages.0.timestamp'),
-                'response' => $response->json(),
+                'timestamp' => data_get($decoded, 'messages.0.timestamp'),
+                'response' => $decoded,
             ];
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -1151,7 +1152,7 @@ class MetaCloudApiService
     public function createTemplate(WhatsappConfig $config, array $payload): array
     {
         try {
-            $response = Http::withToken($config->access_token)
+            $response = Http::withToken($config->access_token)->acceptJson()->withoutRedirecting()
                 ->connectTimeout(10)
                 ->timeout(30)
                 ->post($this->url($config->waba_id.'/message_templates'), $payload);
@@ -1172,8 +1173,10 @@ class MetaCloudApiService
         try {
             $templates = [];
             $after = null;
-            for ($page = 0; $page < 20; $page++) {
+            $seen = [];
+            do {
                 $response = Http::withToken($config->access_token)
+                    ->acceptJson()->withoutRedirecting()
                     ->connectTimeout(10)
                     ->timeout(30)
                     ->get($this->url($config->waba_id.'/message_templates'), array_filter([
@@ -1187,12 +1190,14 @@ class MetaCloudApiService
                 }
 
                 array_push($templates, ...($response->json('data') ?? []));
-                $next = $response->json('paging.next') ? $response->json('paging.cursors.after') : null;
-                if (! $next || $next === $after) {
-                    break;
+                $after = $response->json('paging.next') ? $response->json('paging.cursors.after') : null;
+                if ($response->json('paging.next') && (! is_string($after) || $after === '' || isset($seen[$after]))) {
+                    throw new MetaApiException('Meta returned an invalid template pagination cursor.', 502);
                 }
-                $after = $next;
-            }
+                if ($after !== null) {
+                    $seen[$after] = true;
+                }
+            } while ($after !== null);
 
             return $templates;
         } catch (\Throwable $unexpectedError) {
@@ -1439,6 +1444,10 @@ class MetaCloudApiService
                 $response->status() >= 500,
                 is_numeric($providerCode) ? (int) $providerCode : null,
                 $this->errorDetails($response),
+                is_numeric($response->json('error.error_subcode')) ? (int) $response->json('error.error_subcode') : null,
+                is_string($response->json('error.error_user_title')) ? $response->json('error.error_user_title') : null,
+                is_string($response->json('error.error_user_msg')) ? $response->json('error.error_user_msg') : null,
+                is_string($response->json('error.fbtrace_id')) ? $response->json('error.fbtrace_id') : null,
             );
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);

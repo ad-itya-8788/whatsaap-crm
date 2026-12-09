@@ -1,18 +1,18 @@
 export const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 
-export function extractTemplateVariables(text) {
-  const matches = String(text || '').match(/\{\{\s*(\d+)\s*\}\}/g) || []
-  const indexes = matches
-    .map((item) => Number(item.replace(/[^\d]/g, '')))
-    .filter((value) => Number.isInteger(value) && value > 0)
+const templateVariablePattern = /\{\{\s*([1-9]\d*|[a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g
 
-  return [...new Set(indexes)].sort((left, right) => left - right)
+export function extractTemplateVariables(text) {
+  const keys = [...new Set(Array.from(String(text || '').matchAll(templateVariablePattern), (match) => match[1]))]
+  return keys.every((key) => /^\d+$/.test(key)) ? keys.map(Number).sort((left, right) => left - right) : keys
 }
 
 export function renderTemplateBody(text, values = []) {
-  return String(text || '').replace(/\{\{\s*(\d+)\s*\}\}/g, (match, index) => {
-    const value = values[Number(index) - 1]
-    return value === undefined || value === '' ? match : String(value)
+  const keys = extractTemplateVariables(text)
+  return String(text || '').replace(templateVariablePattern, (match, key) => {
+    const index = /^\d+$/.test(key) ? Number(key) - 1 : keys.indexOf(key)
+    const value = values[Array.isArray(values) ? index : key]
+    return value == null || value === '' ? match : String(value)
   })
 }
 
@@ -20,7 +20,8 @@ export function templateButtons(template) {
   return Array.isArray(template?.buttons) ? template.buttons : []
 }
 
-export function templateButtonParameterLabel(button, index) {
+export function templateButtonParameterLabel(button, index, template) {
+  if (template?.category === 'AUTHENTICATION' && button?.url?.startsWith('https://www.whatsapp.com/otp/code/')) return ''
   const type = String(button?.type || '').toUpperCase()
   if (type === 'URL' && extractTemplateVariables(button.url).length > 0) return `URL suffix ${index + 1}`
   if (type === 'COPY_CODE') return `Coupon code ${index + 1}`

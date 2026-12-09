@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { hasModuleAccess, hasPermission } from '../../lib/moduleAccess.js'
 import { notificationAppearance } from '../../lib/notificationAppearance.js'
 import { subscribeToRealtime } from '../../lib/realtime.js'
-import { applyInboxRealtimeEvent, getInboxMessages, getInboxSnapshot } from '../../lib/realtimeChat.js'
+import { applyInboxRealtimeEvent, getInboxMessages, getInboxSnapshot, setInboxMessages } from '../../lib/realtimeChat.js'
 import { useToast } from './ToastProvider.jsx'
 
 function popupFromEvent(event, canOpenInbox, canMarkRead) {
@@ -29,66 +29,50 @@ async function syncInboxCache(scope, user, signal) {
   const snapshot = getInboxSnapshot(scope)
   if (!snapshot || (!snapshot.conversationList && !snapshot.messages.size)) return
 
-  const cachedAt = Math.max(
-    snapshot.conversationList?.updatedAt || 0,
-    ...[...snapshot.messages.values()].map((entry) => entry.updatedAt || 0),
-  )
-  const since = snapshot.realtimeSyncSince || snapshot.realtimeSince
-    || new Date((cachedAt || Date.now()) - 60_000).toISOString()
-  snapshot.realtimeSyncSince = since
-  let conversationCursor = snapshot.realtimeConversationCursor || undefined
-  let serverTime = null
+  const cachedAt = snapshot.conversationList?.updatedAt || Date.now()
+  const since = snapshot.realtimeSince || new Date(cachedAt - 60_000).toISOString()
+  const conversationId = snapshot.ui.selectedId
+  const cached = conversationId ? getInboxMessages(scope, conversationId) : null
+  const includeThread = Boolean(cached?.syncedThrough)
+  const ids = includeThread ? cached.messages.map((row) => Number(row.id)).filter(Number.isFinite) : []
+  let conversationCursor
+  let messageCursor
+  let serverTime
   let unreadChanged = false
+  let threadAccessible = includeThread
   do {
     const { data } = await api.get('/api/app/realtime/sync', {
       signal,
-      params: { since, conversation_cursor: conversationCursor },
+      params: {
+        since, through: serverTime, conversation_cursor: conversationCursor,
+        conversation_id: includeThread ? conversationId : undefined,
+        message_since: cached?.syncedThrough || undefined,
+        oldest_id: ids.length ? Math.min(...ids) : undefined,
+        after_id: ids.length ? Math.max(...ids) : undefined,
+        message_cursor: messageCursor,
+        skip_conversations: serverTime && !conversationCursor ? 1 : undefined,
+        skip_messages: !includeThread || (serverTime && !messageCursor) ? 1 : undefined,
+      },
     })
     if (signal.aborted) return
-    data.conversations?.forEach((conversation) => {
-      applyInboxRealtimeEvent(scope, 'conversation.updated', { conversation }, user)
-    })
-    unreadChanged = unreadChanged || Boolean(data.conversations?.length)
-    serverTime = data.server_time || serverTime
-    conversationCursor = data.next_conversation_cursor || undefined
-    snapshot.realtimeConversationCursor = conversationCursor || null
-  } while (conversationCursor)
-
-  const conversationId = snapshot.ui.selectedId
-  const cached = conversationId ? getInboxMessages(scope, conversationId) : null
-  if (cached?.messages.length) {
-    const ids = cached.messages.map((message) => Number(message.id)).filter(Number.isFinite)
-    if (ids.length) {
-      const oldestId = Math.min(...ids)
-      const latestId = Math.max(...ids)
-      let messageCursor
-      do {
-        const { data } = await api.get('/api/app/realtime/sync', {
-          signal,
-          params: {
-            conversation_id: conversationId,
-            after_id: latestId,
-            oldest_id: oldestId,
-            since,
-            message_cursor: messageCursor,
-            skip_conversations: true,
-          },
-        })
-        if (signal.aborted) return
-        data.messages?.forEach((message) => {
-          applyInboxRealtimeEvent(scope, 'message.updated', { message }, user)
-        })
-        unreadChanged = unreadChanged || Boolean(data.messages?.some((message) => message.sender_type === 'customer'))
-        serverTime = data.server_time || serverTime
-        messageCursor = data.next_message_cursor || undefined
-      } while (messageCursor)
+    serverTime ??= data.server_time
+    conversationCursor = data.next_conversation_cursor
+    messageCursor = data.next_message_cursor
+    if (data.conversation_accessible === false) {
+      threadAccessible = false
+      applyInboxRealtimeEvent(scope, 'conversation.deleted', { conversation_id: conversationId }, user)
     }
-  }
+    data.conversations?.forEach((conversation) => applyInboxRealtimeEvent(scope, 'conversation.updated', { conversation }, user))
+    data.messages?.forEach((message) => applyInboxRealtimeEvent(scope, 'message.updated', { message }, user))
+    unreadChanged ||= Boolean(data.conversations?.length || data.messages?.length)
+  } while (conversationCursor || messageCursor)
 
   if (serverTime) {
     snapshot.realtimeSince = serverTime
-    snapshot.realtimeSyncSince = null
-    snapshot.realtimeConversationCursor = null
+    const thread = threadAccessible ? getInboxMessages(scope, conversationId) : null
+    if (thread && thread.syncedThrough === cached.syncedThrough) {
+      setInboxMessages(scope, conversationId, { messages: thread.messages, cursor: thread.cursor, syncedThrough: serverTime })
+    }
   }
   if (unreadChanged) {
     window.dispatchEvent(new CustomEvent('wacrm:inbox-changed', {
@@ -175,6 +159,7 @@ export default function NotificationPopupListener() {
     }
 
     check()
+    let cacheRecovery = null
     const unsubscribe = subscribeToRealtime({
       activityUserId: userId,
       activityOwnerId: user?.account_owner_id,
@@ -182,12 +167,12 @@ export default function NotificationPopupListener() {
       onReconnected: () => {
         void check()
         const inboxPageActive = /^\/(inbox|chats)(\/|$)/.test(window.location.pathname)
-        if (canOpenInbox && !inboxPageActive) {
-          void syncInboxCache(inboxScope, user, controller.signal).catch((error) => {
+        if (canOpenInbox && !inboxPageActive && !cacheRecovery) {
+          cacheRecovery = syncInboxCache(inboxScope, user, controller.signal).catch((error) => {
             if (!controller.signal.aborted && error?.code !== 'ERR_CANCELED') {
               toast.warning('Inbox updates could not be synchronized.')
             }
-          })
+          }).finally(() => { cacheRecovery = null })
         }
       },
       onNotificationCreated: check,

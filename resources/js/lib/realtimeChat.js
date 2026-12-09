@@ -58,9 +58,11 @@ export function sortConversations(conversations, filter = 'all') {
 }
 
 function mergeMessage(previous, row) {
+  if (previous.updated_at && row.updated_at && Date.parse(previous.updated_at) > Date.parse(row.updated_at)) return previous
   const merged = { ...previous, ...row }
   const statusOrder = { uploading: 0, sending: 0, queued: 0, pending: 1, unconfirmed: 1, accepted: 2, sent: 2, failed: 3, delivered: 4, read: 5 }
-  if (statusOrder[previous.status] > statusOrder[row.status]) {
+  if (statusOrder[previous.status] > statusOrder[row.status]
+    && !(previous.status === 'unconfirmed' && row.status === 'queued' && Number(row.id) > 0)) {
     for (const field of ['status', 'provider_timestamp', 'error_code', 'error_title', 'error_details']) {
       merged[field] = previous[field]
     }
@@ -117,6 +119,7 @@ export function mergeConversations(current, incoming, filter = 'all') {
 }
 
 export function reconcileConversationList(rows, updates, filters) {
+  if (!updates.size) return rows
   const { status, assignee, query, userId } = filters
   const surviving = rows.filter((row) => updates.get(String(row.id)) !== null)
   const previous = new Map(surviving.map((row) => [String(row.id), row]))
@@ -125,6 +128,7 @@ export function reconcileConversationList(rows, updates, filters) {
   const visible = changed.filter((row) => conversationMatchesFilters(row, status, assignee, query, userId))
   const visibleIds = new Set(visible.map((row) => String(row.id)))
   const matching = surviving.filter((row) => !updates.has(String(row.id)) || visibleIds.has(String(row.id)))
+  if (matching.length === rows.length && visible.every((row) => sameValue(previous.get(String(row.id)), row))) return rows
 
   return mergeConversations(matching, visible, status)
 }
@@ -239,8 +243,6 @@ function createInboxSnapshot() {
       threadScrollTops: {},
     },
     realtimeSince: null,
-    realtimeSyncSince: null,
-    realtimeConversationCursor: null,
   }
 }
 
@@ -317,17 +319,31 @@ export function getInboxMessages(scope, conversationId) {
   return entry
 }
 
-export function setInboxMessages(scope, conversationId, { messages, cursor, search = '' }) {
+export function forgetInboxMessages(scope, conversationId) {
+  inboxSnapshot(scope)?.messages.delete(String(conversationId))
+}
+
+export function setInboxMessages(scope, conversationId, { messages, cursor, search = '', syncedThrough, verified = false }) {
   if (search || conversationId == null) return
   const snapshot = inboxSnapshot(scope, true)
   if (!snapshot) return
   const key = String(conversationId)
-  const rows = sortMessages(normalizeList(messages)).slice(-MAX_CACHED_MESSAGES_PER_THREAD)
+  const previous = snapshot.messages.get(key)
+  const deleted = previous?.deleted ?? []
+  const ordered = sortMessages(removeMessages(normalizeList(messages), deleted))
+  const rows = ordered.slice(-MAX_CACHED_MESSAGES_PER_THREAD)
+  if (ordered.length > rows.length && Number(rows[0]?.id) > 0) {
+    const next = btoa(JSON.stringify({ id: rows[0].id, _pointsToNextItems: true }))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    cursor = { next, hasMore: true }
+  }
   snapshot.messages.delete(key)
   snapshot.messages.set(key, {
     messages: rows,
     cursor,
-    updatedAt: Date.now(),
+    deleted,
+    syncedThrough: syncedThrough ?? previous?.syncedThrough ?? null,
+    updatedAt: verified ? Date.now() : previous?.updatedAt ?? 0,
   })
   while (snapshot.messages.size > MAX_CACHED_MESSAGE_THREADS) {
     snapshot.messages.delete(snapshot.messages.keys().next().value)
@@ -394,8 +410,8 @@ export function applyInboxRealtimeEvent(scope, type, payload, user) {
     if (conversationId != null && ids != null) {
       const cached = snapshot.messages.get(String(conversationId))
       if (cached) {
+        cached.deleted = [...new Set([...(cached.deleted || []), ...normalizeList(ids).map(String)])].slice(-200)
         cached.messages = removeMessages(cached.messages, ids)
-        cached.updatedAt = Date.now()
       }
     }
     if (conversation) updateInboxConversation(scope, conversation, user)
@@ -405,8 +421,7 @@ export function applyInboxRealtimeEvent(scope, type, payload, user) {
   if (message && conversationId != null) {
     const cached = snapshot.messages.get(String(conversationId))
     if (cached) {
-      cached.messages = mergeMessageList(cached.messages, message)
-      cached.updatedAt = Date.now()
+      if (!cached.deleted?.includes(String(message.id))) cached.messages = mergeMessageList(cached.messages, message)
     }
     if (!conversation && type === 'message.created') {
       updateInboxConversation(scope, {

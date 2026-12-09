@@ -23,10 +23,17 @@ class RealtimeSyncController extends Controller
     public function index(Request $request): JsonResponse
     {
         try {
+            foreach (['skip_messages', 'skip_conversations'] as $flag) {
+                $value = $request->input($flag);
+                if ($value === 'true' || $value === 'false') {
+                    $request->merge([$flag => $value === 'true']);
+                }
+            }
             $data = $request->validate([
                 'conversation_id' => ['sometimes', 'integer', Rule::exists('conversations', 'id')->where('owner_id', AccountContext::currentOwnerId())],
                 'after_id' => ['sometimes', 'integer', 'min:0'],
                 'since' => ['sometimes', 'date'],
+                'message_since' => ['sometimes', 'date'],
                 'through' => ['sometimes', 'date'],
                 'oldest_id' => ['sometimes', 'integer', 'min:0'],
                 'message_cursor' => ['sometimes', 'integer', 'min:0'],
@@ -38,23 +45,29 @@ class RealtimeSyncController extends Controller
             $serverTime = isset($data['through']) ? Carbon::parse($data['through']) : now();
             // Include the boundary second because the database timestamps have second precision.
             $since = isset($data['since']) ? Carbon::parse($data['since'])->startOfSecond() : null;
+            $messageSince = isset($data['message_since']) ? Carbon::parse($data['message_since'])->startOfSecond() : $since;
             $workspaceInbox = $request->user()->canViewWorkspaceInbox();
             $userId = $request->user()->id;
 
             $messages = collect();
+            $conversationAccessible = null;
             if (! empty($data['conversation_id']) && empty($data['skip_messages'])) {
+                $conversationAccessible = $workspaceInbox || Conversation::query()->whereKey($data['conversation_id'])
+                    ->where('assigned_agent_id', $userId)->exists();
+            }
+            if ($conversationAccessible) {
                 $messages = Message::query()
                     ->where('conversation_id', $data['conversation_id'])
                     ->when(! $workspaceInbox, fn ($query) => $query->whereHas('conversation', fn ($conversation) => $conversation->where('assigned_agent_id', $userId)))
                     ->where('id', '>', $data['message_cursor'] ?? 0)
                     ->where('updated_at', '<=', $serverTime)
-                    ->where(function ($query) use ($data, $since) {
+                    ->where(function ($query) use ($data, $messageSince) {
                         try {
-                            if (! $since || ! empty($data['after_id'])) {
+                            if (! $messageSince || ! empty($data['after_id'])) {
                                 $query->where('id', '>', $data['after_id'] ?? 0);
                             }
-                            if ($since) {
-                                $query->orWhere(fn ($changed) => $changed->where('updated_at', '>=', $since)
+                            if ($messageSince) {
+                                $query->orWhere(fn ($changed) => $changed->where('updated_at', '>=', $messageSince)
                                     ->where('id', '>=', $data['oldest_id'] ?? 0));
                             }
                         } catch (\Throwable $unexpectedError) {
@@ -64,7 +77,7 @@ class RealtimeSyncController extends Controller
                     })
                     ->with([
                         'replyTo:id,content_text,sender_type,content_type,filename',
-                        'template:name,body_text',
+                        'template:id,owner_id,name,language,body_text',
                         'reactions:id,message_id,actor_type,actor_id,emoji,created_at',
                     ])
                     ->orderBy('id')
@@ -87,6 +100,7 @@ class RealtimeSyncController extends Controller
             }
 
             return response()->json([
+                'conversation_accessible' => $conversationAccessible,
                 'messages' => $messages->take(100)->map(fn (Message $message) => $this->payload->message($message)),
                 'conversations' => $conversations->take(100)->map(fn (Conversation $conversation) => $this->payload->conversation($conversation)),
                 'next_message_cursor' => $messages->count() > 100 ? $messages[99]->id : null,

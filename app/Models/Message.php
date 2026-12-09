@@ -17,7 +17,7 @@ class Message extends Model
 
     protected $fillable = [
         'owner_id', 'conversation_id', 'sender_type', 'sender_id', 'content_type', 'content_text', 'media_url', 'media_type',
-        'filename', 'template_name', 'message_id', 'status', 'reply_to_message_id', 'interactive_reply_id',
+        'filename', 'template_name', 'message_template_id', 'message_id', 'status', 'reply_to_message_id', 'interactive_reply_id',
         'interactive_payload', 'error_code', 'error_title', 'error_details', 'provider_timestamp', 'meta',
         'idempotency_key', 'idempotency_hash', 'ai_generated',
     ];
@@ -62,7 +62,12 @@ class Message extends Model
     public function template(): BelongsTo
     {
         try {
-            return $this->belongsTo(MessageTemplate::class, 'template_name', 'name');
+            $relation = $this->belongsTo(MessageTemplate::class, 'message_template_id');
+            if ($this->owner_id !== null) {
+                $relation->where('message_templates.owner_id', $this->owner_id);
+            }
+
+            return $relation;
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

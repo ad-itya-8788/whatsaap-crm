@@ -3,7 +3,7 @@
 // Ye file browser pages aur web routes ke liye hai.
 
 use App\Http\Controllers\Api\AuthController;
-use App\Http\Controllers\EnquiryTestProxyController;
+use App\Http\Controllers\AdminEnquiryPublicController;
 use App\Http\Controllers\SignupVerificationController;
 use App\Http\Controllers\WhatsAppOnboardingController;
 use App\Http\Controllers\SeoController;
@@ -16,6 +16,13 @@ use Inertia\Inertia;
 
 Route::get('/robots.txt', [SeoController::class, 'robots'])->name('robots.txt');
 Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('sitemap.xml');
+
+Route::prefix('enquiry/{owner}/{token}')->where(['owner' => '[1-9][0-9]{0,18}', 'token' => '[a-f0-9]{64}'])
+    ->controller(AdminEnquiryPublicController::class)->group(function () {
+        Route::get('/', 'show')->middleware('throttle:60,1')->name('admin-enquiry.public');
+        Route::get('/types', 'types')->middleware('throttle:60,1');
+        Route::post('/submit', 'submit')->middleware('throttle:25,1');
+    });
 
 Route::get('/', function (Request $request) {
     try {
@@ -107,17 +114,6 @@ Route::get('/join/{token}', fn (string $token) => Inertia::render('InviteJoinPag
     'inviteToken' => $token,
 ]));
 
-Route::prefix('settings/enquiry-test')->middleware(['auth', 'active', 'account', 'role:owner', 'module:settings'])->group(function () {
-    try {
-        Route::view('/', 'enquiry-test')->middleware('throttle:school-enquiry-read');
-        Route::get('/types', [EnquiryTestProxyController::class, 'types'])->middleware('throttle:school-enquiry-read');
-        Route::post('/submit', [EnquiryTestProxyController::class, 'submit'])->middleware(['throttle:school-enquiry-submit', 'module:settings.manage']);
-    } catch (Throwable $unexpectedError) {
-        BackendExceptionLog::write($unexpectedError, __METHOD__);
-        throw $unexpectedError;
-    }
-});
-
 Route::middleware(['auth', 'active', 'account'])->group(function () {
     try {
         Route::inertia('/dashboard', 'DashboardPage')->name('dashboard')->middleware('module:dashboard');
@@ -142,9 +138,10 @@ Route::middleware(['auth', 'active', 'account'])->group(function () {
         Route::inertia('/agents', 'AgentsPage')->middleware('module:ai_agents');
         Route::inertia('/contacts', 'ContactsPage')->middleware('module:contacts');
         Route::inertia('/templates', 'TemplatesPage')->middleware('module:templates');
-        Route::inertia('/templates/create', 'TemplatesPage')->middleware('module:templates.create');
+        Route::inertia('/templates/create', 'TemplatesPage', ['templateLanguages' => \App\Services\TemplateApprovalPayload::languages()])->middleware('module:templates.create');
         Route::get('/templates/{templateId}/edit', fn (string $templateId) => Inertia::render('TemplatesPage', [
             'templateId' => $templateId,
+            'templateLanguages' => \App\Services\TemplateApprovalPayload::languages(),
         ]))->middleware('module:templates.edit');
         Route::inertia('/workspace', 'WorkspacePage')->middleware('module:workspace');
         Route::inertia('/reports', 'ReportsPage')->middleware('module:reports');
@@ -152,6 +149,8 @@ Route::middleware(['auth', 'active', 'account'])->group(function () {
         Route::inertia('/settings', 'SettingsPage')->middleware('module:settings');
         Route::inertia('/settings/api-integration', 'ApiIntegrationPage')
             ->middleware(['module:settings', 'role:owner'])->name('settings.api-integration');
+        Route::inertia('/settings/admin-enquiry-form', 'AdminEnquiryFormPage')
+            ->middleware(['module:settings', 'role:owner'])->name('settings.admin-enquiry-form');
         Route::get('/settings/template-mapping', function () {
             $mappings = EnquiryTemplateMapping::query()
                 ->with(['apiKey:id,name', 'template:id,name,language,body_text'])

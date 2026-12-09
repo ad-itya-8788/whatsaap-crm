@@ -732,14 +732,11 @@ class BroadcastService
     {
         try {
             $values = [];
-            preg_match_all('/\{\{\s*(\d+)\s*\}\}/', (string) $template->body_text, $matches);
-
-            foreach ($matches[1] as $position) {
-                $config = $personalization[$position] ?? $personalization[(int) $position] ?? null;
-                $values[$position] = $this->resolveVariable($contact, $config);
+            $body = $personalization['body'] ?? [];
+            foreach (TemplateSendBuilder::placeholders($template->body_text) as $name) {
+                $config = $body[$name] ?? $personalization[$name] ?? null;
+                $values[$name] = $this->resolveVariable($contact, $config);
             }
-
-            ksort($values, SORT_NUMERIC);
 
             return $values;
         } catch (\Throwable $unexpectedError) {
@@ -1077,7 +1074,7 @@ class BroadcastService
             $rows = $contacts->map(function (Contact $contact) use ($broadcast, $template, $personalization, $recipientValues, $timestamp, $newRecipientStatus): array {
                 $phone = Phone::normalize($contact->phone_normalized ?: $contact->phone);
                 $variables = array_key_exists((string) $phone, $recipientValues)
-                    ? array_values($recipientValues[(string) $phone])
+                    ? $recipientValues[(string) $phone]
                     : ($template ? $this->templateVariables($template, $contact, $personalization) : []);
 
                 return [

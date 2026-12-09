@@ -126,16 +126,10 @@ export default function BroadcastWizardPage() {
   )
   const mediaType = templateMediaType(template)
 
-  const placeholders = useMemo(() => {
-    const found = []
-    for (const match of String(template?.body_text || '').matchAll(/\{\{(\d+)\}\}/g)) {
-      if (!found.includes(match[1])) found.push(match[1])
-    }
-    return found
-  }, [template])
+  const placeholders = useMemo(() => extractTemplateVariables(template?.body_text).map(String), [template?.body_text])
   const hasHeaderVariable = String(template?.header_type).toUpperCase() === 'TEXT' && extractTemplateVariables(template?.header_content).length > 0
   const buttonParams = templateButtons(template)
-    .map((button, index) => ({ label: templateButtonParameterLabel(button, index), index }))
+    .map((button, index) => ({ label: templateButtonParameterLabel(button, index, template), index }))
     .filter(({ label }) => label)
   const previewValues = useMemo(() => Object.fromEntries(placeholders.map((key) => {
     const config = form.personalization[key] || { source: 'static', value: '' }
@@ -216,8 +210,8 @@ export default function BroadcastWizardPage() {
     if (form.audience.opt_in_confirmed) data.append('audience[opt_in_confirmed]', '1')
 
     Object.entries(form.personalization).forEach(([key, config]) => {
-      data.append(`personalization[${key}][source]`, config.source)
-      data.append(`personalization[${key}][value]`, config.value)
+      data.append(`personalization[body][${key}][source]`, config.source)
+      data.append(`personalization[body][${key}][value]`, config.value)
     })
     if (form.header_text.trim()) data.append('personalization[header_text]', form.header_text)
     Object.entries(form.button_params).forEach(([index, value]) => {

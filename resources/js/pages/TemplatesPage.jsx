@@ -24,7 +24,10 @@ const blankForm = () => ({
   header_file: null,
   header_handle: '',
   footer_text: '',
-  buttons: '',
+  buttons: [],
+  headerSamples: {},
+  authentication: { add_security_recommendation: true, code_expiration_minutes: '', buttonText: 'Copy code' },
+  unsupported: [],
   variables: [],
 })
 
@@ -70,11 +73,12 @@ function statusTone(status) {
 
 function variableRows(body, source = {}) {
   const keys = placeholders(body)
+  const samples = Array.isArray(source?.[0]) ? source[0] : source
 
   return keys.map((key, index) => {
-    const value = Array.isArray(source)
-      ? source[index]
-      : source[key] ?? source[String(Number(key))] ?? source[`{{${key}}}`]
+    const value = Array.isArray(samples)
+      ? samples[/^[1-9]\d*$/.test(key) ? Number(key) - 1 : index]
+      : samples[key] ?? samples[`{{${key}}}`]
 
     return { key, value: value == null ? '' : String(value) }
   })
@@ -82,6 +86,13 @@ function variableRows(body, source = {}) {
 
 function formFromTemplate(template) {
   const headerType = String(template.header_type || '').toUpperCase()
+  const buttons = templateButtons(template).map((button) => typeof button === 'string' ? { type: 'QUICK_REPLY', text: button } : button)
+  const authentication = template.sample_values?._authentication
+  const unsupported = [...(template.sample_values?._unsupported || [])]
+  if (template.category === 'AUTHENTICATION' && buttons.some((button) =>
+    (button.type === 'OTP' && button.otp_type !== 'COPY_CODE') || !['OTP', 'URL'].includes(button.type))) {
+    unsupported.push('authentication buttons')
+  }
 
   return {
     name: template.name || '',
@@ -93,33 +104,18 @@ function formFromTemplate(template) {
     header_file: null,
     header_handle: template.header_handle || '',
     footer_text: template.footer_text || '',
-    buttons: Array.isArray(template.buttons)
-      ? template.buttons.map((button) => (typeof button === 'string' ? button : button?.text || button?.title || '')).filter(Boolean).join('\n')
-      : '',
+    buttons,
+    headerSamples: template.sample_values?._header || {},
+    authentication: { add_security_recommendation: authentication?.add_security_recommendation ?? true,
+      code_expiration_minutes: authentication?.code_expiration_minutes ?? '', buttonText: buttons[0]?.text || 'Copy code' },
+    unsupported,
     variables: variableRows(template.body_text || '', template.sample_values || {}),
   }
 }
 
-function revisionTemplateName(name, templates) {
-  const base = String(name || 'template').replace(/_v\d+$/, '') || 'template'
-  const existingNames = new Set(templates.map((template) => String(template.name || '').toLowerCase()))
-  let version = 2
-  let candidate = ''
-
-  do {
-    const suffix = `_v${version}`
-    candidate = `${base.slice(0, 255 - suffix.length)}${suffix}`
-    version += 1
-  } while (existingNames.has(candidate.toLowerCase()))
-
-  return candidate
-}
-
-const visitTemplates = (url, options) => router.visit(url, { preserveState: true, ...options })
-
 export default function TemplatesPage() {
   const { pathname, search } = usePageLocation()
-  const { templateId, branding } = usePage().props
+  const { templateId, branding, templateLanguages = ['en_US'] } = usePage().props
   const revisionId = new URLSearchParams(search).get('revision')
   const isEditor = pathname === '/templates/create' || Boolean(templateId)
   const editorRoute = templateId ? `edit:${templateId}` : `create:${revisionId || ''}`
@@ -132,11 +128,13 @@ export default function TemplatesPage() {
     manage: hasPermission(user, 'templates', 'manage'),
     send: hasPermission(user, 'templates', 'send'),
   }
-  const cachedTemplates = getCachedApiResponse('/api/app/whatsapp/templates')
-  const cachedContacts = getCachedApiResponse('/api/app/whatsapp/template-contacts')
-  const [templates, setTemplates] = useState(() => extractList(cachedTemplates?.data))
-  const [contacts, setContacts] = useState(() => extractList(cachedContacts?.data))
-  const revisionSource = revisionId ? templates.find((item) => String(item.id) === revisionId) : null
+  const [templates, setTemplates] = useState([])
+  const [contacts, setContacts] = useState([])
+  const [revisionSource, setRevisionSource] = useState(null)
+  const [facets, setFacets] = useState({})
+  const [nextTemplateCursor, setNextTemplateCursor] = useState(null)
+  const [loadingMoreTemplates, setLoadingMoreTemplates] = useState(false)
+  const templateRequest = useRef(null)
   const [form, setForm] = useState(blankForm)
   const [editingId, setEditingId] = useState(null)
   const canManage = editingId != null ? permissions.update : permissions.create
@@ -145,10 +143,12 @@ export default function TemplatesPage() {
   const [categoryFilter, setCategoryFilter] = useState('')
   const [languageFilter, setLanguageFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
-  const [loading, setLoading] = useState(() => !cachedTemplates)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState('')
+  const [fieldErrors, setFieldErrors] = useState({})
+  const actionPending = useRef(false)
   const [sendTarget, setSendTarget] = useState(null)
   const [sendContact, setSendContact] = useState('')
   const [sendValues, setSendValues] = useState({})
@@ -161,37 +161,60 @@ export default function TemplatesPage() {
   const sendAttempt = useRef(null)
   const initializedEditorRoute = useRef('')
 
-  const load = useCallback(async ({ initial = false, signal } = {}) => {
-    const cached = getCachedApiResponse('/api/app/whatsapp/templates')
-    if (cached) setTemplates(extractList(cached.data))
-    if (initial) setLoading(!cached)
+  const load = useCallback(async ({ cursor = null, force = false } = {}) => {
+    if (isEditor || (cursor && templateRequest.current)) return
+    templateRequest.current?.abort()
+    const controller = new AbortController()
+    templateRequest.current = controller
+    const params = {
+      per_page: 30, cursor: cursor || undefined, search: query || undefined,
+      category: categoryFilter || undefined, language: languageFilter || undefined, status: statusFilter || undefined,
+    }
+    const cached = !cursor && !force && getCachedApiResponse('/api/app/whatsapp/templates', { params })
+    if (cached) {
+      setTemplates(extractList(cached.data))
+      setNextTemplateCursor(cached.data.next_cursor)
+      setFacets(cached.data.facets || {})
+    }
+    setLoading(!cursor && !cached && !force)
+    setLoadingMoreTemplates(Boolean(cursor))
     setError('')
     try {
-      const { data } = await api.get('/api/app/whatsapp/templates', { signal })
-      if (signal?.aborted) return
-      setTemplates(extractList(data))
+      const { data } = await api.get('/api/app/whatsapp/templates', { params, signal: controller.signal, cache: !force })
+      if (controller.signal.aborted) return
+      const rows = extractList(data)
+      setTemplates((existing) => cursor ? [...new Map([...existing, ...rows].map((row) => [row.id, row])).values()] : rows)
+      setNextTemplateCursor(data.next_cursor)
+      if (!cursor) setFacets(data.facets || {})
     } catch (requestError) {
-      if (!signal?.aborted && requestError.code !== 'ERR_CANCELED') {
+      if (!controller.signal.aborted && requestError.code !== 'ERR_CANCELED') {
         setError(errorMessage(requestError, 'Unable to load message templates.'))
       }
     } finally {
-      if (initial && !signal?.aborted) setLoading(false)
+      if (templateRequest.current === controller) {
+        templateRequest.current = null
+        setLoading(false)
+        setLoadingMoreTemplates(false)
+      }
     }
-  }, [])
+  }, [isEditor, query, categoryFilter, languageFilter, statusFilter])
 
   useEffect(() => {
-    const controller = new AbortController()
-    load({ initial: true, signal: controller.signal })
-    return () => controller.abort()
+    void load()
+    return () => {
+      templateRequest.current?.abort()
+      templateRequest.current = null
+    }
   }, [load])
 
   useEffect(() => {
+    if (isEditor || !permissions.send) return
     const controller = new AbortController()
     api.get('/api/app/whatsapp/template-contacts', { signal: controller.signal })
       .then(({ data }) => { if (!controller.signal.aborted) setContacts(extractList(data)) })
       .catch(() => {})
     return () => controller.abort()
-  }, [])
+  }, [isEditor, permissions.send])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(searchInput.trim()), 200)
@@ -204,45 +227,46 @@ export default function TemplatesPage() {
       setEditingId(null)
       return
     }
-
     if (initializedEditorRoute.current === editorRoute) return
+    setRevisionSource(null)
 
-    if (!templateId) {
-      if (revisionId && !revisionSource) {
-        if (!loading && !error) visitTemplates('/templates', { replace: true })
-        return
-      }
+    const sourceId = templateId || revisionId
+    if (!sourceId) {
       initializedEditorRoute.current = editorRoute
-      setForm(revisionSource
-        ? { ...formFromTemplate(revisionSource), name: revisionTemplateName(revisionSource.name, templates) }
-        : blankForm())
+      setForm(blankForm())
       setEditingId(null)
       setSendTarget(null)
+      setLoading(false)
       setError('')
       setNotice('')
       return
     }
 
-    const template = templates.find((item) => String(item.id) === String(templateId))
-
-    if (template) {
-      initializedEditorRoute.current = editorRoute
-      if (templateStatus(template) === 'APPROVED') {
-        setError('Approved templates cannot be edited.')
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+    api.get(`/api/app/whatsapp/templates/${encodeURIComponent(sourceId)}`, {
+      signal: controller.signal, params: revisionId && !templateId ? { revision: true } : undefined,
+    }).then(({ data: template }) => {
+      if (controller.signal.aborted) return
+      if (templateId && (template.meta_template_id || ['APPROVED', 'PENDING'].includes(templateStatus(template)))) {
+        setError('Create a revision to edit a template managed by Meta.')
         visitTemplates('/templates', { replace: true })
         return
       }
-      setForm(formFromTemplate(template))
-      setEditingId(template.id)
-      setSendTarget(null)
-      setError('')
-      setNotice('')
-    } else if (!loading && !error) {
       initializedEditorRoute.current = editorRoute
-      setError('Template not found.')
-      visitTemplates('/templates', { replace: true })
-    }
-  }, [editorRoute, error, isEditor, loading, revisionId, revisionSource, templateId, templates])
+      if (revisionId && !templateId) setRevisionSource(template)
+      setForm(revisionId && !templateId ? { ...formFromTemplate(template), name: template.revision_name } : formFromTemplate(template))
+      setEditingId(templateId ? template.id : null)
+      setSendTarget(null)
+      setNotice('')
+    }).catch((failure) => {
+      if (controller.signal.aborted) return
+      setError(errorMessage(failure, 'Unable to load this template.'))
+      if (failure.response?.status === 404) visitTemplates('/templates', { replace: true })
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [editorRoute, isEditor, revisionId, templateId])
 
   useEffect(() => {
     if (!form.header_file || !['IMAGE', 'VIDEO'].includes(form.header_type)) {
@@ -256,21 +280,33 @@ export default function TemplatesPage() {
   }, [form.header_file, form.header_type])
 
   const run = async (key, action, successMessage) => {
+    if (actionPending.current) return false
+    actionPending.current = true
     setBusy(key)
+    setFieldErrors({})
     setError('')
     setNotice('')
     try {
-      await action()
+      const { data } = await action()
+      if (key.startsWith('submit-') && data?.status === 'REJECTED') {
+        const message = data.rejection_reason || 'Meta rejected the template.'
+        setError(message)
+        toast.error(message)
+        await load({ force: true })
+        return false
+      }
       setNotice(successMessage)
       toast.success(successMessage)
-      await load()
+      if (!key.startsWith('send-')) await load({ force: true })
       return true
     } catch (requestError) {
+      setFieldErrors(requestError.response?.data?.errors || {})
       const message = errorMessage(requestError, 'Unable to complete the request.')
       setError(message)
       toast.error(message)
       return false
     } finally {
+      actionPending.current = false
       setBusy('')
     }
   }
@@ -280,51 +316,27 @@ export default function TemplatesPage() {
     return values
   }, {}), [form.variables])
 
-  const summary = useMemo(() => ({
-    total: templates.length,
-    approved: templates.filter((template) => templateStatus(template) === 'APPROVED').length,
-    pending: templates.filter((template) => isPendingStatus(templateStatus(template))).length,
-    rejected: templates.filter((template) => isRejectedStatus(templateStatus(template))).length,
-  }), [templates])
+  const authenticationOnly = form.category === 'AUTHENTICATION'
+  const headerVariables = form.header_type === 'TEXT' ? placeholders(form.header_text) : []
+  const bodyLimit = form.header_type || form.footer_text || form.buttons.length ? 1024 : 4096
+  const fieldIssue = (key) => fieldErrors[key]?.[0]
+  const complete = authenticationOnly
+    ? Boolean(form.authentication.buttonText.trim())
+    : form.body_text.trim() && form.body_text.length <= bodyLimit
+      && form.variables.every(({ value }) => value.trim())
+      && headerVariables.every((key) => String(form.headerSamples[key] || '').trim())
+      && (form.header_type !== 'TEXT' || form.header_text.trim())
+      && (!mediaHeaderTypes.includes(form.header_type) || form.header_handle)
+      && form.buttons.every((button) => (button.type === 'COPY_CODE' || button.text?.trim())
+        && (button.type !== 'URL' || (button.url?.trim() && (!button.url.includes('{{') || button.example?.[0]?.trim())))
+        && (button.type !== 'PHONE_NUMBER' || /^\+[1-9]\d{6,14}$/.test(button.phone_number || ''))
+        && (button.type !== 'COPY_CODE' || button.example?.[0]?.trim()))
 
-  const categoryOptions = useMemo(() => [...new Set([
-    ...categories,
-    ...templates.map((template) => String(template.category || '').toUpperCase()).filter(Boolean),
-  ])], [templates])
-
-  const languageOptions = useMemo(() => {
-    const languages = ['en_US', ...templates.map((template) => String(template.language || '').trim()).filter(Boolean)]
-    return [...new Set(languages)]
-  }, [templates])
-
-  const searchFilteredTemplates = useMemo(() => {
-    const search = query.trim().toLowerCase()
-
-    return templates.filter((template) => {
-      const matchesSearch = !search
-        || String(template.name || '').toLowerCase().includes(search)
-        || String(template.body_text || '').toLowerCase().includes(search)
-      const matchesCategory = !categoryFilter || String(template.category || '').toUpperCase() === categoryFilter
-      const matchesLanguage = !languageFilter || String(template.language || '').trim() === languageFilter
-
-      return matchesSearch && matchesCategory && matchesLanguage
-    })
-  }, [templates, query, categoryFilter, languageFilter])
-
-  const tabCounts = useMemo(() => ({
-    all: searchFilteredTemplates.length,
-    approved: searchFilteredTemplates.filter((template) => templateStatus(template) === 'APPROVED').length,
-    pending: searchFilteredTemplates.filter((template) => isPendingStatus(templateStatus(template))).length,
-    rejected: searchFilteredTemplates.filter((template) => isRejectedStatus(templateStatus(template))).length,
-  }), [searchFilteredTemplates])
-
-  const filteredTemplates = useMemo(() => searchFilteredTemplates.filter((template) => {
-    const status = templateStatus(template)
-    return !statusFilter
-      || (statusFilter === 'PENDING' ? isPendingStatus(status)
-        : statusFilter === 'REJECTED' ? isRejectedStatus(status)
-          : status === statusFilter)
-  }), [searchFilteredTemplates, statusFilter])
+  const summary = facets.summary || { total: 0, approved: 0, pending: 0, rejected: 0 }
+  const categoryOptions = [...new Set([...categories, ...(facets.categories || [])])]
+  const languageOptions = [...new Set(['en_US', ...(facets.languages || [])])]
+  const tabCounts = { all: facets.tabs?.total || 0, ...facets.tabs }
+  const filteredTemplates = templates
 
   const activePreview = useMemo(() => {
     if (!previewTarget) return null
@@ -347,7 +359,7 @@ export default function TemplatesPage() {
     { label: 'Rejected Templates', value: summary.rejected, icon: 'alertCircle', tone: 'danger' },
   ]
 
-  const emptyState = !templates.length
+  const emptyState = !summary.total
     ? { title: 'No templates yet', description: 'Create a template or sync from Meta to get started.' }
     : statusFilter === 'APPROVED' && !summary.approved
       ? { title: 'No approved templates', description: 'Submit a draft for review or sync approved templates from Meta.' }
@@ -379,8 +391,13 @@ export default function TemplatesPage() {
     setForm((current) => {
       const keys = placeholders(current.body_text)
       const numericKeys = keys.map(Number).filter(Number.isInteger)
-      let nextKey = Math.max(0, ...numericKeys) + 1
-      while (keys.includes(String(nextKey))) nextKey += 1
+      let nextIndex = Math.max(0, ...numericKeys) + 1
+      const named = keys.some((key) => !/^\d+$/.test(key))
+      let nextKey = named ? 'variable_' + (keys.length + 1) : String(nextIndex)
+      while (keys.includes(nextKey)) {
+        nextIndex += 1
+        nextKey = named ? 'variable_' + (keys.length + nextIndex) : String(nextIndex)
+      }
       const separator = current.body_text && !/\s$/.test(current.body_text) ? ' ' : ''
 
       return {
@@ -418,27 +435,27 @@ export default function TemplatesPage() {
 
   const saveTemplate = async (event) => {
     event.preventDefault()
-    if (!canManage) return
-    const buttonLabels = form.buttons.split('\n').map((value) => value.trim()).filter(Boolean)
-    if (buttonLabels.length > 3) {
-      setError('WhatsApp templates can have up to 3 quick-reply buttons.')
-      return
-    }
-
-    const headerData = form.header_type === 'TEXT' && form.header_text.trim()
-      ? { type: 'TEXT', text: form.header_text.trim() }
+    if (!canManage || !complete || form.unsupported.length || busy || actionPending.current) return
+    const headerData = form.header_type === 'TEXT'
+      ? { type: 'TEXT', text: form.header_text.trim(), samples: Object.fromEntries(headerVariables.map((key) => [key, form.headerSamples[key]])) }
       : mediaHeaderTypes.includes(form.header_type)
         ? { type: form.header_type, handle: form.header_handle }
         : null
     const payload = {
       name: form.name.trim(),
       category: form.category,
-      language: form.language.trim(),
-      body_text: form.body_text.trim(),
-      header_data: headerData,
-      footer_text: form.footer_text.trim() || null,
-      buttons: buttonLabels,
-      sample_values: sampleValues,
+      language: form.language,
+      body_text: authenticationOnly ? null : form.body_text.trim(),
+      header_data: authenticationOnly ? null : headerData,
+      footer_text: authenticationOnly ? null : form.footer_text.trim() || null,
+      buttons: authenticationOnly
+        ? [{ type: 'OTP', otp_type: 'COPY_CODE', text: form.authentication.buttonText.trim() }]
+        : form.buttons,
+      sample_values: authenticationOnly ? {} : sampleValues,
+      ...(authenticationOnly ? { authentication: {
+        add_security_recommendation: form.authentication.add_security_recommendation,
+        code_expiration_minutes: form.authentication.code_expiration_minutes === '' ? null : Number(form.authentication.code_expiration_minutes),
+      } } : {}),
     }
     const isEditing = editingId !== null
     const done = await run(
@@ -531,12 +548,8 @@ export default function TemplatesPage() {
   }
 
   const openSend = (template) => {
-    const keys = placeholders(template.body_text)
-    const source = template.sample_values || {}
-    const initial = keys.reduce((values, key) => {
-      values[key] = source[key] ?? source[String(Number(key))] ?? ''
-      return values
-    }, {})
+    const initial = Object.fromEntries(variableRows(template.body_text, template.sample_values || {})
+      .map(({ key, value }) => [key, value]))
     setPreviewTarget(null)
     setSendTarget(template)
     setSendContact('')
@@ -598,7 +611,7 @@ export default function TemplatesPage() {
     const done = await run(
       `send-${sendTarget.id}`,
       () => api.post(`/api/app/whatsapp/templates/${sendTarget.id}/send`, sendPayload),
-      'Template sent successfully.',
+      'Template queued.',
     )
     if (done) {
       sendAttempt.current = null
@@ -656,7 +669,7 @@ export default function TemplatesPage() {
         {!isEditor && (
           <section className="card template-library">
             <header className="panel-header template-library-header">
-              <h2>Template library <span className="template-count">{templates.length}</span></h2>
+              <h2>Template library <span className="template-count">{summary.total}</span></h2>
             </header>
             <div className="template-tabs-wrap">
               <div className="tabs template-status-tabs" role="tablist" aria-label="Filter templates by status">
@@ -743,7 +756,11 @@ export default function TemplatesPage() {
               )}
             </div>
             {!loading && templates.length > 0 && (
-              <div className="template-list-footer">Showing {filteredTemplates.length} of {templates.length} templates</div>
+              <div className="template-list-footer">
+                Showing {filteredTemplates.length} of {(statusFilter ? tabCounts[statusFilter.toLowerCase()] : tabCounts.all) ?? summary.total} templates
+                {nextTemplateCursor && <button type="button" className="button button-sm button-secondary" disabled={loadingMoreTemplates}
+                  onClick={() => load({ cursor: nextTemplateCursor })}>{loadingMoreTemplates ? 'Loading...' : 'Load more'}</button>}
+              </div>
             )}
           </section>
         )}
@@ -778,14 +795,15 @@ export default function TemplatesPage() {
               name={form.name}
               category={form.category}
               language={form.language}
-              body={form.body_text}
-              header={form.header_text}
-              footer={form.footer_text}
-              values={sampleValues}
-              mediaType={form.header_type}
+              body={authenticationOnly ? 'Your verification code is {{1}}.' : form.body_text}
+              header={authenticationOnly ? '' : form.header_text}
+              headerValues={form.headerSamples}
+              footer={authenticationOnly && form.authentication.code_expiration_minutes ? `This code expires in ${form.authentication.code_expiration_minutes} minutes.` : authenticationOnly ? '' : form.footer_text}
+              values={authenticationOnly ? { 1: '123456' } : sampleValues}
+              mediaType={authenticationOnly ? '' : form.header_type}
               mediaUrl={headerPreviewUrl}
               mediaName={form.header_file?.name || (form.header_handle ? 'Previously uploaded media' : '')}
-              buttons={form.buttons}
+              buttons={authenticationOnly ? [{ type: 'OTP', text: form.authentication.buttonText }] : form.buttons}
             />
           </div>
         )}
@@ -800,6 +818,10 @@ export default function TemplatesPage() {
               {editingId && <span className="badge badge-pending">Draft changes</span>}
             </header>
             <form onSubmit={saveTemplate}>
+              {form.unsupported.length > 0 && <p className="alert alert-error">This template contains components the editor cannot recreate: {form.unsupported.join(', ')}.</p>}
+              {Object.keys(fieldErrors).length > 0 && <ul className="alert alert-error" role="alert">
+                {Object.entries(fieldErrors).map(([field, messages]) => <li key={field}>{messages[0]}</li>)}
+              </ul>}
               <section className="template-form-section">
                 <h3>Template details</h3>
                 <div className="form-grid">
@@ -810,6 +832,8 @@ export default function TemplatesPage() {
                       className="input"
                       required
                       pattern="[a-z0-9_]+"
+                      maxLength={255}
+                      aria-invalid={Boolean(fieldIssue('name'))}
                       title="Use lowercase letters, numbers, and underscores only."
                       value={form.name}
                       onChange={(event) => setForm({ ...form, name: event.target.value })}
@@ -823,9 +847,11 @@ export default function TemplatesPage() {
                   </div>
                   <div className="field">
                     <label className="field-label" htmlFor="template-language">Language</label>
-                    <input id="template-language" className="input" required value={form.language} onChange={(event) => setForm({ ...form, language: event.target.value })} />
-                    <span className="field-hint">Example: en_US</span>
+                    <select id="template-language" className="select" value={form.language} onChange={(event) => setForm({ ...form, language: event.target.value })}>
+                      {[...new Set([...templateLanguages, form.language])].map((code) => <option key={code} value={code}>{code}</option>)}
+                    </select>
                   </div>
+                  {!authenticationOnly && <>
                   <div className="field">
                     <label className="field-label" htmlFor="template-header-type">Header type <span className="muted">(optional)</span></label>
                     <select
@@ -839,6 +865,7 @@ export default function TemplatesPage() {
                         header_text: '',
                         header_file: null,
                         header_handle: '',
+                        headerSamples: {},
                       }))}
                     >
                       <option value="">No header</option>
@@ -852,6 +879,12 @@ export default function TemplatesPage() {
                     <div className="field field-full">
                       <label className="field-label" htmlFor="template-header-text">Header text</label>
                       <input id="template-header-text" className="input" maxLength="60" value={form.header_text} onChange={(event) => setForm({ ...form, header_text: event.target.value })} />
+                      <span className="field-hint">{form.header_text.length}/60</span>
+                      {headerVariables.map((key) => <label key={key} className="field">
+                        <span className="field-label">{`Header sample for {{${key}}}`}</span>
+                        <input className="input" required maxLength={255} value={form.headerSamples[key] || ''}
+                          onChange={(event) => setForm({ ...form, headerSamples: { ...form.headerSamples, [key]: event.target.value } })} />
+                      </label>)}
                     </div>
                   )}
                   {mediaHeaderTypes.includes(form.header_type) && (
@@ -890,26 +923,65 @@ export default function TemplatesPage() {
                       )}
                     </div>
                   )}
+                  </>}
                 </div>
               </section>
 
+              {authenticationOnly ? <section className="template-form-section">
+                <h3>Authentication</h3>
+                <p>Meta generates the message and optional expiry notice. This editor supports OTP Copy Code.</p>
+                <label className="field"><span className="field-label">Copy button label</span>
+                  <input className="input" required maxLength={25} value={form.authentication.buttonText}
+                    onChange={(event) => setForm({ ...form, authentication: { ...form.authentication, buttonText: event.target.value } })} />
+                </label>
+                <label><input type="checkbox" checked={Boolean(form.authentication.add_security_recommendation)}
+                  onChange={(event) => setForm({ ...form, authentication: { ...form.authentication, add_security_recommendation: event.target.checked } })} /> Include security guidance</label>
+                <label className="field"><span className="field-label">Code expiry in minutes (optional)</span>
+                  <input className="input" type="number" min={1} max={90} value={form.authentication.code_expiration_minutes ?? ''}
+                    onChange={(event) => setForm({ ...form, authentication: { ...form.authentication, code_expiration_minutes: event.target.value } })} />
+                </label>
+              </section> : <>
               <section className="template-form-section">
                 <h3>Message content</h3>
                 <div className="field">
                   <label className="field-label" htmlFor="template-body">Message body</label>
-                  <textarea id="template-body" className="textarea" rows="4" maxLength="4096" required value={form.body_text} onChange={(event) => updateBody(event.target.value)} />
-                  <span className="field-hint">Use placeholders such as {'{{1}}'} and {'{{2}}'}.</span>
+                  <textarea id="template-body" className="textarea" rows="4" maxLength={bodyLimit} required aria-invalid={Boolean(fieldIssue('body_text'))} value={form.body_text} onChange={(event) => updateBody(event.target.value)} />
+                  <span className="field-hint">{form.body_text.length}/{bodyLimit}. Use {'{{1}}'} or {'{{student_name}}'} consistently.</span>
                 </div>
                 <div className="form-grid">
                   <div className="field">
                     <label className="field-label" htmlFor="template-footer">Footer <span className="muted">(optional)</span></label>
-                    <input id="template-footer" className="input" maxLength="2048" value={form.footer_text} onChange={(event) => setForm({ ...form, footer_text: event.target.value })} />
+                    <input id="template-footer" className="input" maxLength="60" value={form.footer_text} onChange={(event) => setForm({ ...form, footer_text: event.target.value })} />
                   </div>
-                  <div className="field">
-                    <label className="field-label" htmlFor="template-buttons">Buttons <span className="muted">(optional)</span></label>
-                    <textarea id="template-buttons" className="textarea" rows="2" maxLength="400" value={form.buttons} onChange={(event) => setForm({ ...form, buttons: event.target.value })} placeholder="One button label per line" />
-                    <span className="field-hint">Up to 3 quick-reply buttons.</span>
-                  </div>
+                </div>
+                <div className="field">
+                  <span className="field-label">Buttons</span>
+                  {form.buttons.map((button, index) => {
+                    const change = (next) => setForm({ ...form, buttons: form.buttons.map((row, i) => i === index ? { ...row, ...next } : row) })
+                    return <div key={index} className="form-grid">
+                      <label className="field"><span className="field-label">Button {index + 1} type</span>
+                        <select className="select" value={button.type} onChange={(event) => change({ type: event.target.value, example: [] })}>
+                          {Array.from(new Set(['QUICK_REPLY', 'URL', 'PHONE_NUMBER', 'COPY_CODE', button.type])).filter(Boolean).map((type) => <option key={type}>{type}</option>)}
+                        </select>
+                      </label>
+                      {button.type !== 'COPY_CODE' && <label className="field"><span className="field-label">Button label</span>
+                        <input className="input" required maxLength={25} value={button.text || ''} onChange={(event) => change({ text: event.target.value })} />
+                      </label>}
+                      {button.type === 'URL' && <label className="field"><span className="field-label">{'Website URL (optional {{1}} suffix)'}</span>
+                        <input className="input" required value={button.url || ''} onChange={(event) => change({ url: event.target.value })} />
+                      </label>}
+                      {button.type === 'PHONE_NUMBER' && <label className="field"><span className="field-label">International phone number</span>
+                        <input className="input" type="tel" required value={button.phone_number || ''} onChange={(event) => change({ phone_number: event.target.value })} />
+                      </label>}
+                      {(button.type === 'COPY_CODE' || (button.type === 'URL' && button.url?.includes('{{'))) && <label className="field">
+                        <span className="field-label">{button.type === 'COPY_CODE' ? 'Example coupon code' : 'Complete example URL'}</span>
+                        <input className="input" required maxLength={button.type === 'COPY_CODE' ? 15 : 2000}
+                          value={typeof button.example === 'string' ? button.example : button.example?.[0] || ''} onChange={(event) => change({ example: [event.target.value] })} />
+                      </label>}
+                      <button type="button" className="button button-sm button-secondary" onClick={() => setForm({ ...form, buttons: form.buttons.filter((_, i) => i !== index) })}>Remove button {index + 1}</button>
+                    </div>
+                  })}
+                  <button type="button" className="button button-sm button-secondary" disabled={form.buttons.length >= 10} onClick={() => setForm({ ...form, buttons: [...form.buttons, { type: 'QUICK_REPLY', text: '' }] })}>Add button</button>
                 </div>
               </section>
 
@@ -917,18 +989,19 @@ export default function TemplatesPage() {
                 <div className="variables-head">
                   <div>
                     <strong>Variables &amp; sample values</strong>
-                    <p>These values appear only in the preview.</p>
+                    <p>Meta uses these values to review your template.</p>
                   </div>
                   <button type="button" className="button button-sm button-secondary" onClick={addVariable} disabled={!canManage}><Icon name="plus" size={14} /> Add variable</button>
                 </div>
                 {form.variables.length ? form.variables.map((row) => (
                   <div className="var-row" key={row.key}>
                     <span className="variable-token">{`{{${row.key}}}`}</span>
-                    <input className="input" placeholder={row.key === '1' ? 'Sample name' : 'Sample value'} aria-label={`Sample value for variable ${row.key}`} value={row.value} onChange={(event) => updateVariable(row.key, event.target.value)} />
+                    <input className="input" required maxLength={255} placeholder={row.key === '1' ? 'Sample name' : 'Sample value'} aria-label={`Sample value for variable ${row.key}`} value={row.value} onChange={(event) => updateVariable(row.key, event.target.value)} />
                   </div>
                 )) : <p className="variables-empty">Add a placeholder to the body to provide its sample value.</p>}
               </section>
 
+              </>}
               <div className="template-form-actions">
                 {editingId && <button type="button" className="button button-secondary" onClick={() => visitTemplates('/templates')}>Cancel edit</button>}
                 <button
@@ -939,7 +1012,7 @@ export default function TemplatesPage() {
                     || busy === `update-${editingId}`
                     || busy === 'header-media'
                     || !canManage
-                    || (mediaHeaderTypes.includes(form.header_type) && !form.header_handle)
+                    || !complete || form.unsupported.length > 0
                   }
                 >
                   {busy === 'create' || busy === `update-${editingId}`
@@ -1008,7 +1081,7 @@ export default function TemplatesPage() {
                   ))}
                 </div>
                 {templateButtons(sendTarget).map((button, index) => {
-                  const label = templateButtonParameterLabel(button, index)
+                  const label = templateButtonParameterLabel(button, index, sendTarget)
                   if (!label) return null
                   return (
                     <div className="field" key={index}>

@@ -94,6 +94,15 @@ $meta = new class extends MetaCloudApiService
 {
     public array $sends = [];
 
+    public array $uploads = [];
+
+    public function uploadMessageMedia(WhatsappConfig $config, Illuminate\Http\UploadedFile $file): string
+    {
+        $this->uploads[] = [$file->getClientOriginalName(), $file->getMimeType(), $file->getSize()];
+
+        return '100010';
+    }
+
     public function sendMessage(WhatsappConfig $config, string $to, array $payload): array
     {
         $this->sends[] = [$config->id, $to, $payload];
@@ -111,6 +120,7 @@ $app->instance(OutboundWebhookTarget::class, new class extends OutboundWebhookTa
         return parse_url($url, PHP_URL_HOST) === 'webhook.example.test' ? [] : null;
     }
 });
+$realQueue = Queue::getFacadeRoot();
 Queue::fake();
 $kernel = $app->make(Kernel::class);
 
@@ -410,3 +420,143 @@ echo count($cases)." external method/route cases passed with restricted, missing
 echo "API integration smoke tests passed (isolated database, mocked WhatsApp and queue).
 ";
 
+
+// Exercise actual database queue storage and worker execution alongside the mocked provider.
+Queue::swap($realQueue);
+config([
+    'app.key' => 'base64:'.base64_encode(random_bytes(32)),
+    'queue.default' => 'database',
+    'queue.connections.database.connection' => 'sqlite',
+    'queue.connections.database.queue' => 'default',
+]);
+AccountContext::setOwnerId($a->id);
+WhatsappConfig::forOwner($a->id)->whereKey($senderA->id)->update(['status' => 'connected']);
+$conversation = App\Models\Conversation::query()->firstOrFail();
+$conversation->update(['last_inbound_at' => now()]);
+$service = app(App\Services\MessagingService::class);
+$before = count($meta->sends);
+$input = ['content_type' => 'text', 'content_text' => 'Queued inbox smoke', 'idempotency_key' => 'inbox-deploy-smoke'];
+$message = $service->send($conversation, $input, $a->id, queued: true);
+check($message->status === 'queued' && count($meta->sends) === $before, 'The inbox request submitted to WhatsApp inline.');
+check($service->send($conversation, $input, $a->id, queued: true)->id === $message->id, 'Inbox retry duplicated the row.');
+check(DB::table('jobs')->count() === 1, 'Inbox retry duplicated the queued job.');
+check(! str_contains(DB::table('jobs')->value('payload'), $input['content_text']), 'The inbox job payload is not encrypted.');
+try {
+    $service->send($conversation, array_replace($input, ['content_text' => 'Changed']), $a->id, queued: true);
+    throw new RuntimeException('Inbox reused an idempotency key with changed content.');
+} catch (App\Exceptions\MessagingException $failure) {
+    check($failure->status === 409, 'Changed content did not return a conflict.');
+}
+Artisan::call('queue:work', ['connection' => 'database', '--once' => true]);
+AccountContext::setOwnerId($a->id);
+check($message->refresh()->status === 'sent' && count($meta->sends) === $before + 1, 'Database worker did not submit the queued message exactly once.');
+$interrupted = $service->send($conversation, array_replace($input, ['idempotency_key' => 'inbox-deploy-interrupted']), $a->id, queued: true);
+$interrupted->update(['status' => 'sending']);
+DB::table('jobs')->update(['attempts' => 1]);
+Artisan::call('queue:work', ['connection' => 'database', '--once' => true]);
+AccountContext::setOwnerId($a->id);
+check($interrupted->refresh()->status === 'pending' && count($meta->sends) === $before + 1, 'A worker retried a send whose provider outcome was unknown.');
+$jobCount = DB::table('jobs')->count();
+try {
+    DB::transaction(function () use ($service, $conversation, $input, $a) {
+        $service->send($conversation, array_replace($input, ['idempotency_key' => 'inbox-deploy-rollback']), $a->id, queued: true);
+        throw new LogicException('Smoke test rollback');
+    });
+} catch (LogicException $failure) {
+    check($failure->getMessage() === 'Smoke test rollback', $failure->getMessage());
+}
+check(DB::table('jobs')->count() === $jobCount && ! App\Models\Message::where('idempotency_key', 'inbox-deploy-rollback')->exists(),
+    'The message and database job did not roll back together.');
+echo "Database inbox queue, encrypted payload, retry, and atomic rollback checks passed.\n";
+
+
+AccountContext::setOwnerId($a->id);
+$variants = [
+    ['name' => 'performance_variant', 'language' => 'en_US', 'status' => 'APPROVED',
+        'components' => [['type' => 'BODY', 'text' => 'English']]],
+    ['name' => 'performance_variant', 'language' => 'hi', 'status' => 'APPROVED',
+        'components' => [['type' => 'BODY', 'text' => 'Hindi']]],
+];
+$lifecycle = app(App\Services\TemplateLifecycleService::class);
+$lifecycle->syncRemoteItems($senderA, $variants);
+$hindi = MessageTemplate::where('name', 'performance_variant')->where('language', 'hi')->firstOrFail();
+$hello = $service->send($conversation, [
+    'content_type' => 'template', 'template_name' => 'performance_variant',
+    'template_language' => 'hi', 'idempotency_key' => 'template-language-smoke',
+], $a->id, queued: true);
+check($hello->template->id === $hindi->id && $hello->template->body_text === 'Hindi', 'Template relation linked a different language.');
+$batch = App\Models\Message::with('template')->whereKey($hello->id)->firstOrFail();
+check($batch->template->id === $hindi->id, 'Eager template loading selected the wrong variant.');
+AccountContext::runFor($b->id, function () use ($hindi) {
+    $other = new App\Models\Message(['owner_id' => AccountContext::currentOwnerId(), 'message_template_id' => $hindi->id]);
+    check($other->template === null, 'A template from another workspace was resolved.');
+});
+
+$items = array_map(fn ($index) => [
+    'name' => 'bulk_timing_'.$index, 'language' => 'en_US', 'status' => 'APPROVED',
+    'components' => [['type' => 'BODY', 'text' => 'Imported content']],
+], range(1, 120));
+DB::enableQueryLog();
+DB::flushQueryLog();
+foreach ($items as $item) {
+    $lifecycle->syncRemoteItem($senderA, $item);
+}
+$individual = count(DB::getQueryLog());
+DB::flushQueryLog();
+check($lifecycle->syncRemoteItems($senderA, $items) === 120, 'Bulk sync lost template variants.');
+$bulk = count(DB::getQueryLog());
+DB::disableQueryLog();
+check($bulk <= 2 && $individual > $bulk, 'Bulk sync generated unnecessary SQL statements.');
+$paginated = $visit($a, 'GET', '/api/app/whatsapp/templates?per_page=1&search=performance_variant');
+check($paginated->getStatusCode() === 200, 'Template list could not paginate: '.$paginated->getContent());
+$page = $json($paginated);
+check(count($page['data']) === 1 && $page['next_cursor'] && $page['facets']['tabs']['total'] === 2, 'Template search, pagination or counts were incorrect.');
+$next = $json($visit($a, 'GET', '/api/app/whatsapp/templates?per_page=1&search=performance_variant&cursor='.rawurlencode($page['next_cursor'])));
+check(count($next['data']) === 1 && $next['data'][0]['id'] !== $page['data'][0]['id'], 'Template pagination duplicated a variant.');
+check($visit($b, 'GET', '/api/app/whatsapp/templates/'.$hindi->id)->getStatusCode() === 404, 'Template detail exposed another workspace.');
+
+$old = App\Models\Message::forOwner($a->id)->findOrFail($message->id);
+App\Models\Message::forOwner($a->id)->whereKey($old->id)->update(['updated_at' => now()->subMinutes(3)]);
+$delta = $visit($a, 'GET', '/api/app/realtime/sync?'.http_build_query([
+    'conversation_id' => $conversation->id,
+    'after_id' => $hello->id,
+    'oldest_id' => $old->id,
+    'since' => now()->subMinute()->toISOString(),
+    'message_since' => now()->subMinutes(5)->toISOString(),
+    'skip_conversations' => 'true',
+    'skip_messages' => 'false',
+]));
+check($delta->getStatusCode() === 200, 'Realtime sync rejected independent watermarks.');
+check(collect($json($delta)['messages'])->contains(fn ($row) => (int) $row['id'] === (int) $old->id),
+    'A status update outside the inbox watermark disappeared from a still-cached thread.');
+$contacts = $visit($a, 'GET', '/api/app/contacts?per_page=1');
+check($contacts->getStatusCode() === 200, 'Contact list could not use the workspace-safe conversation join: '.$contacts->getContent());
+
+echo "Template variant, pagination, contact join and independent realtime watermark checks passed.\n";
+echo "Measured template synchronization for 120 fixtures: {$individual} individual SQL statements, {$bulk} batched statements.\n";
+
+
+AccountContext::setOwnerId($a->id);
+Illuminate\Support\Facades\Storage::fake('local');
+$bin = Illuminate\Http\UploadedFile::fake()->image('fixture.png', 5, 5);
+$attachment = $service->send($conversation, [
+    'content_type' => 'image', 'file' => $bin, 'idempotency_key' => 'image-queue-smoke',
+], $a->id, queued: true);
+$staged = Illuminate\Support\Facades\Storage::disk('local')->files('outgoing-message-uploads');
+check($attachment->status === 'queued' && count($staged) === 1 && $meta->uploads === [], 'Media was not staged privately before the request returned.');
+Artisan::call('queue:work', ['connection' => 'database', '--once' => true]); // The earlier queued Hindi template.
+Artisan::call('queue:work', ['connection' => 'database', '--once' => true]);
+AccountContext::setOwnerId($a->id);
+check($attachment->refresh()->status === 'sent' && (string) $attachment->media_url === '100010'
+    && count($meta->uploads) === 1 && $meta->uploads[0][0] === 'fixture.png', 'The worker did not upload the staged attachment once.');
+check(Illuminate\Support\Facades\Storage::disk('local')->files('outgoing-message-uploads') === [], 'The worker left its staged upload behind.');
+
+$migration = require __DIR__.'/../database/migrations/2026_12_09_150000_link_messages_to_template_variants.php';
+$messageCount = DB::table('messages')->count();
+$migration->down();
+check(! Illuminate\Support\Facades\Schema::hasColumn('messages', 'message_template_id')
+    && DB::table('messages')->count() === $messageCount, 'Template relationship rollback removed historical messages.');
+$migration->up();
+check(DB::table('messages')->where('id', $hello->id)->value('message_template_id') === null,
+    'The historical backfill guessed a language for an ambiguous name.');
+echo "Staged attachment, cleanup, and reversible historical-template migration checks passed.\n";

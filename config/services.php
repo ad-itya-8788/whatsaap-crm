@@ -41,17 +41,6 @@ return [
         'rate_limit_per_minute' => (int) env('API_KEY_RATE_LIMIT_PER_MINUTE', 120),
     ],
 
-    'enquiry_test' => [
-        'api_key' => env('ENQUIRY_TEST_API_KEY'),
-        'rate_limits' => [
-            'per_phone_hour' => (int) env('ENQUIRY_TEST_PER_PHONE_PER_HOUR', 20),
-            'per_ip_minute' => (int) env('ENQUIRY_TEST_PER_IP_PER_MINUTE', 60),
-            'global_per_minute' => (int) env('ENQUIRY_TEST_GLOBAL_PER_MINUTE', 1200),
-            'read_per_ip_minute' => (int) env('ENQUIRY_TEST_READ_PER_IP_PER_MINUTE', 120),
-            'read_global_per_minute' => (int) env('ENQUIRY_TEST_READ_GLOBAL_PER_MINUTE', 2400),
-        ],
-    ],
-
     'whatsapp' => [
         'host' => env('WHATSAPP_BASE_HOST', 'graph.facebook.com'),
         'api_version' => env('META_GRAPH_API_VERSION') ?: env('WHATSAPP_API_VERSION', 'v27.0'),

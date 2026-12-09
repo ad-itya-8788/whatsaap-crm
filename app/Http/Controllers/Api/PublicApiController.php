@@ -312,6 +312,15 @@ class PublicApiController extends Controller
     public function enquiryTypes(Request $request): JsonResponse
     {
         try {
+            $application = $request->attributes->get(\App\Support\AdminEnquiryApplication::class);
+            if ($application instanceof \App\Support\AdminEnquiryApplication) {
+                $mappings = app(\App\Services\AdminEnquiryForm::class)->mappings($application->ownerId, $application->keyId)->sortKeys();
+
+                return response()->json([
+                    'data' => $mappings->keys(),
+                    'fields' => (object) $mappings->map(fn ($mapping) => $mapping->apiFields())->all(),
+                ]);
+            }
             $query = $this->key($request)->mappings()->where('is_active', true)->orderBy('enquiry_type');
             if ($request->query('include') !== 'fields') {
                 return response()->json(['data' => $query->pluck('enquiry_type')]);

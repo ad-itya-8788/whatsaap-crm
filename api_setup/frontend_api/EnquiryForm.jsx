@@ -173,6 +173,22 @@ const css = `
     font: 14px/1.6 system-ui, sans-serif;
   }
 
+  .enquiry-brand {
+    display: block;
+    width: min(190px, 100%);
+    height: 44px;
+    object-fit: contain;
+    object-position: left center;
+  }
+
+  .enquiry-trap {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
   .enquiry-card {
     width: min(100%, 480px);
     box-sizing: border-box;
@@ -444,6 +460,17 @@ const css = `
     background: light-dark(#fafcfb, #111b15);
   }
 
+  .enquiry-retry {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
   .enquiry-footer strong {
     color: var(--primary);
   }
@@ -499,6 +526,104 @@ const css = `
       font-size: 16px;
     }
   }
+
+  .enquiry-shell--public {
+    color-scheme: light;
+    --primary: #087856;
+    --border: #d9e7df;
+    --muted: #496358;
+    padding: clamp(14px, 4vw, 52px);
+    background: radial-gradient(ellipse at 15% 0%, #d6f0e3, transparent 58%), #f3f8f5;
+    color: #17362a;
+  }
+
+  .enquiry-shell--public .enquiry-card {
+    width: min(100%, 880px);
+    border-radius: 24px;
+    box-shadow: 0 24px 72px #143f2921;
+  }
+
+  .enquiry-shell--public .enquiry-header {
+    padding: clamp(24px, 4vw, 40px);
+    background: radial-gradient(ellipse at 100% 92%, #196c52, transparent 75%), #103d31;
+    color: #fff;
+    text-align: left;
+  }
+
+  .enquiry-shell--public .enquiry-header h1 {
+    margin: clamp(22px, 4vw, 44px) 0 12px;
+    font-size: clamp(29px, 4vw, 45px);
+    line-height: 1.05;
+    letter-spacing: -.045em;
+    text-wrap: balance;
+  }
+
+  .enquiry-shell--public .enquiry-header p {
+    max-width: 29ch;
+    color: #d6f2e7;
+    font-size: 14px;
+  }
+
+  .enquiry-shell--public .enquiry-content {
+    min-width: 0;
+    padding: clamp(20px, 4vw, 40px);
+  }
+
+  .enquiry-shell--public .enquiry-field {
+    min-width: 0;
+    font-size: 14px;
+  }
+
+  .enquiry-shell--public .enquiry-input {
+    background: #fbfdfb;
+    border-radius: 12px;
+  }
+
+  .enquiry-shell--public .enquiry-input:focus-within {
+    background: #fff;
+    box-shadow: 0 0 0 3px #08785624;
+  }
+
+  .enquiry-shell--public .enquiry-help,
+  .enquiry-shell--public .enquiry-consent {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .enquiry-shell--public .enquiry-consent {
+    background: #edf8f3;
+    border-color: #c6e5d8;
+  }
+
+  .enquiry-shell--public .enquiry-submit {
+    border-radius: 12px;
+    box-shadow: 0 6px 16px #08785625;
+  }
+
+  .enquiry-shell--public :is(.enquiry-submit, .enquiry-consent input):focus-visible {
+    outline: 2px solid #087856;
+    outline-offset: 4px;
+  }
+
+  .enquiry-shell--public .enquiry-footer {
+    background: #f8fbf9;
+  }
+
+  @media (min-width: 740px) {
+    .enquiry-shell--public .enquiry-card {
+      display: grid;
+      grid-template-columns: minmax(230px, .72fr) minmax(0, 1fr);
+    }
+
+    .enquiry-shell--public .enquiry-header {
+      grid-row: 1 / 3;
+    }
+
+    .enquiry-shell--public .enquiry-footer {
+      grid-column: 2;
+    }
+  }
+
 `
 
 // Lightweight icons without external dependencies
@@ -582,6 +707,8 @@ export default function EnquiryForm({
   submitEndpoint = '/enquiries',
   requestOptions = noOptions,
   variables,
+  publicForm = false,
+  logo,
 }) {
   const id = useId()
 
@@ -590,6 +717,7 @@ export default function EnquiryForm({
   const [fieldMap, setFieldMap] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [typesAttempt, setTypesAttempt] = useState(0)
   const [sending, setSending] = useState(false)
   const [result, setResult] = useState(null)
 
@@ -598,9 +726,10 @@ export default function EnquiryForm({
 
   const base = apiBaseUrl.replace(/\/$/, '')
   const configuredFields = fieldMap?.[form.enquiry_type]
-  const requiredFields = !form.enquiry_type ? [] : Array.isArray(configuredFields)
-    ? [...new Set(configuredFields.filter((field) => /^(?:name|branch|course|variables\.[a-zA-Z_][a-zA-Z0-9_]*)$/.test(field)))]
+  const mappedFields = !form.enquiry_type ? [] : Array.isArray(configuredFields)
+    ? configuredFields.filter((field) => /^(?:name|branch|course|variables\.[a-zA-Z_][a-zA-Z0-9_]*)$/.test(field))
     : ['name']
+  const requiredFields = [...new Set(publicForm ? ['name', ...mappedFields] : mappedFields)]
   const fieldValue = (field) => {
     if (typeof form[field] === 'string') return form[field]
     const name = field.replace(/^variables\./, '')
@@ -623,6 +752,11 @@ export default function EnquiryForm({
     setLoadError('')
     setTypes([])
     setFieldMap(null)
+    const timeout = setTimeout(() => {
+      controller.abort()
+      setLoadError('Enquiry types took too long to load.')
+      setLoading(false)
+    }, 10000)
 
     const headers = new Headers(requestOptions.headers)
     headers.set('Accept', 'application/json')
@@ -658,18 +792,22 @@ export default function EnquiryForm({
       .catch(() => {
         if (!controller.signal.aborted) {
           setLoadError(
-            'Unable to load enquiry types. Please refresh and try again.'
+            'Unable to load enquiry types.'
           )
         }
       })
       .finally(() => {
+        clearTimeout(timeout)
         if (!controller.signal.aborted) {
           setLoading(false)
         }
       })
 
-    return () => controller.abort()
-  }, [base, typesEndpoint, requestOptions])
+    return () => {
+      clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [base, typesEndpoint, requestOptions, typesAttempt])
 
   // Submit enquiry through the existing API
   async function submit(event) {
@@ -734,6 +872,7 @@ export default function EnquiryForm({
       enquiry_type: form.enquiry_type,
       phone,
       ...templateValues,
+      ...(publicForm ? { website: form.website || '' } : {}),
       variables: Object.keys(extraValues).length ? { ...variables, ...extraValues } : variables,
     }
 
@@ -797,7 +936,7 @@ export default function EnquiryForm({
 
         const outcome = resultForResponse(response, body)
 
-        if (outcome.type === 'success') {
+        if (outcome.type === 'success' || (publicForm && outcome.type === 'neutral')) {
           attempt.current = null
           setForm(empty)
           setResult(outcome)
@@ -823,7 +962,7 @@ export default function EnquiryForm({
   }
 
   return (
-    <main className="enquiry-shell">
+    <main className={publicForm ? 'enquiry-shell enquiry-shell--public' : 'enquiry-shell'}>
       <style>{css}</style>
 
       <section
@@ -832,6 +971,11 @@ export default function EnquiryForm({
       >
         {/* Header */}
         <header className="enquiry-header">
+          {publicForm ? <>
+            <img className="enquiry-brand" src={logo} alt="Aayojan AI Ping" />
+            <h1 id={id}>Admin Enquiry Form</h1>
+            <p>Share your details to receive WhatsApp updates about your enquiry.</p>
+          </> : <>
           <div className="enquiry-logo">
             <Icon name="school" size={32} />
           </div>
@@ -846,9 +990,11 @@ export default function EnquiryForm({
           <p>
             WhatsApp API Integration & Template Testing
           </p>
+          </>}
         </header>
 
         <div className="enquiry-content">
+          {!publicForm && <>
           <div className="enquiry-intro">
             <h2>Parent Information</h2>
             <p>
@@ -870,11 +1016,16 @@ export default function EnquiryForm({
             </div>
           </div>
 
+          </>}
           <form onSubmit={submit}>
+            {publicForm && <div className="enquiry-trap" aria-hidden="true">
+              <label>Leave this field empty<input tabIndex={-1} autoComplete="off" value={form.website || ''}
+                onChange={(event) => updateField('website', event.target.value)} /></label>
+            </div>}
             {/* Mobile number */}
             <label className="enquiry-field">
               <span>
-                Parent Mobile Number
+                {publicForm ? 'WhatsApp Mobile Number' : 'Parent Mobile Number'}
                 <span className="enquiry-required"> *</span>
               </span>
 
@@ -948,14 +1099,15 @@ export default function EnquiryForm({
             {requiredFields.map((field) => (
               <label className="enquiry-field" key={field}>
                 <span>
-                  {field === 'name' ? 'Parent Name' : formatType(field.replace(/^variables\./, ''))}
+                  {field === 'name' ? (publicForm ? 'Full Name' : 'Parent Name') : formatType(field.replace(/^variables\./, ''))}
                   <span className="enquiry-required" aria-hidden="true"> *</span>
                 </span>
                 <div className="enquiry-input">
                   <Icon name={field === 'name' ? 'user' : 'form'} />
                   <input
                     required
-                    maxLength={field.startsWith('variables.') ? 1024 : 255}
+                    type={field === 'variables.email' ? 'email' : 'text'}
+                    maxLength={field === 'variables.email' ? 255 : field.startsWith('variables.') ? 1024 : 255}
                     autoComplete={field === 'name' ? 'name' : undefined}
                     value={fieldValue(field)}
                     disabled={sending}
@@ -972,7 +1124,12 @@ export default function EnquiryForm({
                 role="alert"
               >
                 <Icon name="error" />
-                <div>{loadError}</div>
+                <div>
+                  {loadError}{' '}
+                  <button type="button" className="enquiry-retry" onClick={() => setTypesAttempt((attempt) => attempt + 1)}>
+                    Try again
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1001,9 +1158,8 @@ export default function EnquiryForm({
               />
 
               <span>
-                I confirm that the recipient has agreed to
-                receive WhatsApp messages regarding this
-                school enquiry.
+                {publicForm ? 'I agree to receive WhatsApp messages about this enquiry at the number I provided.'
+                  : 'I confirm that the recipient has agreed to receive WhatsApp messages regarding this school enquiry.'}
               </span>
             </label>
 
@@ -1021,12 +1177,12 @@ export default function EnquiryForm({
               {sending ? (
                 <>
                   <span className="enquiry-spinner" />
-                  Sending API Request...
+                  {publicForm ? 'Submitting…' : 'Sending API Request...'}
                 </>
               ) : (
                 <>
                   <Icon name="send" />
-                  Submit & Test API
+                  {publicForm ? 'Submit Enquiry' : 'Submit & Test API'}
                 </>
               )}
             </button>
@@ -1064,9 +1220,7 @@ export default function EnquiryForm({
         <footer className="enquiry-footer">
           Powered by <strong>Aayojan AI Ping</strong>
 
-          <p>
-            WhatsApp Cloud API · Integration Testing
-          </p>
+          {!publicForm && <p>WhatsApp Cloud API · Integration Testing</p>}
         </footer>
       </section>
     </main>

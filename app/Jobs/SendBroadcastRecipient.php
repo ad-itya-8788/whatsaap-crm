@@ -93,7 +93,7 @@ class SendBroadcastRecipient implements ShouldQueue
                 }
 
                 try {
-                    $variables = array_values($recipient->variables ?: []);
+                    $variables = $recipient->variables ?: [];
                     $personalization = $broadcast->personalization ?: [];
 
                     $conversation = Conversation::firstOrCreate(

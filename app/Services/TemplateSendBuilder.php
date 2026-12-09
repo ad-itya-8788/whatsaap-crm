@@ -24,8 +24,14 @@ class TemplateSendBuilder
 
     public static function renderText(?string $text, array $values): string
     {
-        return preg_replace_callback(self::PLACEHOLDER, fn (array $match) =>
-            (string) ($values[ctype_digit($match[1]) ? (int) $match[1] - 1 : $match[1]] ?? $match[0]), (string) $text);
+        $keys = array_flip(self::placeholders($text));
+        $list = array_is_list($values);
+        return preg_replace_callback(self::PLACEHOLDER, static function (array $match) use ($values, $keys, $list): string {
+            $name = $match[1];
+            $key = $list ? (ctype_digit($name) ? (int) $name - 1 : $keys[$name]) : $name;
+
+            return (string) ($values[$key] ?? $match[0]);
+        }, (string) $text);
     }
 
     public function components(MessageTemplate $template, array $params = [], ?array $headerMedia = null): array
@@ -44,6 +50,16 @@ class TemplateSendBuilder
 
             foreach ((array) ($template->buttons ?? []) as $index => $button) {
                 if (! is_array($button)) {
+                    continue;
+                }
+
+                if ($template->category === 'AUTHENTICATION' && (($button['otp_type'] ?? null) === 'COPY_CODE'
+                    || str_starts_with((string) ($button['url'] ?? ''), 'https://www.whatsapp.com/otp/code/'))) {
+                    $code = $body['parameters'][0]['text'] ?? null;
+                    if (! is_string($code) || trim($code) === '') {
+                        throw new RuntimeException('Enter the authentication code before sending.');
+                    }
+                    $components[] = $this->button('url', (int) $index, [['type' => 'text', 'text' => $code]]);
                     continue;
                 }
 
@@ -117,6 +133,9 @@ class TemplateSendBuilder
     {
         try {
             $names = self::placeholders($template->body_text);
+            if (! $names && $template->category === 'AUTHENTICATION') {
+                $names = ['1'];
+            }
             if ($names === []) {
                 return null;
             }

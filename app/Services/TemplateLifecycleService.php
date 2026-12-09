@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\MessageTemplate;
 use App\Models\WhatsappConfig;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 class TemplateLifecycleService
@@ -27,7 +28,7 @@ class TemplateLifecycleService
                 'PENDING_REVIEW' => 'PENDING',
                 'REINSTATED' => 'APPROVED',
                 'DELETED' => 'PENDING_DELETION',
-                'DRAFT', 'PENDING', 'APPROVED', 'REJECTED', 'PAUSED', 'DISABLED', 'IN_APPEAL', 'PENDING_DELETION' => $status,
+                'DRAFT', 'PENDING', 'APPROVED', 'REJECTED', 'PAUSED', 'DISABLED', 'IN_APPEAL', 'PENDING_DELETION', 'LIMIT_EXCEEDED', 'ARCHIVED' => $status,
                 default => null,
             };
         } catch (\Throwable $unexpectedError) {
@@ -52,44 +53,118 @@ class TemplateLifecycleService
     public function syncRemoteItem(WhatsappConfig $config, array $item): ?MessageTemplate
     {
         try {
-            $name = $item['name'] ?? null;
-            $language = $item['language'] ?? null;
-            if (! $name || ! $language) {
+            $attributes = $this->remoteAttributes($config, $item);
+            if ($attributes === null) {
                 return null;
             }
 
-            $components = collect($item['components'] ?? [])
-                ->keyBy(fn (array $component) => strtoupper($component['type'] ?? ''));
-            $header = $components->get('HEADER');
-            $body = $components->get('BODY');
-            $headerType = strtoupper(trim((string) ($header['format'] ?? '')));
-            $headerSample = data_get($header, 'example.header_handle.0');
-
             return MessageTemplate::updateOrCreate(
-                ['owner_id' => $config->owner_id, 'name' => $name, 'language' => $language],
-                [
-                    'owner_id' => $config->owner_id,
-                    'category' => $item['category'] ?? 'UTILITY',
-                    'status' => self::status($item['status'] ?? '') ?? 'PENDING',
-                    'meta_template_id' => $item['id'] ?? null,
-                    'body_text' => $body['text'] ?? null,
-                    'header_type' => $headerType ?: (isset($header['text']) ? 'TEXT' : null),
-                    'header_content' => $header['text'] ?? null,
-                    'header_handle' => is_scalar($headerSample) ? (string) $headerSample : null,
-                    'footer_text' => $components->get('FOOTER')['text'] ?? null,
-                    'buttons' => $components->get('BUTTONS')['buttons'] ?? null,
-                    'sample_values' => isset($body['example']['body_text'])
-                        ? array_values($body['example']['body_text'])
-                        : null,
-                    'rejection_reason' => $item['rejection_reason'] ?? null,
-                    'quality_score' => self::quality($item['quality_score'] ?? null),
-                    'last_synced_at' => now(),
-                ],
+                array_intersect_key($attributes, array_flip(['owner_id', 'name', 'language'])),
+                $attributes,
             );
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    public function syncRemoteItems(WhatsappConfig $config, array $items): int
+    {
+        $normalized = [];
+        foreach ($items as $item) {
+            $attributes = $this->remoteAttributes($config, $item);
+            if ($attributes !== null) {
+                $key = $attributes['name']."\0".$attributes['language'];
+                $normalized[$key] = (new MessageTemplate($attributes))->getAttributes();
+            }
+        }
+
+        DB::transaction(function () use ($normalized): void {
+            foreach (array_chunk($normalized, 100) as $batch) {
+                MessageTemplate::query()->upsert($batch, ['owner_id', 'name', 'language'],
+                    array_values(array_diff(array_keys($batch[0]), ['owner_id', 'name', 'language'])));
+            }
+        });
+
+        return count($normalized);
+    }
+
+    private function remoteAttributes(WhatsappConfig $config, array $item): ?array
+    {
+        $name = $item['name'] ?? null;
+        $language = $item['language'] ?? null;
+        if (! $name || ! $language) {
+            return null;
+        }
+
+        $components = collect($item['components'] ?? [])
+            ->keyBy(fn (array $component) => strtoupper($component['type'] ?? ''));
+        $header = $components->get('HEADER');
+        $body = $components->get('BODY');
+        $headerType = strtoupper(trim((string) ($header['format'] ?? '')));
+        $headerSample = data_get($header, 'example.header_handle.0');
+        $samples = $this->examples($body, 'body');
+        $headerExamples = $this->examples($header, 'header');
+        if ($headerExamples) {
+            $samples['_header'] = $headerExamples;
+        }
+        $category = $item['category'] ?? 'UTILITY';
+        if ($category === 'AUTHENTICATION') {
+            $samples['_authentication'] = [
+                'add_security_recommendation' => (bool) ($body['add_security_recommendation'] ?? false),
+                'code_expiration_minutes' => $components->get('FOOTER')['code_expiration_minutes'] ?? null,
+            ];
+        }
+        $unsupported = $components->keys()->diff(['HEADER', 'BODY', 'FOOTER', 'BUTTONS'])->values()->all();
+        if ($unsupported) {
+            $samples['_unsupported'] = $unsupported;
+        }
+
+        return [
+            'owner_id' => $config->owner_id,
+            'name' => $name,
+            'language' => $language,
+            'category' => $category,
+            'status' => self::status($item['status'] ?? '') ?? 'PENDING',
+            'meta_template_id' => $item['id'] ?? null,
+            'body_text' => $body['text'] ?? ($category === 'AUTHENTICATION' ? 'Your verification code is {{1}}.' : null),
+            'header_type' => $headerType ?: (isset($header['text']) ? 'TEXT' : null),
+            'header_content' => $header['text'] ?? null,
+            'header_handle' => is_scalar($headerSample) ? (string) $headerSample : null,
+            'footer_text' => $components->get('FOOTER')['text'] ?? null,
+            'buttons' => $components->get('BUTTONS')['buttons'] ?? null,
+            'sample_values' => $samples ?: null,
+            'submission_error' => null,
+            'rejection_reason' => $item['rejected_reason'] ?? $item['rejection_reason'] ?? null,
+            'quality_score' => self::quality($item['quality_score'] ?? null),
+            'last_synced_at' => now(),
+        ];
+    }
+
+    private function examples(?array $component, string $type): array
+    {
+        $example = $component['example'] ?? [];
+        $key = $type.'_text';
+        if (is_array($named = $example[$key.'_named_params'] ?? null)) {
+            $samples = [];
+            foreach ($named as $entry) {
+                if (is_string($entry['param_name'] ?? null) && is_string($entry['example'] ?? null)) {
+                    $samples[$entry['param_name']] = $entry['example'];
+                }
+            }
+            return $samples;
+        }
+
+        $positionals = $key === 'body_text' ? ($example[$key][0] ?? []) : ($example[$key] ?? []);
+        $names = TemplateSendBuilder::placeholders($component['text'] ?? null);
+        $samples = [];
+        foreach ($names as $index => $name) {
+            if (is_string($positionals[$index] ?? null)) {
+                $samples[$name] = $positionals[$index];
+            }
+        }
+
+        return $samples;
     }
 
     public function syncFromWebhook(WhatsappConfig $config, string $field, array $value): void

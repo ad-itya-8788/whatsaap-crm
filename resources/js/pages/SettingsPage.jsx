@@ -73,6 +73,7 @@ const SECTIONS = [
   { id: 'tags', label: 'Tags', group: 'Workspace', icon: 'tag', module: 'workspace', to: '/workspace?tab=tags' },
   { id: 'members', label: 'Team members', group: 'Workspace', icon: 'users', module: 'team', to: '/team' },
   { id: 'api', label: 'API keys', group: 'Workspace', glyph: Wrench, ownerOnly: true },
+  { id: 'admin-enquiry', label: 'Admin Enquiry Form', group: 'Workspace', icon: 'form', ownerOnly: true, to: '/settings/admin-enquiry-form' },
 ]
 
 const STATS = [

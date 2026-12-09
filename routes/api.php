@@ -3,6 +3,7 @@
 // Ye file CRM API endpoints, permissions aur webhook routes ke liye hai.
 
 use App\Http\Controllers\Api\AiController;
+use App\Http\Controllers\Api\AdminEnquiryController;
 use App\Http\Controllers\Api\ApiKeyController;
 use App\Http\Controllers\Api\ApiKeyIntegrationController;
 use App\Http\Controllers\Api\ApiIntegrationTestController;
@@ -139,6 +140,8 @@ Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
                     }
                 });
                 Route::get('/api-keys/options', [ApiKeyIntegrationController::class, 'options'])->middleware('module:settings')->middleware('role:owner');
+                Route::get('/admin-enquiry-form', [AdminEnquiryController::class, 'index'])->middleware(['module:settings', 'role:owner']);
+                Route::put('/admin-enquiry-form', [AdminEnquiryController::class, 'update'])->middleware(['module:settings.manage', 'role:owner']);
                 Route::get('/api-keys', [ApiKeyController::class, 'index'])->middleware('module:settings')->middleware('role:owner');
                 Route::post('/api-keys', [ApiKeyController::class, 'store'])->middleware('module:settings.create')->middleware('role:owner');
                 Route::get('/api-keys/{apiKey}/mappings', [ApiKeyIntegrationController::class, 'mappings'])->middleware('module:settings')->middleware('role:owner');
@@ -194,6 +197,7 @@ Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
                 Route::get('/whatsapp/health', [WhatsappController::class, 'health'])->middleware('module:settings');
                 Route::get('/whatsapp/template-contacts', [TemplateController::class, 'contacts'])->middleware('module:templates');
                 Route::get('/whatsapp/templates', [TemplateController::class, 'index'])->middleware('module:templates,inbox');
+                Route::get('/whatsapp/templates/{message_template}', [TemplateController::class, 'show'])->middleware('module:templates');
                 Route::post('/whatsapp/templates/{message_template}/send', [TemplateController::class, 'send'])->middleware(['throttle:send'])->middleware('module:templates.send');
 
                 Route::apiResource('roles', RoleController::class)->only(['index', 'store', 'update'])->middleware('role:owner')

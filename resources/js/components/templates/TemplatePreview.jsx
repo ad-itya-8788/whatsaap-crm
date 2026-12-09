@@ -5,7 +5,8 @@ const mediaTypes = ['IMAGE', 'VIDEO', 'DOCUMENT']
 
 export function previewValues(values) {
   if (Array.isArray(values)) {
-    return values.reduce((result, value, index) => {
+    const samples = Array.isArray(values[0]) ? values[0] : values
+    return samples.reduce((result, value, index) => {
       result[String(index + 1)] = value == null ? '' : String(value)
       return result
     }, {})
@@ -73,10 +74,10 @@ export function previewButtons(buttons) {
       ? entry?.url || ''
       : type === 'COPY_CODE'
         ? entry?.example || entry?.coupon_code || ''
-        : '').trim()
+        : type === 'PHONE_NUMBER' ? entry?.phone_number || '' : '').trim()
 
     return { type, label, detail }
-  }).filter((button) => button.label || button.detail).slice(0, 3)
+  }).filter((button) => button.label || button.detail)
 }
 
 export default function TemplatePreview({
@@ -92,6 +93,7 @@ export default function TemplatePreview({
   footer,
   buttons,
   headerText,
+  headerValues,
   mediaType,
   mediaUrl,
   mediaName,
@@ -116,7 +118,7 @@ export default function TemplatePreview({
   let headerBlock = null
 
   if (type === 'TEXT') {
-    const text = renderTemplate(headerValue, sampleValues)
+    const text = renderTemplate(headerValue, previewValues(headerValues ?? source.sample_values?._header ?? sampleValues))
     if (text) headerBlock = <div className="preview-header">{richText(text)}</div>
   } else if (type === 'IMAGE' && resolvedUrl) {
     headerBlock = <img className="preview-media" src={resolvedUrl} alt="Template image header" loading="lazy" />

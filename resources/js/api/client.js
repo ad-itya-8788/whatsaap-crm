@@ -176,6 +176,25 @@ function consumerSignals(config) {
   return [config.requestSignal, config.sessionSignal].filter(Boolean)
 }
 
+function combineRequestSignals(session, request, config) {
+  if (!request || request === session) return session
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any([session, request])
+
+  const controller = new AbortController()
+  const dispose = () => {
+    session.removeEventListener('abort', cancel)
+    request.removeEventListener('abort', cancel)
+  }
+  const cancel = () => { dispose(); controller.abort() }
+  if (session.aborted || request.aborted) cancel()
+  else {
+    session.addEventListener('abort', cancel, { once: true })
+    request.addEventListener('abort', cancel, { once: true })
+    config.disposeRequestSignal = dispose
+  }
+  return controller.signal
+}
+
 function subscribeToGet(entry, config) {
   entry.subscribers += 1
   let finished = false
@@ -186,6 +205,7 @@ function subscribeToGet(entry, config) {
     if (finished) return
     finished = true
     signals.forEach((signal) => signal.removeEventListener('abort', abort))
+    config.disposeRequestSignal?.()
     entry.subscribers -= 1
     if (!entry.settled && entry.subscribers === 0) entry.controller.abort()
     callback(value)
@@ -324,7 +344,7 @@ api.interceptors.request.use((config) => {
   const sessionSignal = privateSession.signal
   config.sessionSignal = sessionSignal
   config.requestSignal = config.signal
-  config.signal = config.requestSignal ? AbortSignal.any([sessionSignal, config.requestSignal]) : sessionSignal
+  config.signal = combineRequestSignals(sessionSignal, config.requestSignal, config)
   if (config.method === 'get') config.timeout ||= 30000
   return config
 })
@@ -338,6 +358,7 @@ export async function csrf() {
 
 api.interceptors.response.use(
   (response) => {
+    response.config?.disposeRequestSignal?.()
     const method = response.config?.method
     if (method && method !== 'get' && !/\/typing(?:\?|$)/.test(response.config?.url || '')) {
       const resources = mutationResources(response.config?.url)
@@ -347,6 +368,7 @@ api.interceptors.response.use(
     return response
   },
   async (err) => {
+    err.config?.disposeRequestSignal?.()
     if (err?.response?.status === 401
       && privateSession && err.config?.sessionSignal === privateSession.signal) {
       const signal = privateSession.signal

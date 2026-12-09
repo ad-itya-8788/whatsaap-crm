@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
+import { Link } from '@inertiajs/react'
 import api, { getCachedApiResponse, invalidateApiCache } from '../../api/client.js'
 import ConfirmDialog from '../common/ConfirmDialog.jsx'
 import Icon from '../common/Icon.jsx'
@@ -612,6 +613,11 @@ export default function ApiKeysPanel({ canManage, canTest, canEditMedia, canRota
     <section className="card settings-panel api-keys-panel">
       <header className="panel-header api-panel-header">
         <h2><span className="api-control-icon"><Icon name="shield" size={20} /></span> {guideOnly ? 'API Integration Guide' : 'API keys & integrations'}</h2>
+        {canManage && !guideOnly && (
+          <Link className="button button-sm button-secondary api-enquiry-shortcut" href="/settings/admin-enquiry-form">
+            <Icon name="inbox" size={15} /> Test Enquiry Form
+          </Link>
+        )}
         {canManage && !guideOnly && activeTab === 'guide' && (
           <a className="button button-sm button-secondary" href={fullPageUrl} target="_blank" rel="noopener noreferrer">
             <ExternalLink size={15} aria-hidden="true" /> Open full page
