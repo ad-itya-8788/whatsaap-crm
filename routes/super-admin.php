@@ -24,6 +24,12 @@ Route::middleware(['auth', 'active', 'super_admin'])
             Route::get('/dashboard-data', [DashboardController::class, 'data'])->name('dashboard.data');
             Route::get('/system-health', [SystemHealthController::class, 'index'])->name('system-health');
             Route::get('/reports', [ReportsController::class, 'index'])->name('reports');
+            Route::get('/reports/organizations', [ReportsController::class, 'organizations'])->name('reports.organizations');
+            Route::get('/reports/{organization}/data', [ReportsController::class, 'data'])->whereNumber('organization')->name('reports.data');
+            Route::post('/reports/{organization}/exports', [ReportsController::class, 'createExport'])
+                ->whereNumber('organization')->middleware('throttle:6,1,organization-reports')->name('reports.export.create');
+            Route::get('/reports/exports/{export}', [ReportsController::class, 'exportStatus'])->whereUuid('export')->name('reports.export.status');
+            Route::get('/reports/exports/{export}/download', [ReportsController::class, 'downloadExport'])->whereUuid('export')->name('reports.export.download');
             Route::get('/operations/{resource}', [OperationsController::class, 'index'])
                 ->whereIn('resource', ['conversations', 'failed-messages', 'ai-configurations', 'api-keys', 'api-requests', 'webhooks'])
                 ->name('operations.index');

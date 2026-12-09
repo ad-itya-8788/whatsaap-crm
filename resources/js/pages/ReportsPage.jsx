@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from '@inertiajs/react'
 import {
   Bar,
-  BarChart,
+  Area,
+  ComposedChart,
   CartesianGrid,
   Cell,
   Legend,
+  Line,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -99,11 +101,6 @@ export function comparisonLabel(comparison) {
     direction: comparison.direction,
     label: `${Math.abs(toNumber(comparison.percent)).toFixed(1)}%`,
   }
-}
-
-export function csvValue(value) {
-  const text = String(value ?? '')
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
 function unwrap(payload) {
@@ -245,22 +242,25 @@ export default function ReportsPage() {
   const cachedReport = getCachedApiResponse('/api/app/reports/overview', {
     params: { from: initial.from, to: initial.to },
   })
-  const [report, setReport] = useState(() => cachedReport ? unwrap(cachedReport.data) || {} : null)
+  const [snapshot, setReport] = useState(() => cachedReport ? unwrap(cachedReport.data) : null)
   const [loading, setLoading] = useState(() => !cachedReport)
   const [error, setError] = useState('')
+  const [refresh, setRefresh] = useState(false)
+  const report = snapshot?.range?.from === applied.from && snapshot?.range?.to === applied.to ? snapshot : null
 
   const load = useCallback(async (signal) => {
     const params = { from: applied.from, to: applied.to }
     const cached = getCachedApiResponse('/api/app/reports/overview', { params })
-    if (cached) setReport(unwrap(cached.data) || {})
-    setLoading(!cached)
+    if (cached && !refresh) setReport(unwrap(cached.data))
+    setLoading(refresh || !cached)
     setError('')
     try {
       const result = await api.get('/api/app/reports/overview', {
         params,
         signal,
+        cache: !refresh,
       })
-      if (!signal?.aborted) setReport(unwrap(result.data) || {})
+      if (!signal.aborted) setReport(unwrap(result.data))
     } catch (requestError) {
       if (!signal?.aborted && requestError.code !== 'ERR_CANCELED') {
         setError(errorMessage(requestError, 'Unable to load reports.'))
@@ -268,7 +268,7 @@ export default function ReportsPage() {
     } finally {
       if (!signal?.aborted) setLoading(false)
     }
-  }, [applied])
+  }, [applied, refresh])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -276,12 +276,20 @@ export default function ReportsPage() {
     return () => controller.abort()
   }, [load])
 
+  const requestRange = (range, force = false) => {
+    setLoading(true)
+    setError('')
+    setRefresh(force)
+    setApplied({ ...range })
+  }
+
   const selectPreset = (key) => {
     setPreset(key)
     if (key === 'custom') return
     const range = presetRange(key)
     setFrom(range.from)
     setTo(range.to)
+    if (range.from !== applied.from || range.to !== applied.to) requestRange(range)
   }
 
   const apply = (event) => {
@@ -294,7 +302,7 @@ export default function ReportsPage() {
       setError('The start date must be before the end date.')
       return
     }
-    setApplied({ from, to })
+    if (from !== applied.from || to !== applied.to) requestRange({ from, to })
   }
 
   const reset = () => {
@@ -302,7 +310,7 @@ export default function ReportsPage() {
     setPreset('last30')
     setFrom(range.from)
     setTo(range.to)
-    setApplied(range)
+    if (range.from !== applied.from || range.to !== applied.to) requestRange(range)
   }
 
   const summary = report?.summary ?? report ?? {}
@@ -328,58 +336,8 @@ export default function ReportsPage() {
     { key: 'outbound', label: 'Outbound Messages', value: summary.outbound, description: 'Sent by the workspace', icon: 'send', tone: 'amber' },
   ]
 
-  const exportCsv = () => {
-    if (!report) return
-
-    const range = report.range ?? applied
-    const rows = [
-      ['Reports export'],
-      ['From', range.from],
-      ['To', range.to],
-      [],
-      ['Summary'],
-      ['Metric', 'Current', 'Previous', 'Change %'],
-      ...summaryCards.map((card) => [
-        card.label,
-        toNumber(card.value),
-        toNumber(comparisons[card.key]?.previous),
-        comparisons[card.key]?.percent ?? '',
-      ]),
-      [],
-      ['Delivery performance'],
-      ['Metric', 'Value'],
-      ['Delivery rate %', delivery.rate ?? ''],
-      ['Failure rate %', delivery.failure_rate ?? report.failure_rate ?? ''],
-      ['Eligible outbound messages', delivery.eligible ?? 0],
-      ['Delivered', delivery.delivered ?? 0],
-      ['Failed', delivery.failed ?? 0],
-      [],
-      ['Message statuses'],
-      ['Status', 'Count', 'Percent'],
-      ...statusRows.map((row) => [row.label, row.count, row.percent]),
-      [],
-      ['Daily trend'],
-      ['Date', 'Messages', 'Conversations', 'Failed'],
-      ...trend.map((day) => [day.date, day.messages, day.conversations, day.failed]),
-      [],
-      ['Agent workload'],
-      ['Agent', 'Assigned', 'Active', 'Closed', 'Replies'],
-      ...agents.map((agent) => [agent.name, agent.assigned, agent.active_conversations, agent.closed, agent.replies]),
-      [],
-      ['Recent activity'],
-      ['Recipient', 'Template', 'Status', 'Time'],
-      ...activity.map((item) => [item.recipient, item.template_name || '', item.status, item.at]),
-    ]
-    const csv = rows.map((row) => row.map(csvValue).join(',')).join('\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `reports-${range.from}-to-${range.to}.csv`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
-  }
+  const exportParams = new URLSearchParams({ from: applied.from, to: applied.to })
+  const canExport = Boolean(report)
 
   return (
     <div className="rp-page">
@@ -393,12 +351,17 @@ export default function ReportsPage() {
         subtitle="Track conversations, delivery, agent workload, and recent activity across your workspace."
         actions={
           <>
-            <button type="button" className="button button-secondary" onClick={() => load()} disabled={loading}>
-              <Icon name="refresh" size={15} /> Refresh
+            <button type="button" className="button button-secondary" onClick={() => requestRange(applied, true)} disabled={loading}>
+              <Icon name="refresh" size={15} /> {loading && report ? 'Refreshing…' : 'Refresh'}
             </button>
-            <button type="button" className="button button-primary" onClick={exportCsv} disabled={loading || !report}>
-              <Icon name="download" size={15} /> Export CSV
-            </button>
+            {canExport && <>
+              <a className="button button-secondary" href={`/api/app/reports/overview?${exportParams}&format=pdf`}>
+                <Icon name="download" size={15} /> Export PDF
+              </a>
+              <a className="button button-primary" href={`/api/app/reports/overview?${exportParams}&format=xlsx`}>
+                <Icon name="download" size={15} /> Export Excel
+              </a>
+            </>}
           </>
         }
       />
@@ -440,9 +403,9 @@ export default function ReportsPage() {
               onChange={(event) => { setTo(event.target.value); setPreset('custom') }}
             />
           </div>
-          <button type="submit" className="button button-primary" disabled={loading}><Icon name="search" size={15} /> Apply</button>
-          <button type="button" className="button button-secondary" onClick={reset} disabled={loading}>Reset</button>
-          <span className="rp-range-note">Showing {applied.from} to {applied.to}</span>
+          <button type="submit" className="button button-primary"><Icon name="search" size={15} /> Apply</button>
+          <button type="button" className="button button-secondary" onClick={reset}>Reset</button>
+          <span className="rp-range-note" role="status">{loading && !report ? 'Loading' : 'Date range'} {applied.from} to {applied.to}</span>
         </form>
       </section>
 
@@ -489,7 +452,7 @@ export default function ReportsPage() {
         <div className="rp-unavailable" role="alert">
           <Icon name="errorCircle" size={22} />
           <span>Report data is unavailable.</span>
-          <button type="button" className="button button-secondary" onClick={() => load()}>
+          <button type="button" className="button button-secondary" onClick={() => requestRange(applied, true)}>
             <Icon name="refresh" size={15} /> Retry
           </button>
         </div>
@@ -507,27 +470,36 @@ export default function ReportsPage() {
               </header>
               <div className="rp-chart-body">
                 {hasTrend ? (
-                  <ResponsiveContainer width="100%" height={280}>
-                    <BarChart data={trend} margin={{ top: 12, right: 12, left: 4, bottom: 24 }} barGap={2}>
+                  <ResponsiveContainer width="100%" height={232}>
+                    <ComposedChart data={trend} margin={{ top: 8, right: 12, left: 0, bottom: 2 }}>
+                      <defs>
+                        <linearGradient id="workspace-report-volume" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.35} />
+                          <stop offset="100%" stopColor="var(--primary)" stopOpacity={0.03} />
+                        </linearGradient>
+                      </defs>
                       <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                       <XAxis
                         dataKey="date"
                         tickFormatter={(value) => String(value).slice(5)}
                         minTickGap={24}
                         tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }}
-                        label={{ value: 'Date', position: 'insideBottom', offset: -8, fill: 'var(--muted-foreground)', fontSize: 11 }}
                       />
                       <YAxis
+                        width={44}
                         allowDecimals={false}
                         tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }}
-                        label={{ value: 'Messages', angle: -90, position: 'insideLeft', fill: 'var(--muted-foreground)', fontSize: 11 }}
                       />
                       <Tooltip content={<TrendTooltip />} cursor={{ fill: 'var(--hover)' }} />
-                      <Legend wrapperStyle={{ fontSize: 12, color: 'var(--muted-foreground)' }} />
-                      <Bar dataKey="messages" name="Messages" fill="var(--primary)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-                      <Bar dataKey="conversations" name="Conversations" fill="var(--accent-blue)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-                      <Bar dataKey="failed" name="Failed" fill="var(--accent-red)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-                    </BarChart>
+                      <Legend wrapperStyle={{ paddingTop: 8, fontSize: 12 }} />
+                      {trend.length === 1
+                        ? <Bar dataKey="messages" name="Messages" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={44} isAnimationActive={false} />
+                        : <Area type="monotone" dataKey="messages" name="Messages" stroke="var(--primary)" strokeWidth={2} fill="url(#workspace-report-volume)" isAnimationActive={false} />}
+                      <Bar dataKey="conversations" name="Conversations" fill="var(--accent-blue)" radius={[4, 4, 0, 0]} maxBarSize={trend.length === 1 ? 44 : 20} isAnimationActive={false} />
+                      {trend.length === 1
+                        ? <Bar dataKey="failed" name="Failed" fill="var(--accent-red)" radius={[4, 4, 0, 0]} maxBarSize={44} isAnimationActive={false} />
+                        : <Line type="monotone" dataKey="failed" name="Failed" stroke="var(--accent-red)" strokeWidth={2} dot={false} isAnimationActive={false} />}
+                    </ComposedChart>
                   </ResponsiveContainer>
                 ) : (
                   <EmptyState icon="chart" title="No trend data" description="No conversations or messages were recorded in this period." />
@@ -546,14 +518,14 @@ export default function ReportsPage() {
                 {statusTotal ? (
                   <>
                     <div className="rp-donut-wrap">
-                      <ResponsiveContainer width="100%" height={210}>
+                      <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
                           <Pie
                             data={pieData}
                             dataKey="count"
                             nameKey="label"
-                            innerRadius={62}
-                            outerRadius={88}
+                            innerRadius="69%"
+                            outerRadius="94%"
                             paddingAngle={2}
                             stroke="var(--card)"
                             strokeWidth={2}
@@ -601,9 +573,9 @@ export default function ReportsPage() {
                     <thead>
                       <tr>
                         <th>Agent</th>
-                        <th>Assigned conversations</th>
-                        <th>Active conversations</th>
-                        <th>Closed conversations</th>
+                        <th>Assigned</th>
+                        <th>Active</th>
+                        <th>Closed</th>
                         <th>Replies</th>
                       </tr>
                     </thead>

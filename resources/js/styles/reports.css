@@ -286,10 +286,12 @@
 
 .rp-lower-grid {
   grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  align-items: start;
 }
 
 .rp-panel {
   overflow: hidden;
+  min-width: 0;
 }
 
 .rp-panel-heading {
@@ -325,10 +327,15 @@
 }
 
 .rp-status-body {
-  display: flex;
-  min-height: 280px;
-  flex-direction: column;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: minmax(110px, 0.7fr) minmax(0, 1fr);
+  align-items: center;
+  min-height: 232px;
+  gap: var(--space-3);
+}
+
+.rp-status-body > .rp-empty {
+  grid-column: 1 / -1;
 }
 
 .rp-tooltip {
@@ -369,7 +376,9 @@
 
 .rp-donut-wrap {
   position: relative;
-  height: 210px;
+  width: min(100%, 174px);
+  aspect-ratio: 1;
+  justify-self: center;
 }
 
 .rp-donut-center {
@@ -604,14 +613,12 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .rp-chart-grid,
-  .rp-lower-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 800px) {
-  .rp-performance-grid {
+  .rp-performance-grid,
+  .rp-chart-grid,
+  .rp-lower-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -639,6 +646,10 @@
 
   .rp-filter-form .button {
     flex: 1 1 auto;
+  }
+
+  .rp-status-body {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

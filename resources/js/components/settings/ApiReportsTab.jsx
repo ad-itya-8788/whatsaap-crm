@@ -115,11 +115,11 @@ export default function ApiReportsTab() {
     setExporting(true)
     setError('')
     try {
-      const { data } = await api.get(`${endpoint}/export`, { params: reportParams(applied), responseType: 'blob' })
+      const { data } = await api.get(`${endpoint}/export`, { params: { ...reportParams(applied), format: 'xlsx' }, responseType: 'blob' })
       const url = URL.createObjectURL(data)
       const link = document.createElement('a')
       link.href = url
-      link.download = 'api-message-reports.csv'
+      link.download = 'api-message-reports.xlsx'
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (failure) {
@@ -134,7 +134,7 @@ export default function ApiReportsTab() {
       <div className="settings-actions api-report-heading">
         <h3>API Message Reports</h3>
         <button type="button" className="button button-secondary" onClick={exportCsv} disabled={loading || exporting}>
-          <Icon name="download" size={15} /> {exporting ? 'Exporting…' : 'Export CSV'}
+          <Icon name="download" size={15} /> {exporting ? 'Exporting…' : 'Export Excel'}
         </button>
       </div>
       {(error || optionsError) && <p className="alert alert-error" role="alert">{error || optionsError}</p>}

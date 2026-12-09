@@ -42,7 +42,7 @@ const downloadBlob = (blob) => {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = 'broadcast-rejected-rows.csv'
+  link.download = 'broadcast-rejected-rows.xlsx'
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 0)
 }
@@ -267,7 +267,7 @@ export default function BroadcastWizardPage() {
       data.append('audience[type]', 'csv')
       data.append('audience[phones]', form.audience.phones)
       if (form.audience.csv_file) data.append('audience[csv_file]', form.audience.csv_file)
-      const { data: file } = await api.post('/api/app/broadcasts/rejected-rows', data, { responseType: 'blob' })
+      const { data: file } = await api.post('/api/app/broadcasts/rejected-rows?format=xlsx', data, { responseType: 'blob' })
       downloadBlob(file)
     } catch (requestError) {
       toast.error(errorMessage(requestError, 'Unable to download rejected rows.'))

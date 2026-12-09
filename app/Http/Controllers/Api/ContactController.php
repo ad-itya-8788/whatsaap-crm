@@ -6,21 +6,21 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ContactRequest;
+use App\Jobs\ImportContacts;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Tag;
 use App\Support\AccountContext;
-use App\Support\ContactImportRows;
-use App\Support\CsvExport;
+use App\Support\SpreadsheetExport;
 use App\Support\Phone;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use PhpOffice\PhpSpreadsheet\Exception as SpreadsheetException;
-use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ContactController extends Controller
@@ -255,45 +255,32 @@ class ContactController extends Controller
                 'date_to' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             ]);
             $headers = ['name', 'phone', 'email', 'company', 'tags'];
-            $filename = 'contacts-'.now()->toDateString().'.csv';
+            $filename = 'contacts-'.now()->toDateString();
 
-            return response()->streamDownload(function () use ($headers, $filters) {
-                try {
-                    $handle = fopen('php://output', 'w+');
-                    CsvExport::writeRow($handle, $headers);
-
-                    Contact::query()
-                        ->select(['id', 'name', 'phone', 'email', 'company'])
-                        ->with('tags')
-                        ->when($filters, fn (Builder $query) => $this->applyFilters($query, $filters))
-                        ->orderBy('id')
-                        ->chunkById(250, function ($contacts) use ($handle) {
-                            try {
-                                foreach ($contacts as $contact) {
-                                    CsvExport::writeRow($handle, [
-                                        $contact->name,
-                                        $contact->phone,
-                                        $contact->email,
-                                        $contact->company,
-                                        $contact->tags->pluck('name')->implode('; '),
-                                    ]);
-                                }
-                            } catch (\Throwable $unexpectedError) {
-                                \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-                                throw $unexpectedError;
-                            }
-                        });
-
-                    fclose($handle);
-                } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-                    throw $unexpectedError;
+            return SpreadsheetExport::download($filename, 'Contacts', function (callable $write) use ($headers, $filters): void {
+                $write($headers);
+                $contacts = Contact::query()
+                    ->select(['id', 'name', 'phone', 'email', 'company'])
+                    ->with('tags')
+                    ->when($filters, fn (Builder $query) => $this->applyFilters($query, $filters))
+                    ->lazyById(250);
+                foreach ($contacts as $contact) {
+                    $write([$contact->name, $contact->phone, $contact->email, $contact->company, $contact->tags->pluck('name')->implode('; ')]);
                 }
-            }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+            }, $request->query('format') === 'xlsx');
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    public function importTemplate(): StreamedResponse
+    {
+        return SpreadsheetExport::workbook('contacts-template', [
+            'Contacts' => function (callable $write): void {
+                $write(['name', 'phone', 'email', 'company', 'tags']);
+            },
+        ]);
     }
 
     // CSV se workspace contacts import karta hai.
@@ -301,68 +288,66 @@ class ContactController extends Controller
     {
         try {
             $validated = $request->validate([
-                'file' => ['required', 'file', 'max:2048', 'extensions:csv,txt,xls,xlsx'],
+                'file' => ['required', 'file', 'max:102400', 'extensions:csv,txt,xls,xlsx'],
                 'dry_run' => ['sometimes', 'boolean'],
             ]);
 
-            $dryRun = (bool) ($validated['dry_run'] ?? false);
-            $rows = ContactImportRows::read($validated['file']);
+            $file = $validated['file'];
+            $ownerId = (int) AccountContext::currentOwnerId();
+            $id = (string) Str::uuid();
+            $extension = strtolower($file->getClientOriginalExtension());
+            $path = $file->storeAs("contact-imports/{$ownerId}", "{$id}.{$extension}", 'local');
+            if (! $path) {
+                throw new \RuntimeException('Unable to store the contact import file.');
+            }
+
             try {
-                $headers = array_map(fn ($cell) => mb_strtolower(trim((string) $cell)), $rows->current() ?? []);
-            } catch (SpreadsheetException|RuntimeException $caughtException) {
-                \App\Support\BackendExceptionLog::write($caughtException, __METHOD__);
-                return response()->json(['message' => 'The import file could not be read. Save it as a CSV or Excel workbook and try again.'], 422);
+                DB::table('contact_imports')->insert([
+                    'id' => $id,
+                    'owner_id' => $ownerId,
+                    'requested_by' => (int) $request->user()->id,
+                    'file_path' => $path,
+                    'file_extension' => $extension,
+                    'dry_run' => (bool) ($validated['dry_run'] ?? false),
+                    'status' => 'queued',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                ImportContacts::dispatch($id)->onConnection('database');
+            } catch (\Throwable $error) {
+                Storage::disk('local')->delete($path);
+                DB::table('contact_imports')->where('id', $id)->delete();
+                throw $error;
             }
 
-            if (! in_array('phone', $headers, true)) {
-                return response()->json(['message' => 'The import file must include a phone column in the first row.'], 422);
-            }
+            return response()->json(['id' => $id, 'status' => 'queued'], 202);
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
 
-            $columns = array_flip($headers);
+    public function importStatus(Request $request, string $importId): JsonResponse
+    {
+        try {
+            $import = DB::table('contact_imports')
+                ->where('id', $importId)
+                ->where('owner_id', AccountContext::currentOwnerId())
+                ->where('requested_by', $request->user()->id)
+                ->first();
+            abort_unless($import, 404);
 
-            $result = ['total' => 0, 'imported' => 0, 'updated' => 0, 'skipped' => 0];
-            $errors = [];
-            $seen = [];
-
-            foreach ($rows as $rowNumber => $row) {
-                if ($result['total'] >= ContactImportRows::LIMIT) {
-                    break;
-                }
-
-                if ($rowNumber === 1) {
-                    continue;
-                }
-
-                $row = array_map(fn ($cell) => is_string($cell) ? trim($cell) : $cell, $row);
-                if (! array_filter($row, fn ($cell) => $cell !== null && $cell !== '')) {
-                    continue;
-                }
-
-                $result['total']++;
-                $get = fn (string $name) => isset($columns[$name]) ? ($row[$columns[$name]] ?? null) : null;
-
-                try {
-                    $this->importRow(
-                        $row,
-                        $get,
-                        $seen,
-                        $result,
-                        $errors,
-                        $rowNumber,
-                        $dryRun,
-                    );
-                } catch (\Throwable $e) {
-                    \App\Support\BackendExceptionLog::write($e, __METHOD__);
-                    $result['skipped']++;
-                    if (count($errors) < 20) {
-                        $errors[] = ['row' => $rowNumber, 'message' => 'Could not import this row.'];
-                    }
-                }
-            }
-
-            $result['errors'] = $errors;
-
-            return response()->json($result);
+            return response()->json([
+                'id' => $import->id,
+                'status' => $import->status,
+                'dry_run' => (bool) $import->dry_run,
+                'total' => (int) $import->total,
+                'imported' => (int) $import->imported,
+                'updated' => (int) $import->updated,
+                'skipped' => (int) $import->skipped,
+                'errors' => $import->errors ? json_decode($import->errors, true, flags: JSON_THROW_ON_ERROR) : [],
+                'error_message' => $import->error_message,
+            ]);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -410,97 +395,4 @@ class ContactController extends Controller
         }
     }
 
-    // CSV ki ek contact row process karta hai.
-    private function importRow(
-        array $row,
-        callable $get,
-        array &$seen,
-        array &$result,
-        array &$errors,
-        int $rowNumber,
-        bool $dryRun,
-    ): void {
-        try {
-            $phoneRaw = $get('phone');
-            if (is_float($phoneRaw)) {
-                $phoneRaw = floor($phoneRaw) === $phoneRaw ? sprintf('%.0f', $phoneRaw) : '';
-            }
-            $phoneRaw = trim((string) $phoneRaw);
-            if (str_starts_with($phoneRaw, "'") && Phone::hasNumberFormat(substr($phoneRaw, 1))) {
-                $phoneRaw = substr($phoneRaw, 1);
-            }
-            $normalized = Phone::normalize($phoneRaw);
-
-            if (! $normalized || ! Phone::hasNumberFormat($phoneRaw) || strlen($normalized) < 8 || strlen($normalized) > 15) {
-                $this->importError($result, $errors, $rowNumber, 'Missing or invalid phone number.');
-                return;
-            }
-
-            if (isset($seen[$normalized])) {
-                $this->importError($result, $errors, $rowNumber, 'Duplicate phone number in import file.');
-                return;
-            }
-            $seen[$normalized] = true;
-
-            $name = Contact::providedName((string) $get('name'), $normalized);
-            $attributes = ['phone' => $phoneRaw];
-            foreach (['email', 'company'] as $field) {
-                $value = trim((string) $get($field));
-                if ($value !== '') {
-                    $attributes[$field] = $value;
-                }
-            }
-
-            if ($dryRun) {
-                $existing = Contact::where('phone_normalized', $normalized)->exists();
-                $result[$existing ? 'updated' : 'imported']++;
-
-                return;
-            }
-
-            $tagNames = preg_split('/[;,|]/', (string) ($get('tags') ?: '')) ?: [];
-            $tagNames = array_values(array_unique(array_filter(array_map('trim', $tagNames))));
-
-            $created = DB::transaction(function () use ($normalized, $attributes, $name, $tagNames) {
-                $contact = Contact::query()->lockForUpdate()->firstOrCreate(
-                    ['phone_normalized' => $normalized],
-                    $attributes + ['name' => $name],
-                );
-                if (! $contact->wasRecentlyCreated) {
-                    $contact->update($attributes);
-                    $contact->fillMissingName($name);
-                }
-
-                if ($tagNames) {
-                    $tagIds = [];
-                    foreach ($tagNames as $name) {
-                        $tagIds[] = Tag::firstOrCreate(['name' => mb_substr($name, 0, 255)])->id;
-                    }
-                    $contact->tags()->syncWithoutDetaching($tagIds);
-                }
-
-                return $contact->wasRecentlyCreated;
-            }, 3);
-
-            $result[$created ? 'imported' : 'updated']++;
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
-
-    // Rejected import row ke liye error banata hai.
-    private function importError(array &$result, array &$errors, int $rowNumber, string $message): void
-    {
-        try {
-            $result['skipped']++;
-
-            if (count($errors) < 20) {
-                $errors[] = ['row' => $rowNumber, 'message' => $message];
-            }
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
-        }
-    }
 }

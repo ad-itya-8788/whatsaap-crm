@@ -93,8 +93,8 @@ run_queue() {
         fi
     fi
     while true; do
-        as_app php -d memory_limit=80M artisan queue:work --queue="$queues" --sleep=1 --timeout="$timeout" \
-            --memory=64 --max-time=3600 --no-interaction || true
+        as_app php -d memory_limit=256M artisan queue:work --queue="$queues" --sleep=1 --timeout="$timeout" \
+            --memory=256 --max-time=3600 --no-interaction || true
         sleep 5
     done
 }

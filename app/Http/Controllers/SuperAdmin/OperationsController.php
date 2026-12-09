@@ -6,7 +6,7 @@ namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
-use App\Support\CsvExport;
+use App\Support\SpreadsheetExport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -76,14 +76,12 @@ class OperationsController extends Controller
             $query->when($filters['from'] ?? null, fn ($rows, $date) => $rows->where('records.created_at', '>=', $date))
                 ->when($filters['to'] ?? null, fn ($rows, $date) => $rows->where('records.created_at', '<', \Carbon\CarbonImmutable::parse($date)->addDay()));
             if ($request->boolean('export')) {
-                return response()->streamDownload(function () use ($query, $columns): void {
-                    $stream = fopen('php://output', 'wb');
-                    CsvExport::writeRow($stream, ['ID', 'Organization', ...$columns]);
+                return SpreadsheetExport::download($resource, 'Operations report', function (callable $write) use ($query, $columns): void {
+                    $write(['ID', 'Organization', ...$columns]);
                     foreach ($query->lazyById(500, 'records.id', 'id') as $row) {
-                        CsvExport::writeRow($stream, [$row->id, $row->organization, ...array_map(fn ($column) => $row->{$column}, $columns)]);
+                        $write([$row->id, $row->organization, ...array_map(fn ($column) => $row->{$column}, $columns)]);
                     }
-                    fclose($stream);
-                }, $resource.'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+                }, $request->query('format') === 'xlsx');
             }
         }
 

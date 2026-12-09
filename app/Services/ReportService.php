@@ -18,7 +18,7 @@ class ReportService
 
     private const REPORTABLE_STATUSES = ['sent', 'delivered', 'read', 'failed'];
 
-    public function overview(Carbon $from, Carbon $to, ?User $user): array
+    public function overview(Carbon $from, Carbon $to, ?User $user, bool $includeDetails = true): array
     {
         try {
             [$previousFrom, $previousTo] = $this->previousRange($from, $to);
@@ -44,8 +44,10 @@ class ReportService
                 ],
                 'statuses' => $this->statuses($current),
                 'trend' => $this->trend($from, $to, $user),
-                'agents' => $this->agents($from, $to, $user),
-                'activity' => $this->activity($from, $to, $user),
+                ...($includeDetails ? [
+                    'agents' => $this->agents($from, $to, $user),
+                    'activity' => $this->activity($from, $to, $user),
+                ] : []),
             ] + $current;
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);

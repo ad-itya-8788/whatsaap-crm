@@ -338,7 +338,7 @@ export default function BroadcastDetailPage() {
   const failed = broadcast?.failed || 0
   const running = broadcast && ['queued', 'sending'].includes(broadcast.status)
   const canResumeCampaign = broadcast && ['paused', 'stalled'].includes(broadcast.status)
-  const exportParams = new URLSearchParams()
+  const exportParams = new URLSearchParams({ format: 'xlsx' })
   if (status) exportParams.set('status', status)
   if (search) exportParams.set('search', search)
   const exportUrl = `/api/app/broadcasts/${id}/export${exportParams.toString() ? `?${exportParams.toString()}` : ''}`
@@ -378,7 +378,7 @@ export default function BroadcastDetailPage() {
             </button>
           )}
           {canExport && broadcast && (
-            <a className="button button-secondary" href={exportUrl}><Icon name="download" size={14} /> Export CSV</a>
+            <a className="button button-secondary" href={exportUrl}><Icon name="download" size={14} /> Export Excel</a>
           )}
           {canDelete && broadcast && (
             <button type="button" className="button button-danger" disabled={Boolean(busy) || ['queued', 'sending', 'paused', 'stalled'].includes(broadcast.status)} onClick={() => setConfirmDelete(true)}>
@@ -567,7 +567,7 @@ export default function BroadcastDetailPage() {
               <select className="input bc-filter bcd-filter" aria-label="Recipients per page" value={perPage} onChange={(event) => setPerPage(Number(event.target.value))}>
                 {PAGE_SIZES.map((size) => <option key={size} value={size}>{size} per page</option>)}
               </select>
-              {canExport && <a className="button button-sm button-secondary" href={exportUrl}><Icon name="download" size={14} /> Export CSV</a>}
+              {canExport && <a className="button button-sm button-secondary" href={exportUrl}><Icon name="download" size={14} /> Export Excel</a>}
             </div>
           </header>
           <div className="bcd-table-footer">

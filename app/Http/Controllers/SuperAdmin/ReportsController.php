@@ -6,18 +6,133 @@ namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
-use App\Support\CsvExport;
+use App\Services\SuperAdmin\OrganizationReport;
+use App\Services\SuperAdmin\OrganizationReportFiles;
+use App\Services\SuperAdmin\OrganizationService;
+use App\Support\SpreadsheetExport;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class ReportsController extends Controller
 {
-    // Platform ya selected organization ki report dikhata hai.
     public function index(Request $request, ?Organization $organization = null)
+    {
+        if ($request->boolean('export')) {
+            return $this->legacyExport($request, $organization);
+        }
+        $filters = $request->validate([
+            'days' => ['nullable', 'integer', Rule::in([7, 30, 90])],
+            'organization_id' => ['nullable', 'integer', 'min:1'],
+            'tab' => ['nullable', Rule::in(['overview', ...array_keys(OrganizationReport::TABS)])],
+        ]);
+        $selected = $organization ?? (isset($filters['organization_id']) ? Organization::findOrFail($filters['organization_id']) : null);
+        $today = CarbonImmutable::today();
+        $days = (int) ($filters['days'] ?? 30);
+
+        return Inertia::render('SuperAdmin/Reports', [
+            'organizationContext' => $organization ? app(OrganizationService::class)->context($organization) : null,
+            'initialOrganization' => $selected?->only(['id', 'name', 'status']),
+            'filters' => ['organization_id' => $selected?->id, 'days' => $days, 'tab' => $filters['tab'] ?? 'overview'],
+            'range' => ['from' => $today->subDays($days - 1)->toDateString(), 'to' => $today->toDateString()],
+        ]);
+    }
+
+    public function organizations(Request $request)
+    {
+        $search = trim($request->validate(['q' => ['nullable', 'string', 'max:100']])['q'] ?? '');
+        return response()->json(Organization::query()->select('id', 'name', 'status')
+            ->when($search !== '', function ($query) use ($search): void {
+                $query->where(function ($filter) use ($search): void {
+                    $like = '%'.strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+                    $filter->whereRaw("LOWER(name) LIKE LOWER(?) ESCAPE '!'", [$like]);
+                    if (ctype_digit($search) && strlen($search) < 19) {
+                        $filter->orWhere('id', (int) $search);
+                    }
+                });
+            })->orderBy('name')->orderBy('id')->limit(25)->get())->header('Cache-Control', 'private, no-store');
+    }
+
+    public function data(Request $request, Organization $organization, OrganizationReport $reports)
+    {
+        $range = $this->range($request);
+        $filters = $request->validate([
+            'tab' => ['nullable', Rule::in(['overview', ...array_keys(OrganizationReport::TABS)])],
+            'page' => ['nullable', 'integer', 'min:1', 'max:1000000'],
+            'refresh' => ['nullable', 'boolean'],
+        ]);
+        $tab = $filters['tab'] ?? 'overview';
+        $refresh = $request->boolean('refresh');
+        $data = $tab === 'overview'
+            ? $reports->summary($organization, $range['from'], $range['to'], $refresh)
+            : $reports->details($organization, $range['from'], $range['to'], $tab, (int) ($filters['page'] ?? 1), $refresh);
+
+        return response()->json($data)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function createExport(Request $request, Organization $organization, OrganizationReportFiles $files)
+    {
+        $range = $this->range($request);
+        $format = $request->validate(['format' => ['required', Rule::in(['xlsx', 'pdf'])]])['format'];
+        $export = $files->request($organization, (int) $request->user()->id, $range, $format);
+        return response()->json($this->exportPayload($export), in_array($export->status, ['queued', 'processing'], true) ? 202 : 201)
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function exportStatus(Request $request, string $export)
+    {
+        return response()->json($this->exportPayload($this->findExport($request, $export)))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function downloadExport(Request $request, string $export, OrganizationReportFiles $files)
+    {
+        $record = $this->findExport($request, $export);
+        abort_unless($record->status === 'ready' && (int) $record->rows_total === 0
+            && Storage::disk('local')->exists($files->path($record)), 404);
+        return Storage::disk('local')->download($files->path($record),
+            "organization-overview-{$record->organization_id}-{$record->date_from}-{$record->date_to}.{$record->format}",
+            ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
+                'Content-Type' => $record->format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+    }
+
+    private function findExport(Request $request, string $id): object
+    {
+        $record = DB::table('organization_report_exports as e')
+            ->join('organizations as o', fn ($join) => $join->on('o.id', '=', 'e.organization_id')->on('o.owner_user_id', '=', 'e.owner_id'))
+            ->where('e.id', $id)->where('e.requested_by', $request->user()->id)->select('e.*')->first();
+        abort_unless($record, 404);
+        abort_if(now()->greaterThanOrEqualTo(CarbonImmutable::parse($record->expires_at)), 410, 'This report export has expired.');
+        return $record;
+    }
+
+    private function exportPayload(object $export): array
+    {
+        return [
+            'id' => $export->id, 'status' => $export->status, 'format' => $export->format,
+            'rows_written' => (int) $export->rows_written, 'rows_total' => (int) $export->rows_total,
+            'download_url' => $export->status === 'ready' && (int) $export->rows_total === 0
+                ? route('super-admin.reports.export.download', $export->id, false) : null,
+        ];
+    }
+
+    private function range(Request $request): array
+    {
+        $range = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from', 'before_or_equal:today'],
+        ]);
+        if (CarbonImmutable::parse($range['from'])->diffInDays(CarbonImmutable::parse($range['to'])) > 365) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['to' => 'Select a range of up to 366 days.']);
+        }
+        return $range;
+    }
+
+    private function legacyExport(Request $request, ?Organization $organization = null)
     {
         $workspace = $organization;
         $filters = $request->validate([
@@ -75,53 +190,12 @@ class ReportsController extends Controller
             $metrics[] = ['label' => $label, 'current' => (int) $result->current_total, 'previous' => (int) $result->previous_total];
         }
 
-        if ($request->boolean('export')) {
-            return response()->streamDownload(function () use ($metrics): void {
-                $stream = fopen('php://output', 'wb');
-                CsvExport::writeRow($stream, ['Metric', 'Total in selected range', 'Previous period (if selected)']);
-                foreach ($metrics as $metric) {
-                    CsvExport::writeRow($stream, array_values($metric));
-                }
-                fclose($stream);
-            }, 'platform-report.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
-        }
-
-        $records = null;
-        $recordColumns = [];
-        if ($workspace && $tab === 'messages') {
-            $recordColumns = ['phone', 'content_type', 'sender_type', 'status', 'error_code', 'created_at'];
-            $query = DB::table('messages as m')->where('m.owner_id', $workspace->owner_user_id)
-                ->leftJoin('conversations as c', fn ($join) => $join->on('c.id', '=', 'm.conversation_id')->on('c.owner_id', '=', 'm.owner_id'))
-                ->leftJoin('contacts as p', fn ($join) => $join->on('p.id', '=', 'c.contact_id')->on('p.owner_id', '=', 'm.owner_id'))
-                ->select(['m.id', 'p.phone', 'm.content_type', 'm.sender_type', 'm.status', 'm.error_code', 'm.created_at']);
-            $records = $query->when($days, fn ($rows) => $rows->where('m.created_at', '>=', $start)->where('m.created_at', '<', $end))
-                ->orderByDesc('m.id')->paginate(25)->withQueryString();
-        } elseif ($workspace && $tab === 'broadcasts') {
-            $recordColumns = ['name', 'template', 'total', 'pending', 'sent', 'delivered', 'read', 'failed', 'status', 'created_at'];
-            $query = DB::table('broadcasts as b')->where('b.owner_id', $workspace->owner_user_id)
-                ->leftJoin('message_templates as t', fn ($join) => $join->on('t.id', '=', 'b.template_id')->on('t.owner_id', '=', 'b.owner_id'))
-                ->select(['b.id', 'b.name', 't.name as template', 'b.total', 'b.status', 'b.created_at']);
-            foreach (['pending' => ['pending', 'queued', 'processing'], 'sent' => ['sent'], 'delivered' => ['delivered'], 'read' => ['read'], 'failed' => ['failed']] as $column => $statuses) {
-                $query->selectSub(DB::table('broadcast_recipients')->selectRaw('COUNT(*)')
-                    ->whereColumn('broadcast_id', 'b.id')->where('owner_id', $workspace->owner_user_id)->whereIn('status', $statuses), $column);
+        return SpreadsheetExport::download('platform-report', 'Platform report', function (callable $write) use ($metrics): void {
+            $write(['Metric', 'Total in selected range', 'Previous period (if selected)']);
+            foreach ($metrics as $metric) {
+                $write(array_values($metric));
             }
-            $records = $query->when($days, fn ($rows) => $rows->where('b.created_at', '>=', $start)->where('b.created_at', '<', $end))
-                ->orderByDesc('b.id')->paginate(25)->withQueryString();
-        } elseif ($workspace && $tab === 'templates') {
-            $recordColumns = ['name', 'category', 'language', 'status', 'created_at'];
-            $records = $this->workspaceTable('message_templates', $workspace)
-                ->when($days, fn ($rows) => $rows->where('created_at', '>=', $start)->where('created_at', '<', $end))
-                ->orderByDesc('id')->paginate(25, ['id', ...$recordColumns])->withQueryString();
-        }
-
-        return Inertia::render('SuperAdmin/Reports', [
-            'organizationContext' => $workspace ? app(\App\Services\SuperAdmin\OrganizationService::class)->context($workspace) : null,
-            'metrics' => $metrics,
-            'filters' => ['days' => $days, 'organization_id' => $organizationId, 'tab' => $tab],
-            'organization' => $organization?->name,
-            'records' => $records,
-            'recordColumns' => $recordColumns,
-        ]);
+        }, $request->query('format') === 'xlsx');
     }
 
     // Organization mili ho to report query ko uske owner tak filter karta hai.

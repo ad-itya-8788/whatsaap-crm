@@ -30,18 +30,39 @@
   color: var(--ink);
 }
 
-.sa-app .sa-header { background: #fff; }
-.sa-app .sa-panel { background: #fff; }
+html[data-mode="dark"] .sa-app {
+  --bg: #0c171b;
+  --ink: #edf6f4;
+  --sidebar: #101e23;
+  --sidebar-foreground: #d4e6e2;
+  --sidebar-border: #293e43;
+  --muted: #a5bdba;
+  --surface: #14252a;
+  --surface-soft: #1a3036;
+  --popover: #182a30;
+  --border: #2a4147;
+  --border-strong: #435e64;
+  --hover: #20383f;
+  --sidebar-accent: #104331;
+  --sidebar-accent-foreground: #86f1bc;
+  --primary: #148353;
+  --primary-hover: #147549;
+  --primary-soft: #10392c;
+  color-scheme: dark;
+}
+
+.sa-app .sa-header,
+.sa-app .sa-panel { background: var(--surface); }
 .sa-brand-logo { display: inline-flex; width: min(100%, 175px); padding: 0 4px; }
 .sa-brand-logo img { width: 100%; height: auto; object-fit: contain; }
-.sa-org-tabs { display: flex; flex-wrap: wrap; gap: 5px; border-bottom: 1px solid #dce9e1; }
-.sa-org-tabs a { color: #34584a; padding: 8px 12px; text-decoration: none; font-weight: 650; }
-.sa-org-tabs a[aria-current="page"] { color: #086748; box-shadow: inset 0 -2px #087b50; background: #e8f8ef; }
+.sa-org-tabs { display: flex; flex-wrap: wrap; gap: 5px; border-bottom: 1px solid var(--border); }
+.sa-org-tabs a { color: var(--muted); padding: 8px 12px; text-decoration: none; font-weight: 650; }
+.sa-org-tabs a[aria-current="page"] { color: var(--sidebar-accent-foreground); box-shadow: inset 0 -2px var(--primary); background: var(--primary-soft); }
 .sa-organization-heading { flex-wrap: wrap; }
 .sa-organization-actions { position: relative; }
 .sa-organization-actions > div { position: absolute; right: 0; z-index: 5; min-width: 165px; padding: 10px; display: grid; gap: 8px; }
 .sa-entitlement-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; }
-.sa-entitlement-grid fieldset { display: grid; align-content: start; gap: 5px; border: 1px solid #dce9e1; border-radius: 8px; padding: 10px; }
+.sa-entitlement-grid fieldset { display: grid; align-content: start; gap: 5px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
 .sa-sidebar .sa-sidebar__brand { position: relative; flex-direction: column; align-items: flex-start; gap: 4px; background: #103c32; border-radius: 12px; padding: 8px 12px 12px; }
 .sa-sidebar__role { display: inline-flex; align-items: center; gap: 5px; color: #123f2e; background: #e4f6eb; border-radius: 12px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
 .sa-sidebar .sa-sidebar__close { position: absolute; top: 8px; right: 8px; color: #fff; }
@@ -275,6 +296,13 @@
 .sa-icon-button:hover {
   background: var(--hover);
   border-color: var(--border-strong);
+}
+
+.sa-app .recharts-cartesian-axis-tick-value { fill: var(--muted); }
+.sa-app .recharts-default-tooltip {
+  background: var(--surface) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--ink);
 }
 
 .sa-user {
@@ -1204,7 +1232,7 @@
   gap: 16px;
   border: 1px solid #c7e4d6;
   border-radius: 16px;
-  background: radial-gradient(ellipse at top right, #c6f1db, transparent 65%), linear-gradient(115deg, #fff, #edf8f3);
+  background: radial-gradient(ellipse at top right, var(--primary-soft), transparent 65%), linear-gradient(115deg, var(--surface), var(--surface-soft));
 }
 
 .sa-organization-heading--overview .sa-entity { gap: 14px; min-width: 0; }
@@ -1237,7 +1265,7 @@
 }
 .sa-org-overview .sa-stat {
   border-left: 1px solid var(--border);
-  background: linear-gradient(145deg, #fff 58%, #ecf9f2);
+  background: linear-gradient(145deg, var(--surface) 58%, var(--surface-soft));
 }
 .sa-org-overview .sa-panel__header { flex-wrap: wrap; gap: 10px; }
 .sa-org-overview .sa-panel__title { display: flex; align-items: center; gap: 9px; }
@@ -1280,7 +1308,7 @@
   padding: 20px;
   border: 1px dashed #cbded3;
   border-radius: 12px;
-  background: linear-gradient(160deg, #f2faf6, #fafdfb);
+  background: linear-gradient(160deg, var(--surface-soft), var(--surface));
   text-align: center;
 }
 .sa-org-overview__empty span {

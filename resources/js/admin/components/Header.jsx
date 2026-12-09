@@ -1,11 +1,14 @@
 import { Link, router } from '@inertiajs/react'
-import { ChevronDown, LogOut, Menu, ShieldCheck, UserRound } from 'lucide-react'
+import { ChevronDown, LogOut, Menu, Moon, ShieldCheck, Sun, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../context/AuthContext.jsx'
+import { changeAppearance, useColorMode } from '../../lib/appearance.js'
 import { initials } from '../utils/format.js'
 
 export default function Header({ title, subtitle, onOpenNav, breadcrumbs = [] }) {
   const { user, logout } = useAuth()
+  const dark = useColorMode() === 'dark'
+  const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
 
@@ -60,6 +63,10 @@ export default function Header({ title, subtitle, onOpenNav, breadcrumbs = [] })
           <ShieldCheck size={14} aria-hidden="true" />
           Super Admin
         </span>
+        <button type="button" className="sa-icon-button" title={themeLabel} aria-label={themeLabel}
+          onClick={() => changeAppearance({ mode: dark ? 'light' : 'dark' })}>
+          {dark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+        </button>
 
         <div className="sa-user" ref={menuRef}>
           <button

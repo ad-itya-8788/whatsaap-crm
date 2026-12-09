@@ -33,6 +33,7 @@ export default function Operations({ resource, report, statuses, columns, record
   const action = actions[resource]
   const exportQuery = new URLSearchParams(Object.entries(initialFilters).filter(([, value]) => value != null && value !== ''))
   exportQuery.set('export', '1')
+  exportQuery.set('format', 'xlsx')
   const table = [
     { key: 'organization', header: 'Organization', render: (row) =>
       <Link href={`/super-admin/organizations/${row.organization_id}`}>{row.organization}</Link> },
@@ -50,7 +51,7 @@ export default function Operations({ resource, report, statuses, columns, record
     <header className="sa-panel__header">
       <h2 className="sa-panel__title">{operationsTitle(resource)}</h2>
       <div className="sa-stack-inline">
-        {report && <a className="sa-button sa-button--ghost" href={`?${exportQuery}`}>Export CSV</a>}
+        {report && <a className="sa-button sa-button--ghost" href={`?${exportQuery}`}>Export Excel</a>}
         <button className="sa-button sa-button--ghost" type="button" onClick={() => router.reload()}>Refresh</button>
       </div>
     </header>

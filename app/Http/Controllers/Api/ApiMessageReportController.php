@@ -6,7 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\EnquiryApiLog;
-use App\Support\CsvExport;
+use App\Support\SpreadsheetExport;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -70,29 +70,22 @@ class ApiMessageReportController extends Controller
         try {
             $query = $this->filtered($request);
 
-            return response()->streamDownload(function () use ($query): void {
-                try {
-                    $stream = fopen('php://output', 'w');
-                    CsvExport::writeRow($stream, [
-                        'ID', 'Parent or recipient', 'Phone', 'Enquiry type', 'Template', 'Application',
-                        'API key reference', 'Source', 'Status', 'Requested at', 'Status updated at',
-                        'WhatsApp message ID', 'Error code', 'Failure reason', 'Method', 'Endpoint', 'HTTP status', 'Duration (ms)',
+            return SpreadsheetExport::download('api-message-reports', 'API message reports', function (callable $write) use ($query): void {
+                $write([
+                    'ID', 'Parent or recipient', 'Phone', 'Enquiry type', 'Template', 'Application',
+                    'API key reference', 'Source', 'Status', 'Requested at', 'Status updated at',
+                    'WhatsApp message ID', 'Error code', 'Failure reason', 'Method', 'Endpoint', 'HTTP status', 'Duration (ms)',
+                ]);
+                foreach ($query->select(self::COLUMNS)->lazyByIdDesc(500) as $row) {
+                    $write([
+                        $row->id, $row->recipient_name, $row->phone, $row->enquiry_type, $row->template_name,
+                        $row->application_name, $row->api_key_id, $row->source, $row->status === 'sending' ? 'pending' : $row->status,
+                        $row->created_at?->toIso8601String(), $row->status_at?->toIso8601String(),
+                        $row->whatsapp_message_id, $row->error_code, $row->error_reason,
+                        $row->request_method, $row->request_endpoint, $row->http_status, $row->duration_ms,
                     ]);
-                    foreach ($query->select(self::COLUMNS)->lazyByIdDesc(500) as $row) {
-                        CsvExport::writeRow($stream, [
-                            $row->id, $row->recipient_name, $row->phone, $row->enquiry_type, $row->template_name,
-                            $row->application_name, $row->api_key_id, $row->source, $row->status === 'sending' ? 'pending' : $row->status,
-                            $row->created_at?->toIso8601String(), $row->status_at?->toIso8601String(),
-                            $row->whatsapp_message_id, $row->error_code, $row->error_reason,
-                            $row->request_method, $row->request_endpoint, $row->http_status, $row->duration_ms,
-                        ]);
-                    }
-                    fclose($stream);
-                } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-                    throw $unexpectedError;
                 }
-            }, 'api-message-reports.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
+            }, $request->query('format') === 'xlsx');
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

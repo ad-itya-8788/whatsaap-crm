@@ -34,4 +34,4 @@ php artisan reverb:start
 php artisan schedule:work
 ```
 
-Open <http://127.0.0.1:8000>. The queue worker is required for broadcasts and other background jobs. For frontend hot reload, use `npm run dev` instead of `npm run build`.
+Open <http://127.0.0.1:8000>. The queue worker is required for broadcasts and other background jobs, including contact imports. Imports run in the background and report progress in the Contacts page. Keep `DB_QUEUE_RETRY_AFTER` at 960 seconds or higher so long imports are not reserved twice. For frontend hot reload, use `npm run dev` instead of `npm run build`.

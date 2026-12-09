@@ -82,6 +82,8 @@ return Application::configure(basePath: dirname(__DIR__))
         }
     })
     ->withSchedule(function (Schedule $schedule) {
+        $schedule->call(fn () => app(\App\Services\SuperAdmin\OrganizationReportFiles::class)->cleanup())
+            ->name('organization-report-cleanup')->hourly()->withoutOverlapping();
         try {
             $schedule->call(function (): void {
                 \Illuminate\Support\Facades\DB::table('whatsapp_webhook_events')->where('created_at', '<', now()->subDays(30))

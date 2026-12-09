@@ -11,7 +11,7 @@ use App\Models\Broadcast;
 use App\Models\MessageTemplate;
 use App\Models\Tag;
 use App\Services\BroadcastService;
-use App\Support\CsvExport;
+use App\Support\SpreadsheetExport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -143,17 +143,9 @@ class BroadcastController extends Controller
             ]);
             $audience = $this->audience($request, $data['audience']);
 
-            return response()->streamDownload(function () use ($audience): void {
-                $handle = fopen('php://output', 'wb');
-                if ($handle === false) {
-                    throw new \RuntimeException('Unable to open the rejected-row export stream.');
-                }
-                try {
-                    $this->broadcasts->writeRejectedRows($audience, $handle);
-                } finally {
-                    fclose($handle);
-                }
-            }, 'broadcast-rejected-rows.csv', ['Content-Type' => 'text/csv']);
+            return SpreadsheetExport::download('broadcast-rejected-rows', 'Rejected rows',
+                fn (callable $write) => $this->broadcasts->writeRejectedRows($audience, $write),
+                $request->query('format') === 'xlsx');
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -478,47 +470,27 @@ class BroadcastController extends Controller
             ]);
             $status = $filters['status'] ?? '';
             $search = trim($filters['search'] ?? '');
-            $filename = 'broadcast-'.$broadcast->id.'.csv';
-
-            return response()->streamDownload(function () use ($broadcast, $status, $search) {
-                try {
-                    $handle = fopen('php://output', 'w');
-                    CsvExport::writeRow($handle, ['Contact', 'Phone', 'Status', 'Attempt', 'Error', 'Sent at', 'Updated at']);
-
-                    $broadcast->recipients()
-                        ->with('contact:id,name,phone')
-                        ->when($status !== '', fn ($query) => $query->where('status', $status))
-                        ->when($search !== '', function ($query) use ($search): void {
-                            $term = '%'.addcslashes($search, '\\%_').'%';
-                            $query->whereHas('contact', fn ($contact) => $contact
-                                ->where('name', 'like', $term)
-                                ->orWhere('phone', 'like', $term)
-                                ->orWhere('phone_normalized', 'like', $term));
-                        })
-                        ->orderBy('id')
-                        ->each(function ($recipient) use ($handle) {
-                            try {
-                                CsvExport::writeRow($handle, [
-                                    $recipient->contact?->name,
-                                    $recipient->contact?->phone,
-                                    $recipient->status,
-                                    $recipient->attempt_count,
-                                    $recipient->error,
-                                    $recipient->sent_at?->toDateTimeString(),
-                                    $recipient->updated_at?->toDateTimeString(),
-                                ]);
-                            } catch (\Throwable $unexpectedError) {
-                                \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-                                throw $unexpectedError;
-                            }
-                        });
-
-                    fclose($handle);
-                } catch (\Throwable $unexpectedError) {
-                    \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-                    throw $unexpectedError;
+            return SpreadsheetExport::download('broadcast-'.$broadcast->id, 'Recipients', function (callable $write) use ($broadcast, $status, $search): void {
+                $write(['Contact', 'Phone', 'Status', 'Attempt', 'Error', 'Sent at', 'Updated at']);
+                $recipients = $broadcast->recipients()
+                    ->with('contact:id,name,phone')
+                    ->when($status !== '', fn ($query) => $query->where('status', $status))
+                    ->when($search !== '', function ($query) use ($search): void {
+                        $term = '%'.addcslashes($search, '\\%_').'%';
+                        $query->whereHas('contact', fn ($contact) => $contact
+                            ->where('name', 'like', $term)
+                            ->orWhere('phone', 'like', $term)
+                            ->orWhere('phone_normalized', 'like', $term));
+                    })
+                    ->lazyById(250, 'broadcast_recipients.id', 'id');
+                foreach ($recipients as $recipient) {
+                    $write([
+                        $recipient->contact?->name, $recipient->contact?->phone, $recipient->status,
+                        $recipient->attempt_count, $recipient->error, $recipient->sent_at?->toDateTimeString(),
+                        $recipient->updated_at?->toDateTimeString(),
+                    ]);
                 }
-            }, $filename, ['Content-Type' => 'text/csv']);
+            }, $request->query('format') === 'xlsx');
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

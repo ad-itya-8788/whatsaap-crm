@@ -6,10 +6,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\ReportService;
+use App\Models\Organization;
+use App\Services\SuperAdmin\OrganizationReportDocuments;
+use App\Support\AccountContext;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
 {
@@ -19,12 +23,26 @@ class ReportController extends Controller
     }
 
     // Reports page ke summary metrics deta hai.
-    public function overview(Request $request): JsonResponse
+    public function overview(Request $request, OrganizationReportDocuments $documents): JsonResponse|StreamedResponse
     {
         try {
             [$from, $to] = $this->range($request);
 
-            return response()->json($this->reports->overview($from, $to, $request->user()));
+            $format = $request->validate(['format' => 'sometimes|in:xlsx,pdf'])['format'] ?? null;
+            $user = $request->user();
+
+            if ($format === null) {
+                return response()->json($this->reports->overview($from, $to, $user));
+            }
+
+            $ownerId = AccountContext::currentOwnerId();
+            abort_unless($ownerId, 403);
+            $name = Organization::query()->where('owner_user_id', $ownerId)->value('name') ?? 'WhatsApp workspace';
+            $report = $this->reports->overview($from, $to, $user, includeDetails: false);
+
+            return $documents->workspaceDownload($report, $name,
+                $user->isOwner() ? 'Organization overview' : 'Assigned conversations overview', $format);
+
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

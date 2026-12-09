@@ -15,14 +15,22 @@ use SplFileObject;
 
 class ContactImportRows
 {
-    public const LIMIT = 10000;
+    private const ROWS_PER_CHUNK = 2000;
 
     public static function read(UploadedFile $file): Generator
     {
         try {
-            $path = $file->getRealPath();
+            yield from self::readPath($file->getRealPath(), strtolower($file->getClientOriginalExtension()));
+        } catch (\Throwable $unexpectedError) {
+            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
+            throw $unexpectedError;
+        }
+    }
 
-            yield from match (strtolower($file->getClientOriginalExtension())) {
+    public static function readPath(string $path, string $extension): Generator
+    {
+        try {
+            yield from match (strtolower($extension)) {
                 'xls' => self::spreadsheetRows($path, new Xls),
                 'xlsx' => self::spreadsheetRows($path, new Xlsx),
                 default => self::csvRows($path),
@@ -70,58 +78,60 @@ class ContactImportRows
     private static function spreadsheetRows(string $path, Xls|Xlsx $reader): Generator
     {
         try {
-            $firstSheet = $reader->listWorksheetNames($path)[0] ?? null;
-            if ($firstSheet === null) {
+            $sheetInfo = $reader->listWorksheetInfo($path)[0] ?? null;
+            if ($sheetInfo === null) {
                 return;
             }
 
-            $reader->setLoadSheetsOnly($firstSheet);
+            $reader->setLoadSheetsOnly($sheetInfo['worksheetName']);
             $reader->setReadDataOnly(true);
             $reader->setReadEmptyCells(false);
-            $reader->setReadFilter(new class implements IReadFilter
+
+            $filter = new class implements IReadFilter
             {
-                private array $rows = [1 => true];
+                public int $start = 1;
+                public int $end = 1;
 
                 public function readCell(string $columnAddress, int $row, string $worksheetName = ''): bool
                 {
-                    try {
-                        if (count($this->rows) <= ContactImportRows::LIMIT) {
-                            $this->rows[$row] = true;
+                    return $row >= $this->start && $row <= $this->end;
+                }
+            };
+            $reader->setReadFilter($filter);
+
+            for ($start = 1; $start <= max(1, $sheetInfo['totalRows']); $start += self::ROWS_PER_CHUNK) {
+                $filter->start = $start;
+                $filter->end = $start + self::ROWS_PER_CHUNK - 1;
+                $book = $reader->load($path);
+                try {
+                    $sheet = $book->getSheet(0);
+                    $rowNumber = $start;
+                    $row = [];
+                    foreach ($sheet->getCoordinates() as $coordinate) {
+                        [$column, $nextRow] = Coordinate::coordinateFromString($coordinate);
+                        if ((int) $nextRow !== $rowNumber) {
+                            if ($row !== [] || $rowNumber === 1) {
+                                yield $rowNumber => $row;
+                            }
+                            $rowNumber = (int) $nextRow;
+                            $row = [];
                         }
 
-                        return isset($this->rows[$row]);
-                    } catch (\Throwable $unexpectedError) {
-                        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-                        throw $unexpectedError;
+                        $cell = $sheet->getCell($coordinate);
+                        // Read saved formula results without evaluating workbook expressions.
+                        $value = $cell->isFormula() ? $cell->getOldCalculatedValue() : $cell->getValue();
+                        if ($value instanceof RichText) {
+                            $value = $value->getPlainText();
+                        }
+                        $row[Coordinate::columnIndexFromString($column) - 1] = is_scalar($value) ? $value : null;
                     }
-                }
-            });
-            $book = $reader->load($path);
 
-            try {
-                $sheet = $book->getSheet(0);
-                $rowNumber = 1;
-                $row = [];
-                foreach ($sheet->getCoordinates() as $coordinate) {
-                    [$column, $nextRow] = Coordinate::coordinateFromString($coordinate);
-                    if ((int) $nextRow !== $rowNumber) {
+                    if ($row !== [] || $rowNumber === 1) {
                         yield $rowNumber => $row;
-                        $rowNumber = (int) $nextRow;
-                        $row = [];
                     }
-
-                    $cell = $sheet->getCell($coordinate);
-                    // Use the saved result of a formula without evaluating workbook expressions.
-                    $value = $cell->isFormula() ? $cell->getOldCalculatedValue() : $cell->getValue();
-                    if ($value instanceof RichText) {
-                        $value = $value->getPlainText();
-                    }
-                    $row[Coordinate::columnIndexFromString($column) - 1] = is_scalar($value) ? $value : null;
+                } finally {
+                    $book->disconnectWorksheets();
                 }
-
-                yield $rowNumber => $row;
-            } finally {
-                $book->disconnectWorksheets();
             }
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);

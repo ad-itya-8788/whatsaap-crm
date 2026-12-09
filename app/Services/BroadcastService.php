@@ -286,11 +286,11 @@ class BroadcastService
         }
     }
 
-    public function writeRejectedRows(array $audience, $handle): void
+    public function writeRejectedRows(array $audience, callable $write): void
     {
         try {
-            fputcsv($handle, ['source', 'row', 'phone_number', 'reason']);
-            $this->parsePhoneImport($audience, fn (array $row) => fputcsv($handle, array_values($row)));
+            $write(['source', 'row', 'phone_number', 'reason']);
+            $this->parsePhoneImport($audience, fn (array $row) => $write(array_values($row)));
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

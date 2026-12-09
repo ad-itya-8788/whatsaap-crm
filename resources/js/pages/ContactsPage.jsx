@@ -89,6 +89,7 @@ function ImportResult({ result }) {
   const errors = Array.isArray(result.errors) ? result.errors : []
   return (
     <div className="alert alert-info alert-inline import-result">
+      {result.status && <strong>{result.status === 'queued' ? 'Queued' : result.status === 'processing' ? 'Importing' : result.status === 'completed' ? 'Import complete' : 'Import failed'}</strong>}
       <div className="import-result-counts">
         <span>Processed <strong>{getCount(result.total)}</strong></span>
         <span>Imported <strong>{getCount(result.imported)}</strong></span>
@@ -146,6 +147,7 @@ export default function ContactsPage() {
   const [showImport, setShowImport] = useState(false)
   const [importFile, setImportFile] = useState(null)
   const [dryRun, setDryRun] = useState(false)
+  const [importId, setImportId] = useState(null)
   const [importResult, setImportResult] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -228,6 +230,42 @@ export default function ContactsPage() {
       controller.abort()
     }
   }, [loadMeta])
+
+  useEffect(() => {
+    if (!importId) return undefined
+
+    let cancelled = false
+    let timer
+    const checkImport = async () => {
+      try {
+        const { data } = await api.get(`/api/app/contacts/import/${importId}`)
+        if (cancelled) return
+        setImportResult(data)
+        if (data.status === 'completed') {
+          setNotice(data.dry_run ? 'Dry run completed. No changes were saved.' : 'Contacts imported.')
+          setImportId(null)
+          setImporting(false)
+          if (!data.dry_run) await loadContacts()
+          return
+        }
+        if (data.status === 'failed') {
+          setError(data.error_message || 'Unable to import contacts.')
+          setImportId(null)
+          setImporting(false)
+          return
+        }
+      } catch (requestError) {
+        if (!cancelled) setError(errorMessage(requestError, 'Unable to check import status.'))
+      }
+      if (!cancelled) timer = window.setTimeout(checkImport, 2000)
+    }
+
+    checkImport()
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [importId, loadContacts])
 
   useEffect(() => {
     if (!showForm) return undefined
@@ -404,13 +442,13 @@ export default function ContactsPage() {
     setNotice('')
     try {
       const response = await api.get('/api/app/contacts/export', {
-        params: buildParams(false),
+        params: { ...buildParams(false), format: 'xlsx' },
         responseType: 'blob',
       })
       const disposition = String(response.headers?.['content-disposition'] || '')
       const match = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i)
-      const filename = match ? decodeURIComponent(match[1]) : 'contacts.csv'
-      downloadBlob(new Blob([response.data], { type: 'text/csv;charset=utf-8' }), filename)
+      const filename = match ? decodeURIComponent(match[1]) : 'contacts.xlsx'
+      downloadBlob(response.data, filename)
       setNotice('Contacts exported.')
       toast.success('Contacts exported.')
     } catch (requestError) {
@@ -420,11 +458,6 @@ export default function ContactsPage() {
     } finally {
       setExporting(false)
     }
-  }
-
-  const downloadTemplate = () => {
-    const csv = 'name,phone,email,company,tags\n'
-    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'contacts-template.csv')
   }
 
   const uploadImport = async () => {
@@ -439,19 +472,19 @@ export default function ContactsPage() {
     const payload = new FormData()
     payload.append('file', importFile)
     if (dryRun) payload.append('dry_run', '1')
+    let queued = false
     try {
       const { data } = await api.post('/api/app/contacts/import', payload)
-      const result = data?.data && typeof data.data === 'object' && !Array.isArray(data.data) ? data.data : data
-      setImportResult(result || {})
-      setNotice(dryRun ? 'Dry run completed. No changes were saved.' : 'Contacts imported.')
-      toast.success(dryRun ? 'Dry run completed. No changes were saved.' : 'Contacts imported.')
-      await loadContacts()
+      queued = true
+      setImportId(data.id)
+      setImportResult({ ...data, dry_run: dryRun, total: 0, imported: 0, updated: 0, skipped: 0, errors: [] })
+      setNotice('File uploaded. Contact import is running in the background.')
     } catch (requestError) {
       const message = errorMessage(requestError, 'Unable to import contacts.')
       setError(message)
       toast.error(message)
     } finally {
-      setImporting(false)
+      if (!queued) setImporting(false)
     }
   }
 
@@ -468,7 +501,7 @@ export default function ContactsPage() {
         subtitle="Manage contacts, tags and WhatsApp conversations."
         actions={
           <>
-            {canExport && <button type="button" className="button button-secondary" onClick={exportContacts} disabled={exporting}><Icon name="download" size={16} /> {exporting ? 'Exporting...' : 'Export'}</button>}
+            {canExport && <button type="button" className="button button-secondary" onClick={exportContacts} disabled={exporting}><Icon name="download" size={16} /> {exporting ? 'Exporting...' : 'Export Excel'}</button>}
             {canCreate && <button type="button" className="button button-secondary" onClick={() => { setShowImport((current) => !current); setError(''); setNotice('') }}><Icon name="upload" size={16} /> Import contacts</button>}
             {canCreate && <button type="button" className="button button-primary" onClick={startCreate}><Icon name="plus" size={16} /> Add contact</button>}
           </>
@@ -516,12 +549,12 @@ export default function ContactsPage() {
               <label className="checkbox-label" htmlFor="contact-import-dry-run">
                 <input id="contact-import-dry-run" type="checkbox" checked={dryRun} onChange={(event) => setDryRun(event.target.checked)} /> Dry run (validate without saving)
               </label>
-              <button type="button" className="button button-sm button-secondary" onClick={downloadTemplate}><Icon name="download" size={15} /> Download template</button>
+              <a className="button button-sm button-secondary" href="/api/app/contacts/import-template"><Icon name="download" size={15} /> Download Excel template</a>
             </div>
             <div className="settings-actions">
               <button type="button" className="button button-primary" onClick={uploadImport} disabled={importing || !importFile}>
                 {importing && <span className="spinner spinner-sm" />}
-                {importing ? 'Uploading...' : 'Upload'}
+                {importing ? 'Importing...' : 'Upload'}
               </button>
             </div>
             <ImportResult result={importResult} />

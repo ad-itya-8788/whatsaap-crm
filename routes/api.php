@@ -53,7 +53,9 @@ Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
                 Route::get('/presence', [MemberPresenceController::class, 'index'])->middleware('module:inbox,team');
                 Route::put('/presence', [MemberPresenceController::class, 'update'])->middleware('throttle:15,1')->middleware('module:inbox.edit,team.edit');
                 Route::get('/contacts/export', [ContactController::class, 'export'])->middleware('module:contacts.export');
+                Route::get('/contacts/import-template', [ContactController::class, 'importTemplate'])->middleware('module:contacts.create');
                 Route::post('/contacts/import', [ContactController::class, 'import'])->middleware('module:contacts.create');
+                Route::get('/contacts/import/{importId}', [ContactController::class, 'importStatus'])->middleware('module:contacts.create');
                 Route::get('/member-avatars/{member}', [SettingsController::class, 'avatar'])->whereNumber('member');
                 Route::post('/profile', [SettingsController::class, 'updateProfile'])->middleware('module:settings.edit');
                 Route::post('/password', [SettingsController::class, 'updatePassword'])->middleware('module:settings.edit');
