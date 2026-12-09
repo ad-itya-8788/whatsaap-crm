@@ -11,7 +11,6 @@ const workspaceRoutes = {
   '/agents': 'AgentsPage',
   '/contacts': 'ContactsPage',
   '/templates': 'TemplatesPage',
-  '/templates/create': 'TemplatesPage',
   '/workspace': 'WorkspacePage',
   '/reports': 'ReportsPage',
   '/team': 'TeamPage',
@@ -37,9 +36,6 @@ export function resolveWorkspaceRoute(href) {
 
   const broadcast = path.match(/^\/broadcasts\/([^/]+)$/)
   if (broadcast) return { component: 'BroadcastDetailPage', props: { id: decodeURIComponent(broadcast[1]) } }
-
-  const template = path.match(/^\/templates\/([^/]+)\/edit$/)
-  if (template) return { component: 'TemplatesPage', props: { templateId: decodeURIComponent(template[1]) } }
 
   return null
 }

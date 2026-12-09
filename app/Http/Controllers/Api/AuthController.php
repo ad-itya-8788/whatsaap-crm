@@ -184,9 +184,15 @@ class AuthController extends Controller
     {
         try {
             $request->validate(['email' => ['required', 'email']]);
-            Password::sendResetLink($request->only('email'));
+            if (! in_array(config('mail.default'), ['log', 'array'], true)) {
+                try {
+                    Password::sendResetLink($request->only('email'));
+                } catch (\Symfony\Component\Mailer\Exception\ExceptionInterface $exception) {
+                    BackendExceptionLog::write($exception, __METHOD__);
+                }
+            }
 
-            return response()->json(['status' => 'If the email belongs to an account, a reset link has been sent.']);
+            return response()->json(['status' => 'If the email belongs to an account and email delivery is available, you should receive a reset link.']);
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

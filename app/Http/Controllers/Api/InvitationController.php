@@ -5,7 +5,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Mail\TeamInvitationMail;
+use App\Services\InvitationEmailDelivery;
 use App\Models\AccountInvitation;
 use App\Models\User;
 use App\Models\Role;
@@ -16,14 +16,12 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 class InvitationController extends Controller
 {
@@ -38,7 +36,7 @@ class InvitationController extends Controller
     }
 
     // Team join karne ke liye invitation banata hai.
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, InvitationEmailDelivery $delivery): JsonResponse
     {
         $ownerId = AccountContext::currentOwnerId();
         abort_unless($ownerId, 403);
@@ -56,9 +54,15 @@ class InvitationController extends Controller
             $data['email'] = mb_strtolower(trim($data['email']));
         }
 
-        $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+        $token = $this->newToken();
         $days = $data['expiresInDays'] ?? 7;
         $invitation = DB::transaction(function () use ($data, $days, $request, $token, $ownerId) {
+            if (! empty($data['email'])) {
+                User::query()->whereKey($ownerId)->lockForUpdate()->firstOrFail();
+                abort_if(AccountInvitation::query()->pending()->where('email', $data['email'])->exists(),
+                    409, 'This email already has a pending invitation. Resend it from the invitation list.');
+            }
+
             abort_unless(Role::query()
                 ->whereNull('owner_id')
                 ->where('is_active', true)
@@ -78,56 +82,68 @@ class InvitationController extends Controller
             ]);
         }, 3);
 
+        $emailDelivery = null;
+        if ($invitation->email) {
+            $emailDelivery = Cache::lock($delivery->key($invitation).':lock', 120)
+                ->get(fn () => $delivery->send($invitation, $token, $actor->name));
+            if ($emailDelivery === false) {
+                $emailDelivery = ['status' => 'processing', 'message' => 'An invitation email attempt is already in progress.'];
+            }
+        }
+
         return response()->json([
             'invitation' => $invitation,
             'path' => '/join/'.$token,
+            'email_delivery' => $emailDelivery,
         ], 201)->header('Cache-Control', 'no-store');
     }
 
     // Selected invitation email par bhejta hai.
-    public function sendEmail(Request $request, AccountInvitation $invitation): JsonResponse
+    public function sendEmail(Request $request, AccountInvitation $invitation, InvitationEmailDelivery $delivery): JsonResponse
     {
         $ownerId = AccountContext::currentOwnerId();
         abort_unless($ownerId && (int) $invitation->owner_id === (int) $ownerId, 404);
         $actor = $request->user();
         abort_unless($actor && ($actor->isOwner() || $actor->hasPermission('team', 'create')), 403);
         abort_unless($invitation->email && $invitation->invitee_name, 422, 'Add the invitee name and email before sending.');
-        abort_if(config('mail.default') === 'log', 503, 'Email delivery is not configured. Set MAIL_MAILER to smtp or another delivery service.');
-
         $data = $request->validate([
-            'token' => ['required', 'string', 'size:43', 'regex:/\A[A-Za-z0-9_-]{43}\z/'],
+            'token' => ['nullable', 'string', 'size:43', 'regex:/\A[A-Za-z0-9_-]{43}\z/'],
         ]);
-        abort_unless(hash_equals($invitation->token_hash, hash('sha256', $data['token'])), 404);
-        abort_unless(
-            AccountInvitation::query()->pending()->whereKey($invitation->getKey())->exists(),
-            410,
-            'This invitation has expired or has already been used.',
-        );
-
-        $invitationUrl = rtrim((string) config('app.url'), '/').'/join/'.$data['token'];
-        try {
-            Mail::to($invitation->email)->sendNow(new TeamInvitationMail(
-                inviteeName: $invitation->invitee_name,
-                inviteeEmail: $invitation->email,
-                inviterName: $actor->name,
-                role: $invitation->role,
-                invitationUrl: $invitationUrl,
-                expiresAt: $invitation->expires_at->format('M j, Y \a\t g:i A'),
-            ));
-        } catch (Throwable $exception) {
-            Log::error('team.invitation.email_send_failed', [
-                'invitation_id' => $invitation->id,
-                'exception_type' => $exception::class,
-            ]);
-
-            return response()->json(['message' => 'Invitation email could not be sent. Please try again or copy the invitation link.'], 503);
+        $key = $delivery->key($invitation);
+        $lock = Cache::lock($key.':lock', 120);
+        if (! $lock->get()) {
+            return response()->json(['message' => 'This invitation email is already being processed.'], 429)->header('Retry-After', '60');
         }
 
-        Log::info('team.invitation.email_sent', [
-            'invitation_id' => $invitation->id,
-        ]);
+        try {
+            $suppliedToken = $data['token'] ?? null;
+            [$invitation, $token] = DB::transaction(function () use ($invitation, $suppliedToken, $key) {
+                $pending = AccountInvitation::query()->pending()->whereKey($invitation->id)->lockForUpdate()->first();
+                abort_unless($pending, 410, 'This invitation has expired or has already been used.');
+                abort_if($suppliedToken && ! hash_equals($pending->token_hash, hash('sha256', $suppliedToken)), 404);
+                abort_if(User::query()->where('email', $pending->email)->exists(), 409, 'This email already belongs to a team member.');
+                abort_if(Cache::has($key), 429, 'Wait before resending this invitation email.', ['Retry-After' => '60']);
 
-        return response()->json(['message' => 'Invitation email sent.']);
+                $token = $suppliedToken ?? $this->newToken();
+                if ($suppliedToken === null) {
+                    $pending->update(['token_hash' => hash('sha256', $token)]);
+                }
+
+                return [$pending, $token];
+            }, 3);
+
+            $result = $delivery->send($invitation, $token, $actor->name);
+
+            return response()->json($result + ['path' => '/join/'.$token],
+                $result['status'] === 'accepted' ? 200 : 503)->header('Cache-Control', 'no-store');
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function newToken(): string
+    {
+        return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     }
 
     // Selected invitation revoke karta hai.

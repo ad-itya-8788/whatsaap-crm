@@ -96,7 +96,7 @@ class UserController extends Controller
         ]);
 
         $emailSent = false;
-        if (config('mail.default') !== 'log') {
+        if (! in_array(config('mail.default'), ['log', 'array'], true)) {
             try {
                 $token = Password::broker()->createToken($user);
                 $base = rtrim((string) config('app.url'), '/');
@@ -104,8 +104,7 @@ class UserController extends Controller
                     $base = $request->root();
                 }
                 $setupUrl = $base.route('password.reset', ['token' => $token, 'email' => $user->email], absolute: false);
-                Mail::to($user->email)->sendNow(new TeamMemberWelcomeMail($user->name, $setupUrl));
-                $emailSent = true;
+                $emailSent = Mail::to($user->email)->sendNow(new TeamMemberWelcomeMail($user->name, $setupUrl)) !== null;
             } catch (\Throwable $error) {
                 BackendExceptionLog::write($error, __METHOD__);
             }

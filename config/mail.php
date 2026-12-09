@@ -41,7 +41,12 @@ return [
 
         'smtp' => [
             'transport' => 'smtp',
-            'scheme' => env('MAIL_SCHEME'),
+            'scheme' => env('MAIL_SCHEME') ?: match (strtolower((string) env('MAIL_ENCRYPTION'))) {
+                'ssl', 'smtps' => 'smtps',
+                'tls', 'starttls' => 'smtp',
+                default => null,
+            },
+            'require_tls' => env('MAIL_REQUIRE_TLS', false),
             'url' => env('MAIL_URL'),
             'host' => env('MAIL_HOST', '127.0.0.1'),
             'port' => env('MAIL_PORT', 2525),
@@ -85,7 +90,6 @@ return [
             'transport' => 'failover',
             'mailers' => [
                 'smtp',
-                'log',
             ],
         ],
 

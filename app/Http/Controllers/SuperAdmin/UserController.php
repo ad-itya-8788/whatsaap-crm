@@ -272,10 +272,19 @@ class UserController extends Controller
     public function sendPasswordReset(User $user): RedirectResponse
     {
         abort_unless($user->is_active && ! $user->isSuperAdmin(), 403);
-        $status = PasswordBroker::sendResetLink(['email' => $user->email]);
+        if (in_array(config('mail.default'), ['log', 'array'], true)) {
+            return back()->withErrors(['reset' => 'The server email delivery transport is not configured.']);
+        }
+        try {
+            $status = PasswordBroker::sendResetLink(['email' => $user->email]);
+        } catch (\Symfony\Component\Mailer\Exception\ExceptionInterface $exception) {
+            BackendExceptionLog::write($exception, __METHOD__);
+
+            return back()->withErrors(['reset' => 'The mail transport failed. Check the server mail settings.']);
+        }
 
         return $status === PasswordBroker::RESET_LINK_SENT
-            ? back()->with('success', 'Password reset email sent.')
+            ? back()->with('success', 'Password reset email handed to the mail provider.')
             : back()->withErrors(['reset' => __($status)]);
     }
 

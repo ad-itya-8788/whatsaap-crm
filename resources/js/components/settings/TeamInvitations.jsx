@@ -12,6 +12,11 @@ function retryDeadline(header, now = Date.now()) {
   return Number.isFinite(date) ? Math.max(now + 1000, date) : now + 60_000
 }
 
+function deliveryError(data) {
+  if (!data?.message) return ''
+  return data.smtp_code ? `${data.message} SMTP code ${data.smtp_code}.` : data.message
+}
+
 export default function TeamInvitations({ roles, showForm, onClose }) {
   const toast = useToast()
   const [list, setList] = useState([])
@@ -26,6 +31,7 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
   const [invitationId, setInvitationId] = useState(null)
   const [inviteToken, setInviteToken] = useState('')
   const [inviteEmail, setInviteEmail] = useState('')
+  const [resendLink, setResendLink] = useState('')
   const [emailSent, setEmailSent] = useState(false)
   const [emailError, setEmailError] = useState('')
   const [retryAt, setRetryAt] = useState(0)
@@ -84,8 +90,8 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
       setInvitationId(data.invitation.id)
       setInviteToken(invitationUrl.pathname.split('/').pop())
       setInviteEmail(data.invitation.email || '')
-      setEmailSent(false)
-      setEmailError('')
+      setEmailSent(data.email_delivery?.status === 'accepted')
+      setEmailError(['failed', 'processing'].includes(data.email_delivery?.status) ? deliveryError(data.email_delivery) : '')
       if (page === 1) void load()
       else setPage(1)
     } catch (requestError) {
@@ -105,23 +111,35 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
     onClose()
   }
 
-  async function sendEmail() {
-    if (emailBusy || emailSent || Date.now() < retryAt) return
+  async function sendEmail(existing) {
+    if (emailBusy || Date.now() < retryAt) return
+    const id = existing?.id ?? invitationId
     setEmailBusy(true)
     setEmailError('')
+    if (existing) setResendLink('')
+    const updateLink = (path) => {
+      if (!path) return
+      const link = new URL(path, window.location.origin)
+      if (existing) setResendLink(link.href)
+      else {
+        setUrl(link.href)
+        setInviteToken(link.pathname.split('/').pop())
+      }
+    }
     try {
-      await api.post(`/api/app/invitations/${invitationId}/send-email`, { token: inviteToken })
-      setEmailSent(true)
-      toast.success(`Invitation email sent to ${inviteEmail}.`)
+      const { data } = await api.post(`/api/app/invitations/${id}/send-email`, existing ? {} : { token: inviteToken })
+      updateLink(data.path)
+      if (!existing) setEmailSent(data.status === 'accepted')
+      if (data.status === 'accepted') toast.success(data.message)
     } catch (requestError) {
+      updateLink(requestError.response?.data?.path)
       if (requestError.response?.status === 429) {
         const now = Date.now()
         const deadline = retryDeadline(requestError.response.headers?.['retry-after'], now)
         setRetryAt(deadline)
         setRetrySeconds(Math.ceil((deadline - now) / 1000))
-      } else {
-        setEmailError(errorMessage(requestError, 'Unable to send the invitation email.'))
       }
+      setEmailError(deliveryError(requestError.response?.data) || errorMessage(requestError, 'Unable to send the invitation email.'))
     } finally {
       setEmailBusy(false)
     }
@@ -142,9 +160,9 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
     }
   }
 
-  async function copy() {
+  async function copy(link = url) {
     try {
-      await navigator.clipboard.writeText(url)
+      await navigator.clipboard.writeText(link)
       toast.success('Invitation link copied.')
     } catch {
       toast.error('Select and copy the invitation link.')
@@ -161,14 +179,22 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
         </div>
       </header>
       {error && !showForm && <div className="alert alert-error" role="alert">{error}</div>}
+      {!showForm && emailError && <div className="alert alert-error" role="alert">{emailError}</div>}
+      {!showForm && resendLink && (
+        <div className="team-actions">
+          <input className="input" aria-label="New invitation link" readOnly value={resendLink} onFocus={(event) => event.currentTarget.select()} />
+          <button type="button" className="button button-sm button-secondary" onClick={() => copy(resendLink)}>Copy new link</button>
+        </div>
+      )}
       {showForm && (
         <div className="modal-backdrop" onMouseDown={(event) => { if (!busy && !emailBusy && event.target === event.currentTarget) close() }}>
           <div className="confirm-dialog member-invite-dialog" role="dialog" aria-modal="true" aria-labelledby="member-invite-title">
             <h2 id="member-invite-title">{url ? 'Invitation created' : 'Invite a team member'}</h2>
             {url ? (
               <div className="team-form">
-                <p>Copy the link before closing. The link can only be shared from this screen.</p>
+                <p>Copy this one-time link to share it manually. Resending from the list creates a new link.</p>
                 {inviteEmail && <p>Invitation for {inviteEmail}</p>}
+                {emailSent && <p role="status">Mail provider accepted the email for delivery.</p>}
                 {emailError && <div className="alert alert-error" role="alert">{emailError}</div>}
                 {inviteEmail && !emailSent && retrySeconds > 0 && (
                   <div className="team-invite-cooldown">
@@ -179,10 +205,10 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
                 )}
                 <input className="input" aria-label="Invitation link" readOnly value={url} onFocus={(event) => event.currentTarget.select()} />
                 <div className="team-actions">
-                  <button type="button" className="button button-primary" onClick={copy}>Copy link</button>
+                  <button type="button" className="button button-primary" onClick={() => copy()}>Copy link</button>
                   <a className="button button-secondary" href={`https://wa.me/?text=${encodeURIComponent(`Join our Aayojan AI Ping workspace: ${url}`)}`} target="_blank" rel="noreferrer">Send via WhatsApp</a>
-                  {inviteEmail && <button type="button" className="button button-secondary" disabled={emailBusy || emailSent || retrySeconds > 0} onClick={sendEmail}>
-                    {emailBusy ? 'Sending email…' : emailSent ? 'Email sent' : 'Send via email'}
+                  {inviteEmail && <button type="button" className="button button-secondary" disabled={emailBusy || emailSent || retrySeconds > 0} onClick={() => sendEmail()}>
+                    {emailBusy ? 'Sending email…' : emailSent ? 'Email accepted' : 'Retry email'}
                   </button>}
                   <button type="button" className="button button-secondary" disabled={emailBusy} onClick={close}>Done</button>
                 </div>
@@ -222,7 +248,10 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
                 <td>{invite.label || '—'}</td>
                 <td><span className={`role-badge role-${invite.role}`}>{invite.role}</span></td>
                 <td>{formatDate(invite.expires_at)}</td>
-                <td><button type="button" className="button button-sm button-secondary" onClick={() => setRevoking(invite)}><Icon name="trash" size={14} /> Revoke</button></td>
+                <td>
+                  {invite.email && <button type="button" className="button button-sm button-secondary"
+                    disabled={emailBusy || retrySeconds > 0} onClick={() => sendEmail(invite)}>Resend email</button>}
+                  <button type="button" className="button button-sm button-secondary" onClick={() => setRevoking(invite)}><Icon name="trash" size={14} /> Revoke</button></td>
               </tr>)}
               {loading && <tr><td colSpan="4">
                 <div className="loading-state loading-state--blue loading-state--compact" role="status" aria-label="Loading team invitations">

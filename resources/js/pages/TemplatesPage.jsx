@@ -1,7 +1,7 @@
 import { hasPermission } from '../lib/moduleAccess.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { router, usePage } from '@inertiajs/react'
+import { Link, router, usePage } from '@inertiajs/react'
 import { usePageLocation } from '../lib/navigation.js'
 import api, { getCachedApiResponse } from '../api/client.js'
 import PageHeader from '../components/common/PageHeader.jsx'
@@ -13,6 +13,10 @@ import TemplateCard from '../components/templates/TemplateCard.jsx'
 import TemplatePreview from '../components/templates/TemplatePreview.jsx'
 import TemplatePreviewModal from '../components/templates/TemplatePreviewModal.jsx'
 import { templateButtonParameterLabel, templateButtons, templateMediaAccept, templateMediaType } from '../lib/whatsappPayloads.js'
+
+function visitTemplates(href, options) {
+  router.visit(href, options)
+}
 
 const blankForm = () => ({
   name: '',
@@ -159,7 +163,8 @@ export default function TemplatesPage() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [previewTarget, setPreviewTarget] = useState(null)
   const sendAttempt = useRef(null)
-  const initializedEditorRoute = useRef('')
+  const [loadedEditorRoute, setLoadedEditorRoute] = useState('')
+  const editorReady = isEditor && loadedEditorRoute === editorRoute
 
   const load = useCallback(async ({ cursor = null, force = false } = {}) => {
     if (isEditor || (cursor && templateRequest.current)) return
@@ -223,16 +228,15 @@ export default function TemplatesPage() {
 
   useEffect(() => {
     if (!isEditor) {
-      initializedEditorRoute.current = ''
+      setLoadedEditorRoute('')
       setEditingId(null)
       return
     }
-    if (initializedEditorRoute.current === editorRoute) return
     setRevisionSource(null)
 
     const sourceId = templateId || revisionId
     if (!sourceId) {
-      initializedEditorRoute.current = editorRoute
+      setLoadedEditorRoute(editorRoute)
       setForm(blankForm())
       setEditingId(null)
       setSendTarget(null)
@@ -254,7 +258,7 @@ export default function TemplatesPage() {
         visitTemplates('/templates', { replace: true })
         return
       }
-      initializedEditorRoute.current = editorRoute
+      setLoadedEditorRoute(editorRoute)
       if (revisionId && !templateId) setRevisionSource(template)
       setForm(revisionId && !templateId ? { ...formFromTemplate(template), name: template.revision_name } : formFromTemplate(template))
       setEditingId(templateId ? template.id : null)
@@ -435,7 +439,7 @@ export default function TemplatesPage() {
 
   const saveTemplate = async (event) => {
     event.preventDefault()
-    if (!canManage || !complete || form.unsupported.length || busy || actionPending.current) return
+    if (!editorReady || !canManage || !complete || form.unsupported.length || busy || actionPending.current) return
     const headerData = form.header_type === 'TEXT'
       ? { type: 'TEXT', text: form.header_text.trim(), samples: Object.fromEntries(headerVariables.map((key) => [key, form.headerSamples[key]])) }
       : mediaHeaderTypes.includes(form.header_type)
@@ -642,9 +646,9 @@ export default function TemplatesPage() {
             >
               <Icon name="sync" size={16} /> {busy === 'sync' ? 'Syncing...' : 'Sync from Meta'}
             </button>}
-            {permissions.create && <button type="button" className="button button-primary" onClick={() => visitTemplates('/templates/create')}>
+            {permissions.create && <Link href="/templates/create" className="button button-primary">
               <Icon name="plus" size={16} /> New Template
-            </button>}
+            </Link>}
           </>
         )}
       />
@@ -789,7 +793,7 @@ export default function TemplatesPage() {
           />
         )}
 
-        {isEditor && (
+        {editorReady && (
           <div className="template-editor-preview">
             <TemplatePreview
               name={form.name}
@@ -808,7 +812,13 @@ export default function TemplatesPage() {
           </div>
         )}
         <div className="template-side">
-          {isEditor && (
+          {isEditor && !editorReady && loading && (
+            <div className="loading-state loading-state--compact" role="status">
+              <span className="loading-state__ring" aria-hidden="true" />
+              <span className="loading-state__title">Loading template</span>
+            </div>
+          )}
+          {editorReady && (
           <section className="card template-form">
             <header className="panel-header template-form-header">
               <div>

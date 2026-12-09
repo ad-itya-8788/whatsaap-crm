@@ -4,24 +4,25 @@
 
 namespace App\Jobs;
 
-use App\Mail\TeamInvitationMail;
+use App\Models\AccountInvitation;
+use App\Services\InvitationEmailDelivery;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use Throwable;
+use Illuminate\Support\Facades\Cache;
 
-class SendTeamInvitationEmail implements ShouldQueue
+class SendTeamInvitationEmail implements ShouldQueue, ShouldBeEncrypted
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 3;
+    public int $tries = 1;
 
     public int $timeout = 60;
 
+    // Keep these fields compatible with invitations already in the queue.
     public function __construct(
         public int $invitationId,
         public string $inviteeName,
@@ -32,50 +33,30 @@ class SendTeamInvitationEmail implements ShouldQueue
         public string $expiresAt,
     ) {}
 
-    public function backoff(): array
+    public function handle(InvitationEmailDelivery $delivery): void
     {
-        return [10, 30];
-    }
-
-    public function handle(): void
-    {
-        Log::info('team.invitation.email_attempt_started', [
-            'invitation_id' => $this->invitationId,
-            'attempt' => $this->attempts(),
-        ]);
-
-        try {
-            Mail::to($this->inviteeEmail)->send(new TeamInvitationMail(
-                inviteeName: $this->inviteeName,
-                inviteeEmail: $this->inviteeEmail,
-                inviterName: $this->inviterName,
-                role: $this->role,
-                invitationUrl: $this->invitationUrl,
-                expiresAt: $this->expiresAt,
-            ));
-        } catch (Throwable $exception) {
-            Log::warning('team.invitation.email_attempt_failed', [
-                'invitation_id' => $this->invitationId,
-                'attempt' => $this->attempts(),
-                'exception_type' => $exception::class,
-                'exception_message' => $exception->getMessage(),
-            ]);
-
-            throw $exception;
+        $path = parse_url($this->invitationUrl, PHP_URL_PATH);
+        if (! is_string($path) || ! preg_match('~/join/([A-Za-z0-9_-]{43})$~D', $path, $matches)) {
+            return;
         }
-
-        Log::info('team.invitation.email_sent', [
-            'invitation_id' => $this->invitationId,
-        ]);
-    }
-
-    public function failed(Throwable $exception): void
-    {
-        Log::error('team.invitation.email_delivery_failed', [
-            'invitation_id' => $this->invitationId,
-            'max_attempts' => $this->tries,
-            'exception_type' => $exception::class,
-            'exception_message' => $exception->getMessage(),
-        ]);
+        $invitation = AccountInvitation::withoutGlobalScope('account')->pending()
+            ->whereKey($this->invitationId)
+            ->where('email', $this->inviteeEmail)
+            ->where('token_hash', hash('sha256', $matches[1]))->first();
+        if (! $invitation) {
+            return;
+        }
+        $lock = Cache::lock($delivery->key($invitation).':lock', 120);
+        if (! $lock->get()) {
+            return;
+        }
+        try {
+            $result = $delivery->send($invitation, $matches[1], $this->inviterName);
+            if ($result['status'] === 'failed' && $result['code'] !== 'mail_cooldown') {
+                $this->fail(new \RuntimeException('Invitation email failed ('.$result['code'].').'));
+            }
+        } finally {
+            $lock->release();
+        }
     }
 }

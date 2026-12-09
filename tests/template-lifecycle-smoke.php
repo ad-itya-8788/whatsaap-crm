@@ -102,6 +102,16 @@ Http::fake(function (Request $request) use (&$posted, $remoteItem) {
 });
 
 $path = '/api/app/whatsapp/templates';
+$templatePageHeaders = [
+    'HTTP_X_INERTIA' => 'true',
+    'HTTP_X_INERTIA_VERSION' => app(App\Http\Middleware\HandleInertiaRequests::class)
+        ->version(Illuminate\Http\Request::create('/templates/create')) ?? '',
+];
+$newEditor = $visit($a, 'GET', '/templates/create', [], $templatePageHeaders);
+check($newEditor->getStatusCode() === 200 && $json($newEditor)['component'] === 'TemplatesPage'
+    && empty($json($newEditor)['props']['templateId'])
+    && in_array('hi', $json($newEditor)['props']['templateLanguages'], true),
+    'The New Template route did not open a blank editor with available languages.');
 $draft = ['name' => $namedPayload['name'], 'category' => 'MARKETING', 'language' => 'en_US',
     'body_text' => $named['body_text'], 'buttons' => $named['buttons'], 'sample_values' => array_diff_key($named['sample_values'], ['_header' => true]),
     'header_data' => ['type' => 'TEXT', 'text' => $named['header_content'], 'samples' => $named['sample_values']['_header']],
@@ -109,6 +119,13 @@ $draft = ['name' => $namedPayload['name'], 'category' => 'MARKETING', 'language'
 $created = $visit($a, 'POST', $path, $draft);
 check($created->getStatusCode() === 201, 'Draft creation failed: '.$created->getContent());
 $id = $json($created)['id'];
+$edit = $visit($a, 'GET', "/templates/{$id}/edit", [], $templatePageHeaders);
+check($edit->getStatusCode() === 200 && (string) $json($edit)['props']['templateId'] === (string) $id, 'The saved draft editor route did not open.');
+$readDraft = $visit($a, 'GET', "{$path}/{$id}");
+check($readDraft->getStatusCode() === 200 && $json($readDraft)['body_text'] === $draft['body_text'], 'The editor could not fetch the draft.');
+$updatedDraft = $visit($a, 'PATCH', "{$path}/{$id}", ['footer_text' => 'Contact our team']);
+check($updatedDraft->getStatusCode() === 200 && $json($updatedDraft)['footer_text'] === 'Contact our team', 'The draft edit did not persist.');
+check($visit($a, 'PATCH', "{$path}/{$id}", ['footer_text' => null])->getStatusCode() === 200, 'The draft footer could not be cleared.');
 check($visit($a, 'POST', $path, $draft)->getStatusCode() === 422, 'Duplicate language variant allowed.');
 check($visit($a, 'POST', $path, ['language' => 'hi'] + $draft)->getStatusCode() === 201, 'Other language variant rejected.');
 check($visit($b, 'POST', $path, $draft)->getStatusCode() === 201, 'Other workspace rejected.');

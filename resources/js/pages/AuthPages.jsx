@@ -200,7 +200,7 @@ export function ForgotPasswordPage() {
       footer={<>Remembered your password? <Link href="/login">Back to sign in</Link></>}
     >
       {sent ? (
-        <div className="alert alert-success" role="status">If the email belongs to an account, a reset link has been sent.</div>
+        <div className="alert alert-success" role="status">If the email belongs to an account and email delivery is available, you should receive a reset link.</div>
       ) : (
         <form className="public-form" onSubmit={submit}>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
