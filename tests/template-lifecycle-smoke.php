@@ -109,6 +109,7 @@ $templatePageHeaders = [
 ];
 $newEditor = $visit($a, 'GET', '/templates/create', [], $templatePageHeaders);
 check($newEditor->getStatusCode() === 200 && $json($newEditor)['component'] === 'TemplatesPage'
+    && $json($newEditor)['props']['templateEditor'] === 'create'
     && empty($json($newEditor)['props']['templateId'])
     && in_array('hi', $json($newEditor)['props']['templateLanguages'], true),
     'The New Template route did not open a blank editor with available languages.');
@@ -135,6 +136,17 @@ check($submitted->getStatusCode() === 200 && $json($submitted)['status'] === 'PE
 check(count($posted) === 1 && $posted[0] === $namedPayload, 'Exact outgoing Meta JSON differs.');
 check($visit($a, 'POST', "{$path}/{$id}/submit")->getStatusCode() === 422 && count($posted) === 1, 'Repeat submission reached Meta.');
 
+$incomplete = $visit($a, 'POST', $path, [
+    'name' => 'incomplete_draft', 'language' => 'en_US', 'category' => 'UTILITY',
+    'body_text' => 'Hello {{1}}, your order is ready.', 'header_data' => ['type' => 'IMAGE'],
+]);
+check($incomplete->getStatusCode() === 201, 'An incomplete approval sample prevented draft save.');
+$incompleteId = $json($incomplete)['id'];
+$invalidSubmit = $visit($a, 'POST', "{$path}/{$incompleteId}/submit");
+check($invalidSubmit->getStatusCode() === 422 && isset($json($invalidSubmit)['errors']['header_data.handle'])
+    && count($posted) === 1, 'Incomplete draft reached Meta or lacked field errors.');
+check($visit($a, 'DELETE', "{$path}/{$incompleteId}")->getStatusCode() === 204, 'An unused local fixture draft could not be deleted.');
+
 $bad = $visit($a, 'POST', $path, ['name' => 'failed_template'] + $draft);
 $badId = $json($bad)['id'];
 $failure = $visit($a, 'POST', "{$path}/{$badId}/submit");
@@ -147,6 +159,21 @@ $synced = MessageTemplate::withoutGlobalScopes()->findOrFail($id);
 check($synced->status === 'APPROVED' && $synced->buttons === $namedPayload['components'][2]['buttons']
     && $synced->sample_values['_header'] === ['store' => 'North']
     && $synced->sample_values['customer'] === 'Aditi', 'Sync lost named samples, status, or structured buttons.');
+
+$status = $visit($a, 'GET', "{$path}?status_ids[]={$id}");
+check($status->getStatusCode() === 200 && $json($status)['data'][0]['status'] === 'APPROVED'
+    && ! isset($json($status)['data'][0]['body_text']), 'Lightweight status refresh returned the wrong data.');
+check($json($visit($b, 'GET', "{$path}?status_ids[]={$id}"))['data'] === [], 'Status refresh leaked another workspace.');
+check($visit($a, 'PATCH', "{$path}/{$id}", ['footer_text' => 'Cannot edit'])->getStatusCode() === 422
+    && $visit($a, 'DELETE', "{$path}/{$id}")->getStatusCode() === 409, 'A Meta-managed record could be changed locally.');
+$revision = $json($visit($a, 'GET', "{$path}/{$id}?revision=1"));
+check($revision['revision_name'] === $namedPayload['name'].'_v2' && $revision['buttons'] === $synced->buttons,
+    'Revision did not keep content or allocate a new name.');
+$lifecycle = $app->make(App\Services\TemplateLifecycleService::class);
+$lifecycle->syncFromWebhook($senderA, 'message_template_status_update', ['event' => 'IN_REVIEW',
+    'message_template_id' => $synced->meta_template_id, 'message_template_name' => $synced->name,
+    'message_template_language' => $synced->language]);
+check($synced->fresh()->status === 'IN_REVIEW', 'Meta IN_REVIEW was ignored.');
 
 $authDraft = $visit($a, 'POST', $path, [
     'name' => 'authentication_regression', 'language' => 'en_US', 'category' => 'AUTHENTICATION',

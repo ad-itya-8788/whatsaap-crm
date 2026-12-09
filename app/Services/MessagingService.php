@@ -125,6 +125,19 @@ class MessagingService
                 $data['template_params'] = $parameters;
                 $data['content_text'] ??= TemplateSendBuilder::renderText($template->body_text, $parameters);
 
+                if ($queued) {
+                    try {
+                        $this->templateBuilder->validateParameters($template, [
+                            'body' => $parameters,
+                            'header_text' => $data['header_text'] ?? null,
+                            'header_params' => $data['header_params'] ?? null,
+                            'button_params' => $data['button_params'] ?? [],
+                        ]);
+                    } catch (\RuntimeException $failure) {
+                        throw new MessagingException($failure->getMessage(), 422, errorCode: 'template_parameters_invalid');
+                    }
+                }
+
                 $headerMedia = $queued ? null : ($enquiry
                     ? $this->templateMedia->resolveStored($template, $config)
                     : $this->resolveTemplateHeader($template, $config, $file, $data));

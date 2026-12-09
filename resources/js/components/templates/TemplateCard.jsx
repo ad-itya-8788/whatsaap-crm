@@ -17,7 +17,6 @@ export default function TemplateCard({
   statusLabel,
   statusTone,
   permissions,
-  hasContacts,
   busy,
   isEditing,
   onPreview,
@@ -31,7 +30,7 @@ export default function TemplateCard({
   const menuRef = useRef(null)
   const status = String(template?.approval_status || template?.status || 'PENDING').toUpperCase()
   const approved = status === 'APPROVED'
-  const remoteManaged = approved || status === 'PENDING' || Boolean(template?.meta_template_id)
+  const remoteManaged = Boolean(template?.meta_template_id) || !['DRAFT', 'REJECTED', 'DISAPPROVED'].includes(status)
   const mediaType = templateMediaType(template)
   const isBusy = Boolean(busy)
   const category = String(template.category || 'UTILITY').toUpperCase()
@@ -64,7 +63,7 @@ export default function TemplateCard({
   }
 
   return (
-    <article className={`template-card${isEditing ? ' is-editing' : ''}`}>
+    <article className={`template-card${menuOpen ? ' has-open-menu' : ''}${isEditing ? ' is-editing' : ''}`}>
       <header className="template-card-head">
         <div className="template-card-title">
           <div className="template-name-row">
@@ -109,7 +108,7 @@ export default function TemplateCard({
                   </button>}
                 </>
               )}
-              {permissions.delete && (
+              {permissions.delete && !remoteManaged && (
                 <button
                   type="button"
                   role="menuitem"
@@ -138,7 +137,14 @@ export default function TemplateCard({
         </span>
       </div>
 
-      <div className="template-card-preview">
+      <div className="template-card-preview" role="button" tabIndex={0} aria-label={`Preview ${template.name}`}
+        onClick={() => onPreview(template)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            onPreview(template)
+          }
+        }}>
         <TemplatePreview template={template} compact />
       </div>
 
@@ -148,7 +154,7 @@ export default function TemplateCard({
 
       <footer className="template-actions">
         <div className="template-actions-primary">
-          {approved && permissions.send && hasContacts && (
+          {approved && permissions.send && (
             <button
               type="button"
               className={`button button-sm button-secondary${busy === `send-${template.id}` ? ' button-loading' : ''}`}

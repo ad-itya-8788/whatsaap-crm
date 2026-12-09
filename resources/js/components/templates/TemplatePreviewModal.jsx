@@ -82,7 +82,6 @@ export default function TemplatePreviewModal({
   statusLabel,
   statusTone,
   permissions,
-  hasContacts,
   busy,
   templates = [],
   activeId,
@@ -95,6 +94,7 @@ export default function TemplatePreviewModal({
   onSubmit,
   onEdit,
   onDelete,
+  actionError,
   onUploadPreview,
   onSaveHeaderMedia,
 }) {
@@ -110,14 +110,15 @@ export default function TemplatePreviewModal({
     if (!template || typeof window.matchMedia !== 'function') return undefined
 
     const media = window.matchMedia('(max-width: 1100px)')
+    const previousOverflow = document.body.style.overflow
     const sync = () => {
-      document.body.style.overflow = media.matches ? 'hidden' : ''
+      document.body.style.overflow = media.matches ? 'hidden' : previousOverflow
     }
     sync()
     media.addEventListener?.('change', sync)
     return () => {
       media.removeEventListener?.('change', sync)
-      document.body.style.overflow = ''
+      document.body.style.overflow = previousOverflow
     }
   }, [template])
 
@@ -125,7 +126,7 @@ export default function TemplatePreviewModal({
 
   const status = String(template.approval_status || template.status || 'PENDING').toUpperCase()
   const approved = status === 'APPROVED'
-  const remoteManaged = approved || status === 'PENDING' || Boolean(template?.meta_template_id)
+  const remoteManaged = Boolean(template?.meta_template_id) || !['DRAFT', 'REJECTED', 'DISAPPROVED'].includes(status)
   const isBusy = Boolean(busy)
   const headerType = String(template.header_type || '').toUpperCase()
   const mediaType = templateMediaType(template)
@@ -135,11 +136,11 @@ export default function TemplatePreviewModal({
       ? `${headerType}${template.header_preview_url || template.header_media_url ? ' · preview available' : ''}`
       : '—'
   const sampleValues = previewValues(template.sample_values)
-  const variableKeys = [...new Set([
-    ...placeholders(template.header_content),
-    ...placeholders(template.body_text),
-    ...placeholders(template.footer_text),
-  ])]
+  const headerSamples = previewValues(template.sample_values?._header ?? template.sample_values)
+  const variableSamples = [
+    ...placeholders(template.header_content).map((key) => ({ key, area: 'Header', value: headerSamples[key] })),
+    ...placeholders(template.body_text).map((key) => ({ key, area: 'Body', value: sampleValues[key] })),
+  ]
   const buttons = previewButtons(template.buttons)
   const rejected = status === 'REJECTED' || status === 'DISAPPROVED'
   const categoryLabel = String(template.category || 'UTILITY').toUpperCase()
@@ -187,6 +188,7 @@ export default function TemplatePreviewModal({
         </div>
 
         <div className="template-preview-modal-body">
+          {actionError && <p className="alert alert-error" role="alert">{actionError}</p>}
           <div className="template-preview-modal-visual">
             <TemplatePreview
               template={template}
@@ -272,9 +274,9 @@ export default function TemplatePreviewModal({
             <div className="template-detail-row">
               <span className="template-detail-label">Variables</span>
               <span className="template-detail-value template-detail-chips">
-                {variableKeys.length
-                  ? variableKeys.map((key) => (
-                    <span className="template-detail-chip" key={key}>{`{{${key}}}`}</span>
+                {variableSamples.length
+                  ? variableSamples.map(({ key, area }) => (
+                    <span className="template-detail-chip" key={`${area}-${key}`}>{`${area} {{${key}}}`}</span>
                   ))
                   : '—'}
               </span>
@@ -282,10 +284,10 @@ export default function TemplatePreviewModal({
             <div className="template-detail-row">
               <span className="template-detail-label">Sample values (preview data)</span>
               <span className="template-detail-value template-detail-chips">
-                {variableKeys.length
-                  ? variableKeys.map((key) => (
-                    <span className="template-detail-chip" key={key}>
-                      {`{{${key}}}`}: {sampleValues[key] == null || sampleValues[key] === '' ? '—' : String(sampleValues[key])}
+                {variableSamples.length
+                  ? variableSamples.map(({ key, area, value }) => (
+                    <span className="template-detail-chip" key={`${area}-${key}`}>
+                      {`${area} {{${key}}}`}: {value == null || value === '' ? '?' : String(value)}
                     </span>
                   ))
                   : 'No sample values'}
@@ -299,7 +301,7 @@ export default function TemplatePreviewModal({
 
         <footer className="template-preview-modal-actions">
           <button type="button" className="button button-sm button-secondary" onClick={onClose}>Close</button>
-          {approved && permissions.send && hasContacts && (
+          {approved && permissions.send && (
             <button
               type="button"
               className={`button button-sm button-secondary${busy === `send-${template.id}` ? ' button-loading' : ''}`}
@@ -329,7 +331,7 @@ export default function TemplatePreviewModal({
               </button>}
             </>
           )}
-          {permissions.delete && (
+          {permissions.delete && !remoteManaged && (
             <button
               type="button"
               className={`button button-sm button-ghost is-danger${busy === `delete-${template.id}` ? ' button-loading' : ''}`}

@@ -36,9 +36,21 @@ class TemplateSendBuilder
 
     public function components(MessageTemplate $template, array $params = [], ?array $headerMedia = null): array
     {
+        return $this->buildComponents($template, $params, $headerMedia, includeMedia: true);
+    }
+
+    public function validateParameters(MessageTemplate $template, array $params): void
+    {
+        $this->buildComponents($template, $params, null, includeMedia: false);
+    }
+
+    private function buildComponents(MessageTemplate $template, array $params, ?array $headerMedia, bool $includeMedia): array
+    {
         try {
             $components = [];
-            $header = $this->headerComponent($template, $params, $headerMedia);
+            $header = $includeMedia || ! $template->mediaHeaderType()
+                ? $this->headerComponent($template, $params, $headerMedia)
+                : null;
             if ($header) {
                 $components[] = $header;
             }

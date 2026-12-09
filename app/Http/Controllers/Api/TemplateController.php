@@ -12,7 +12,9 @@ use App\Http\Requests\SendTemplateRequest;
 use App\Http\Requests\StoreTemplateRequest;
 use App\Http\Requests\UploadTemplateMediaRequest;
 use App\Http\Requests\UploadTemplatePreviewRequest;
+use App\Models\Broadcast;
 use App\Models\Conversation;
+use App\Models\EnquiryTemplateMapping;
 use App\Models\MessageTemplate;
 use App\Models\WhatsappConfig;
 use App\Services\MessagingService;
@@ -47,11 +49,33 @@ class TemplateController extends Controller
     {
         try {
             $query = MessageTemplate::query();
+            if ($request->has('status_ids')) {
+                $ids = $request->validate([
+                    'status_ids' => ['required', 'array', 'max:100'],
+                    'status_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+                ])['status_ids'];
+
+                return response()->json([
+                    'data' => $query->whereKey(array_map('intval', $ids))->toBase()->get([
+                        'id', 'status', 'meta_template_id', 'rejection_reason', 'quality_score', 'submission_error', 'updated_at',
+                    ]),
+                ])->header('Cache-Control', 'private, no-store');
+            }
             if ($request->boolean('approved_only')) {
                 $query->approved();
             }
             if (! $request->filled('per_page')) {
-                return response()->json($query->latest('updated_at')->orderByDesc('id')->get());
+                if (($input['view'] ?? null) === 'card') {
+                $query->select([
+                    'id', 'name', 'category', 'language', 'status', 'meta_template_id', 'rejection_reason',
+                    'quality_score', 'submission_error', 'updated_at', 'last_synced_at', 'header_type',
+                    'header_content', 'header_media_url', 'header_preview_path', 'header_media_type',
+                    'header_media_filename', 'header_media_mime', 'header_media_version', 'footer_text',
+                    'buttons', 'sample_values',
+                ])->selectRaw('SUBSTR(body_text, 1, 512) AS body_text');
+            }
+
+            return response()->json($query->latest('updated_at')->orderByDesc('id')->get());
             }
 
             $input = $request->validate([
@@ -60,6 +84,7 @@ class TemplateController extends Controller
                 'category' => ['nullable', 'string', 'max:50'],
                 'language' => ['nullable', 'string', 'max:16'],
                 'status' => ['nullable', 'string', 'max:50'],
+                'view' => ['nullable', 'in:card'],
             ]);
             $meta = [];
             if (! $request->filled('cursor') && ! $request->boolean('approved_only')) {
@@ -313,8 +338,12 @@ class TemplateController extends Controller
     // Selected WhatsApp template update karta hai.
     public function update(StoreTemplateRequest $request, MessageTemplate $message_template): JsonResponse
     {
+        $lock = Cache::lock($this->mutationLockKey($message_template), 120);
+        abort_unless($lock->get(), 409, 'A template change is already in progress.');
+
         try {
-            if ($message_template->meta_template_id || $this->isApproved($message_template) || $message_template->status === 'PENDING') {
+            $message_template->refresh();
+            if (! $message_template->isEditableDraft()) {
                 return response()->json(['message' => 'This template is managed by Meta. Create a revision to make changes.'], 422);
             }
 
@@ -325,13 +354,24 @@ class TemplateController extends Controller
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
+        } finally {
+            $lock->release();
         }
     }
 
     // Selected WhatsApp template delete karta hai.
     public function destroy(MessageTemplate $message_template): Response
     {
+        $lock = Cache::lock($this->mutationLockKey($message_template), 120);
+        abort_unless($lock->get(), 409, 'A template change is already in progress.');
+
         try {
+            $message_template->refresh();
+            abort_unless($message_template->isEditableDraft(), 409, 'Only local drafts can be deleted here. Meta manages this template.');
+            abort_if(EnquiryTemplateMapping::query()->where('message_template_id', $message_template->id)->exists()
+                || Broadcast::query()->where('template_id', $message_template->id)->exists(),
+                409, 'This template is used by an enquiry mapping or broadcast.');
+
             $previewPath = $message_template->header_preview_path;
             $version = $message_template->header_media_version;
             $message_template->delete();
@@ -340,28 +380,35 @@ class TemplateController extends Controller
             if ($version) {
                 $disk->delete(TemplateHeaderMediaService::objectPath($message_template->id, $version));
             }
-            if ($previewPath && $disk->exists($previewPath) && ! $disk->delete($previewPath)) {
-                throw new RuntimeException('The template was deleted, but its preview image could not be removed.');
+            if ($previewPath && ! $disk->delete($previewPath)) {
+                \Illuminate\Support\Facades\Log::warning('whatsapp.template_preview_cleanup_failed', ['template_id' => $message_template->id]);
             }
 
             return response()->noContent();
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
+        } finally {
+            $lock->release();
         }
+    }
+
+    private function mutationLockKey(MessageTemplate $template): string
+    {
+        return 'template:submit:'.$template->owner_id.':'.$template->id;
     }
 
     // Template ko Meta approval ke liye submit karta hai.
     public function submit(MessageTemplate $message_template, TemplateApprovalPayload $approval): JsonResponse
     {
-        $lock = Cache::lock('template:submit:'.$message_template->owner_id.':'.$message_template->id, 120);
+        $lock = Cache::lock($this->mutationLockKey($message_template), 120);
         if (! $lock->get()) {
             return response()->json(['message' => 'This template is already being submitted.'], 409);
         }
 
         try {
             $message_template->refresh();
-            if ($message_template->meta_template_id || ! in_array($message_template->status, ['DRAFT', 'REJECTED'], true)) {
+            if (! $message_template->isEditableDraft()) {
                 return response()->json(['message' => 'This template already has a Meta submission. Sync its status or create a revision.'], 422);
             }
             $payload = $approval->build($message_template);
@@ -399,7 +446,10 @@ class TemplateController extends Controller
                 'meta_template_id' => (string) $response['id'],
                 'status' => $status,
                 'submission_error' => null,
-                'rejection_reason' => $status === 'REJECTED' ? 'Meta rejected the submission. Sync to check the rejection reason.' : null,
+                'rejection_reason' => $status === 'REJECTED'
+                    ? (MetaApiException::safeTemplateText($response['rejected_reason'] ?? $response['rejection_reason'] ?? null)
+                        ?: 'Meta rejected the submission. Sync to check the rejection reason.')
+                    : null,
                 'last_submitted_at' => now(),
             ]);
 
@@ -428,8 +478,11 @@ class TemplateController extends Controller
                 $count = $this->lifecycle->syncRemoteItems($config, $items);
             } catch (\Throwable $e) {
                 \App\Support\BackendExceptionLog::write($e, __METHOD__);
+                $details = $e instanceof MetaApiException ? $e->templateError() : null;
+
                 return response()->json([
-                    'message' => $e instanceof MetaApiException ? ($e->templateError()['message'] ?: 'WhatsApp could not load templates.') : 'WhatsApp could not load templates.',
+                    'message' => ($details['user_message'] ?? $details['message'] ?? null) ?: 'WhatsApp could not load templates.',
+                    'meta_error' => $details,
                 ], 422);
             } finally {
                 $lock->release();

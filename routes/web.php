@@ -138,7 +138,10 @@ Route::middleware(['auth', 'active', 'account'])->group(function () {
         Route::inertia('/agents', 'AgentsPage')->middleware('module:ai_agents');
         Route::inertia('/contacts', 'ContactsPage')->middleware('module:contacts');
         Route::inertia('/templates', 'TemplatesPage')->middleware('module:templates');
-        Route::inertia('/templates/create', 'TemplatesPage', ['templateLanguages' => \App\Services\TemplateApprovalPayload::languages()])->middleware('module:templates.create');
+        Route::inertia('/templates/create', 'TemplatesPage', [
+            'templateEditor' => 'create',
+            'templateLanguages' => \App\Services\TemplateApprovalPayload::languages(),
+        ])->middleware('module:templates.create');
         Route::get('/templates/{templateId}/edit', fn (string $templateId) => Inertia::render('TemplatesPage', [
             'templateId' => $templateId,
             'templateLanguages' => \App\Services\TemplateApprovalPayload::languages(),

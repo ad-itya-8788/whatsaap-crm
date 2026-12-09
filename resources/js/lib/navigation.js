@@ -52,6 +52,7 @@ export function navigateWorkspaceRoute(href, options = {}) {
       const sharedProps = { ...currentProps }
       delete sharedProps.id
       delete sharedProps.templateId
+      delete sharedProps.templateEditor
       return { ...sharedProps, errors: {}, ...route.props }
     },
     preserveScroll: options.preserveScroll,

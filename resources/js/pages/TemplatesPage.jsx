@@ -1,13 +1,12 @@
 import { hasPermission } from '../lib/moduleAccess.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, router, usePage } from '@inertiajs/react'
+import { router, usePage } from '@inertiajs/react'
 import { usePageLocation } from '../lib/navigation.js'
-import api, { getCachedApiResponse } from '../api/client.js'
+import api, { getCachedApiResponse, invalidateApiCache } from '../api/client.js'
 import PageHeader from '../components/common/PageHeader.jsx'
 import Icon from '../components/common/Icon.jsx'
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx'
-import { useToast } from '../components/common/ToastProvider.jsx'
 import { createIdempotencyKey, errorMessage, extractList, placeholders, relativeTime } from '../lib/utils.js'
 import TemplateCard from '../components/templates/TemplateCard.jsx'
 import TemplatePreview from '../components/templates/TemplatePreview.jsx'
@@ -27,6 +26,7 @@ const blankForm = () => ({
   header_text: '',
   header_file: null,
   header_handle: '',
+  storedPreview: '',
   footer_text: '',
   buttons: [],
   headerSamples: {},
@@ -56,6 +56,18 @@ const rejectedStatuses = new Set(['REJECTED', 'DISAPPROVED'])
 
 function templateStatus(template) {
   return String(template?.approval_status || template?.status || 'PENDING').toUpperCase()
+}
+
+function canEditDraft(template) {
+  return !template.meta_template_id && ['DRAFT', 'REJECTED', 'DISAPPROVED'].includes(templateStatus(template))
+}
+
+function templateActionError(error, fallback) {
+  const message = errorMessage(error, fallback)
+  const meta = error.response?.data?.meta_error
+  if (!meta) return message
+  const reference = [meta.code && `code ${meta.code}`, meta.subcode && `subcode ${meta.subcode}`, meta.fbtrace_id && `trace ${meta.fbtrace_id}`].filter(Boolean)
+  return [message, meta.details !== message && meta.details, reference.length > 0 && `Meta ${reference.join(', ')}.`].filter(Boolean).join(' ')
 }
 
 function isPendingStatus(status) {
@@ -107,6 +119,7 @@ function formFromTemplate(template) {
     header_text: template.header_content || '',
     header_file: null,
     header_handle: template.header_handle || '',
+    storedPreview: template.header_preview_url || template.header_media_preview_url || template.header_media_url || '',
     footer_text: template.footer_text || '',
     buttons,
     headerSamples: template.sample_values?._header || {},
@@ -119,11 +132,10 @@ function formFromTemplate(template) {
 
 export default function TemplatesPage() {
   const { pathname, search } = usePageLocation()
-  const { templateId, branding, templateLanguages = ['en_US'] } = usePage().props
+  const { templateId, templateEditor, branding, templateLanguages = ['en_US'] } = usePage().props
   const revisionId = new URLSearchParams(search).get('revision')
-  const isEditor = pathname === '/templates/create' || Boolean(templateId)
+  const isEditor = pathname !== '/templates' && (templateEditor === 'create' || pathname === '/templates/create' || Boolean(templateId))
   const editorRoute = templateId ? `edit:${templateId}` : `create:${revisionId || ''}`
-  const toast = useToast()
   const { user } = useAuth()
   const permissions = {
     create: hasPermission(user, 'templates', 'create'),
@@ -134,6 +146,8 @@ export default function TemplatesPage() {
   }
   const [templates, setTemplates] = useState([])
   const [contacts, setContacts] = useState([])
+  const [contactsState, setContactsState] = useState('idle')
+  const [contactsAttempt, setContactsAttempt] = useState(0)
   const [revisionSource, setRevisionSource] = useState(null)
   const [facets, setFacets] = useState({})
   const [nextTemplateCursor, setNextTemplateCursor] = useState(null)
@@ -152,6 +166,7 @@ export default function TemplatesPage() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState('')
   const [fieldErrors, setFieldErrors] = useState({})
+  const editorErrorRef = useRef(null)
   const actionPending = useRef(false)
   const [sendTarget, setSendTarget] = useState(null)
   const [sendContact, setSendContact] = useState('')
@@ -212,14 +227,63 @@ export default function TemplatesPage() {
     }
   }, [load])
 
+  const sendPanelOpen = Boolean(sendTarget)
   useEffect(() => {
-    if (isEditor || !permissions.send) return
+    if (isEditor || !permissions.send || !sendPanelOpen) return
     const controller = new AbortController()
+    setContactsState('loading')
     api.get('/api/app/whatsapp/template-contacts', { signal: controller.signal })
-      .then(({ data }) => { if (!controller.signal.aborted) setContacts(extractList(data)) })
-      .catch(() => {})
+      .then(({ data }) => {
+        if (controller.signal.aborted) return
+        setContacts(extractList(data))
+        setContactsState('ready')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setContactsState('error')
+      })
     return () => controller.abort()
-  }, [isEditor, permissions.send])
+  }, [isEditor, permissions.send, sendPanelOpen, contactsAttempt])
+
+  const statusIds = useMemo(() => templates.filter((item) => isPendingStatus(templateStatus(item)) || item.meta_template_id)
+    .slice(0, 100).map(({ id }) => id).join(','), [templates])
+  useEffect(() => {
+    if (isEditor || !statusIds) return
+    let request
+    const refresh = async () => {
+      if (document.hidden || request || templateRequest.current || actionPending.current) return
+      const controller = new AbortController()
+      request = controller
+      try {
+        const { data } = await api.get('/api/app/whatsapp/templates', {
+          params: { status_ids: statusIds.split(',') }, signal: controller.signal, cache: false, timeout: 8000,
+        })
+        if (controller.signal.aborted || actionPending.current || templateRequest.current) return
+        const updates = new Map(extractList(data).map((row) => [String(row.id), row]))
+        setTemplates((current) => {
+          let changed = false
+          const next = current.map((row) => {
+            const update = updates.get(String(row.id))
+            if (!update || ['status', 'meta_template_id', 'rejection_reason', 'quality_score', 'submission_error']
+              .every((key) => row[key] === update[key])) return row
+            changed = true
+            return { ...row, ...update, approval_status: update.status }
+          })
+          return changed ? next : current
+        })
+      } catch {
+        // Explicit sync still reports failures, and a transient status check retries on the next tick.
+      } finally {
+        request = null
+      }
+    }
+    const timer = window.setInterval(refresh, 30000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      request?.abort()
+    }
+  }, [isEditor, statusIds])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(searchInput.trim()), 200)
@@ -250,10 +314,10 @@ export default function TemplatesPage() {
     setLoading(true)
     setError('')
     api.get(`/api/app/whatsapp/templates/${encodeURIComponent(sourceId)}`, {
-      signal: controller.signal, params: revisionId && !templateId ? { revision: true } : undefined,
+      signal: controller.signal, cache: false, params: revisionId && !templateId ? { revision: true } : undefined,
     }).then(({ data: template }) => {
       if (controller.signal.aborted) return
-      if (templateId && (template.meta_template_id || ['APPROVED', 'PENDING'].includes(templateStatus(template)))) {
+      if (templateId && !canEditDraft(template)) {
         setError('Create a revision to edit a template managed by Meta.')
         visitTemplates('/templates', { replace: true })
         return
@@ -267,7 +331,7 @@ export default function TemplatesPage() {
     }).catch((failure) => {
       if (controller.signal.aborted) return
       setError(errorMessage(failure, 'Unable to load this template.'))
-      if (failure.response?.status === 404) visitTemplates('/templates', { replace: true })
+
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [editorRoute, isEditor, revisionId, templateId])
@@ -291,23 +355,21 @@ export default function TemplatesPage() {
     setError('')
     setNotice('')
     try {
-      const { data } = await action()
-      if (key.startsWith('submit-') && data?.status === 'REJECTED') {
-        const message = data.rejection_reason || 'Meta rejected the template.'
+      const result = await action()
+      if (key.startsWith('submit-') && result?.data?.status === 'REJECTED') {
+        const message = result.data.rejection_reason || 'Meta rejected the template.'
         setError(message)
-        toast.error(message)
         await load({ force: true })
         return false
       }
       setNotice(successMessage)
-      toast.success(successMessage)
       if (!key.startsWith('send-')) await load({ force: true })
       return true
     } catch (requestError) {
       setFieldErrors(requestError.response?.data?.errors || {})
-      const message = errorMessage(requestError, 'Unable to complete the request.')
+      const message = templateActionError(requestError, 'Unable to complete the request.')
       setError(message)
-      toast.error(message)
+      if (isEditor) window.requestAnimationFrame(() => editorErrorRef.current?.focus())
       return false
     } finally {
       actionPending.current = false
@@ -327,10 +389,7 @@ export default function TemplatesPage() {
   const complete = authenticationOnly
     ? Boolean(form.authentication.buttonText.trim())
     : form.body_text.trim() && form.body_text.length <= bodyLimit
-      && form.variables.every(({ value }) => value.trim())
-      && headerVariables.every((key) => String(form.headerSamples[key] || '').trim())
       && (form.header_type !== 'TEXT' || form.header_text.trim())
-      && (!mediaHeaderTypes.includes(form.header_type) || form.header_handle)
       && form.buttons.every((button) => (button.type === 'COPY_CODE' || button.text?.trim())
         && (button.type !== 'URL' || (button.url?.trim() && (!button.url.includes('{{') || button.example?.[0]?.trim())))
         && (button.type !== 'PHONE_NUMBER' || /^\+[1-9]\d{6,14}$/.test(button.phone_number || ''))
@@ -414,7 +473,7 @@ export default function TemplatesPage() {
 
   const openEdit = (template) => {
     setPreviewTarget(null)
-    visitTemplates(`/templates/${template.id}/edit`)
+    visitTemplates(`/templates/${encodeURIComponent(template.id)}/edit`)
   }
 
   const createRevision = (template) => {
@@ -479,22 +538,24 @@ export default function TemplatesPage() {
   const uploadHeader = async (event) => {
     const file = event.target.files?.[0]
     event.target.value = ''
-    if (!file || !canManage) return
+    if (!file || !canManage || actionPending.current) return
 
     const type = form.header_type
     const payload = new FormData()
     payload.append('type', type)
     payload.append('file', file)
+    actionPending.current = true
     setBusy('header-media')
     setError('')
     setNotice('')
     try {
       const { data } = await api.post('/api/app/whatsapp/templates/media', payload)
-      setForm((current) => ({ ...current, header_file: file, header_handle: data.handle }))
+      setForm((current) => current.header_type === type ? { ...current, header_file: file, header_handle: data.handle } : current)
       setNotice('Header media uploaded to Meta.')
     } catch (requestError) {
-      setError(errorMessage(requestError, 'Unable to upload template media.'))
+      setError(templateActionError(requestError, 'Unable to upload template media.'))
     } finally {
+      actionPending.current = false
       setBusy('')
     }
   }
@@ -516,6 +577,7 @@ export default function TemplatesPage() {
 
   const saveHeaderMedia = async (template, payload) => {
     const { data } = await api.post(`/api/app/whatsapp/templates/${template.id}/header-media`, payload)
+    invalidateApiCache('/api/app/whatsapp/templates/*')
     setTemplates((current) => current.map((item) => item.id === template.id ? data : item))
     setSendTarget((current) => current?.id === template.id ? data : current)
   }
@@ -574,6 +636,16 @@ export default function TemplatesPage() {
     }
     if (!sendContact) {
       setError('Choose a contact before sending this template.')
+      return
+    }
+    if (Object.values(sendValues).some((value) => !String(value).trim()) || (hasSendHeaderText && !sendHeaderText.trim())) {
+      setError('Fill every body and header variable before sending.')
+      return
+    }
+    if (templateButtons(sendTarget).some((button, index) =>
+      templateButtonParameterLabel(button, index, sendTarget)
+      && !String(sendButtonParams[index] || (button.type === 'COPY_CODE' ? [].concat(button.example ?? '')[0] : '') || '').trim())) {
+      setError('Fill the required button values before sending.')
       return
     }
     const request = {
@@ -646,13 +718,13 @@ export default function TemplatesPage() {
             >
               <Icon name="sync" size={16} /> {busy === 'sync' ? 'Syncing...' : 'Sync from Meta'}
             </button>}
-            {permissions.create && <Link href="/templates/create" className="button button-primary">
+            {permissions.create && <a href="/templates/create" className="button button-primary">
               <Icon name="plus" size={16} /> New Template
-            </Link>}
+            </a>}
           </>
         )}
       />
-      {error && <div className="alert alert-error">{error}</div>}
+      {error && <div ref={editorErrorRef} className="alert alert-error" role="alert" tabIndex={-1}>{error}</div>}
       {notice && <div className="alert alert-success">{notice}</div>}
 
       {!isEditor && (
@@ -737,7 +809,6 @@ export default function TemplatesPage() {
                         statusLabel={statuses[status] || status}
                         statusTone={statusTone(status)}
                         permissions={permissions}
-                        hasContacts={contacts.length > 0}
                         busy={busy}
                         isEditing={editingId === template.id}
                         onPreview={openPreview}
@@ -775,7 +846,6 @@ export default function TemplatesPage() {
             statusLabel={statuses[templateStatus(activePreview)] || templateStatus(activePreview)}
             statusTone={statusTone(templateStatus(activePreview))}
             permissions={permissions}
-            hasContacts={contacts.length > 0}
             busy={busy}
             templates={templates}
             activeId={activePreview.id}
@@ -788,6 +858,7 @@ export default function TemplatesPage() {
             onSubmit={submitTemplate}
             onEdit={openEdit}
             onDelete={deleteTemplate}
+            actionError={error}
             onUploadPreview={uploadPreview}
             onSaveHeaderMedia={saveHeaderMedia}
           />
@@ -805,7 +876,7 @@ export default function TemplatesPage() {
               footer={authenticationOnly && form.authentication.code_expiration_minutes ? `This code expires in ${form.authentication.code_expiration_minutes} minutes.` : authenticationOnly ? '' : form.footer_text}
               values={authenticationOnly ? { 1: '123456' } : sampleValues}
               mediaType={authenticationOnly ? '' : form.header_type}
-              mediaUrl={headerPreviewUrl}
+              mediaUrl={headerPreviewUrl || form.storedPreview}
               mediaName={form.header_file?.name || (form.header_handle ? 'Previously uploaded media' : '')}
               buttons={authenticationOnly ? [{ type: 'OTP', text: form.authentication.buttonText }] : form.buttons}
             />
@@ -875,6 +946,7 @@ export default function TemplatesPage() {
                         header_text: '',
                         header_file: null,
                         header_handle: '',
+                        storedPreview: '',
                         headerSamples: {},
                       }))}
                     >
@@ -892,7 +964,7 @@ export default function TemplatesPage() {
                       <span className="field-hint">{form.header_text.length}/60</span>
                       {headerVariables.map((key) => <label key={key} className="field">
                         <span className="field-label">{`Header sample for {{${key}}}`}</span>
-                        <input className="input" required maxLength={255} value={form.headerSamples[key] || ''}
+                        <input className="input" maxLength={255} value={form.headerSamples[key] || ''}
                           onChange={(event) => setForm({ ...form, headerSamples: { ...form.headerSamples, [key]: event.target.value } })} />
                       </label>)}
                     </div>
@@ -909,7 +981,7 @@ export default function TemplatesPage() {
                         disabled={busy === 'header-media' || !canManage}
                       />
                       <span className="field-hint">
-                        {busy === 'header-media' ? 'Uploading to Meta...' : 'Choose a file and upload it to Meta before saving.'}
+                        {busy === 'header-media' ? 'Uploading to Meta...' : 'Upload an approval sample before submitting to Meta.'}
                       </span>
                       {(form.header_file || form.header_handle) && (
                         <div className="template-media-preview">
@@ -1006,7 +1078,7 @@ export default function TemplatesPage() {
                 {form.variables.length ? form.variables.map((row) => (
                   <div className="var-row" key={row.key}>
                     <span className="variable-token">{`{{${row.key}}}`}</span>
-                    <input className="input" required maxLength={255} placeholder={row.key === '1' ? 'Sample name' : 'Sample value'} aria-label={`Sample value for variable ${row.key}`} value={row.value} onChange={(event) => updateVariable(row.key, event.target.value)} />
+                    <input className="input" maxLength={255} placeholder={row.key === '1' ? 'Sample name' : 'Sample value'} aria-label={`Sample value for variable ${row.key}`} value={row.value} onChange={(event) => updateVariable(row.key, event.target.value)} />
                   </div>
                 )) : <p className="variables-empty">Add a placeholder to the body to provide its sample value.</p>}
               </section>
@@ -1027,7 +1099,7 @@ export default function TemplatesPage() {
                 >
                   {busy === 'create' || busy === `update-${editingId}`
                     ? 'Saving...'
-                    : editingId ? 'Update template' : 'Create template'}
+                    : editingId ? 'Update template' : 'Save draft'}
                 </button>
               </div>
             </form>
@@ -1044,11 +1116,14 @@ export default function TemplatesPage() {
                 <div className="field">
                   <label className="field-label" htmlFor="send-contact">Contact</label>
                   <select id="send-contact" className="select" value={sendContact} onChange={(event) => setSendContact(event.target.value)}>
-                    <option value="">Choose a contact</option>
+                    <option value="">{contactsState === 'loading' ? 'Loading contacts...' : 'Choose a contact'}</option>
                     {contacts.map((contact) => (
                       <option key={contact.id} value={contact.id}>{contact.name && contact.phone ? `${contact.name} · ${contact.phone}` : contact.name || contact.phone}</option>
                     ))}
                   </select>
+                  {contactsState === 'error' && <button type="button" className="button button-sm button-secondary"
+                    onClick={() => setContactsAttempt((attempt) => attempt + 1)}>Retry loading contacts</button>}
+                  {contactsState === 'ready' && !contacts.length && <span className="field-hint">No available contacts.</span>}
                 </div>
                 {sendMediaType && (
                   <div className="field template-media-upload">
@@ -1082,6 +1157,7 @@ export default function TemplatesPage() {
                     <input id="send-header-text" className="input" value={sendHeaderText} onChange={(event) => setSendHeaderText(event.target.value)} />
                   </div>
                 )}
+                {error && <div className="alert alert-error" role="alert">{error}</div>}
                 <div className="send-vars">
                   {placeholders(sendTarget.body_text).map((key) => (
                     <div className="field" key={key}>

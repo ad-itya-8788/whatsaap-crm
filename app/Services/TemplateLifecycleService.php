@@ -4,9 +4,9 @@
 
 namespace App\Services;
 
+use App\Exceptions\MetaApiException;
 use App\Models\MessageTemplate;
 use App\Models\WhatsappConfig;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 class TemplateLifecycleService
@@ -28,7 +28,7 @@ class TemplateLifecycleService
                 'PENDING_REVIEW' => 'PENDING',
                 'REINSTATED' => 'APPROVED',
                 'DELETED' => 'PENDING_DELETION',
-                'DRAFT', 'PENDING', 'APPROVED', 'REJECTED', 'PAUSED', 'DISABLED', 'IN_APPEAL', 'PENDING_DELETION', 'LIMIT_EXCEEDED', 'ARCHIVED' => $status,
+                'DRAFT', 'PENDING', 'IN_REVIEW', 'APPROVED', 'REJECTED', 'PAUSED', 'DISABLED', 'IN_APPEAL', 'PENDING_DELETION', 'LIMIT_EXCEEDED', 'ARCHIVED' => $status,
                 default => null,
             };
         } catch (\Throwable $unexpectedError) {
@@ -79,12 +79,39 @@ class TemplateLifecycleService
             }
         }
 
-        DB::transaction(function () use ($normalized): void {
-            foreach (array_chunk($normalized, 100) as $batch) {
-                MessageTemplate::query()->upsert($batch, ['owner_id', 'name', 'language'],
-                    array_values(array_diff(array_keys($batch[0]), ['owner_id', 'name', 'language'])));
+        foreach (array_chunk($normalized, 100, preserve_keys: true) as $batch) {
+            $columns = array_keys(reset($batch));
+            $comparisonColumns = array_values(array_diff($columns, ['owner_id', 'name', 'language', 'last_synced_at']));
+            $current = MessageTemplate::forOwner($config->owner_id)
+                ->whereIn('name', array_unique(array_column($batch, 'name')))
+                ->whereIn('language', array_unique(array_column($batch, 'language')))
+                ->get(['name', 'language', ...$comparisonColumns])
+                ->keyBy(fn (MessageTemplate $template) => $template->name."\0".$template->language);
+            $changed = array_filter($batch, function (array $row, string $key) use ($current, $comparisonColumns): bool {
+                $existing = $current->get($key);
+                if (! $existing) {
+                    return true;
+                }
+
+                foreach ($comparisonColumns as $column) {
+                    $value = $existing->getRawOriginal($column);
+                    $incoming = $row[$column];
+                    if (in_array($column, ['buttons', 'sample_values'], true)) {
+                        if (json_decode($value ?? 'null', true) != json_decode($incoming ?? 'null', true)) {
+                            return true;
+                        }
+                    } elseif ($value !== $incoming) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }, ARRAY_FILTER_USE_BOTH);
+            if ($changed) {
+                MessageTemplate::query()->upsert(array_values($changed), ['owner_id', 'name', 'language'],
+                    [...$comparisonColumns, 'last_synced_at']);
             }
-        });
+        }
 
         return count($normalized);
     }
@@ -135,7 +162,7 @@ class TemplateLifecycleService
             'buttons' => $components->get('BUTTONS')['buttons'] ?? null,
             'sample_values' => $samples ?: null,
             'submission_error' => null,
-            'rejection_reason' => $item['rejected_reason'] ?? $item['rejection_reason'] ?? null,
+            'rejection_reason' => MetaApiException::safeTemplateText($item['rejected_reason'] ?? $item['rejection_reason'] ?? null),
             'quality_score' => self::quality($item['quality_score'] ?? null),
             'last_synced_at' => now(),
         ];
@@ -230,7 +257,7 @@ class TemplateLifecycleService
 
             $updates = ['status' => $status];
             if ($status === 'REJECTED') {
-                $updates['rejection_reason'] = $value['reason'] ?? 'Rejected by Meta';
+                $updates['rejection_reason'] = MetaApiException::safeTemplateText($value['reason'] ?? null) ?: 'Rejected by Meta';
                 $updates['submission_error'] = null;
             } elseif (in_array($status, ['APPROVED', 'PENDING'], true)) {
                 $updates['rejection_reason'] = null;

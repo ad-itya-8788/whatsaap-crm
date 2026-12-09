@@ -42,9 +42,9 @@ class MetaApiException extends RuntimeException
         ];
     }
 
-    private static function safeTemplateText(?string $value): ?string
+    public static function safeTemplateText(mixed $value): ?string
     {
-        if ($value === null) {
+        if (! is_string($value)) {
             return null;
         }
         $value = preg_replace([

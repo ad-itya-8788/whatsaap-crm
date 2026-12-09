@@ -72,6 +72,9 @@
 .template-name-row { display: flex; min-width: 0; align-items: center; gap: 6px; }
 .template-wa-icon { display: grid; width: 20px; height: 20px; flex: 0 0 20px; place-items: center; border-radius: 50%; background: var(--accent-green-soft); color: var(--accent-green); }
 .template-name { display: -webkit-box; margin: 0; overflow: hidden; color: var(--foreground); font-size: var(--fs-body); font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.template-card.has-open-menu { position: relative; z-index: 2; overflow: visible; }
+.template-card-preview[role="button"] { cursor: pointer; }
+.template-card-preview:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .template-card-menu-wrap { position: relative; display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-1); }
 .template-card-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 10; min-width: 166px; max-width: min(220px, calc(100vw - 48px)); padding: 4px; border: 0; border-radius: 10px; background: var(--popover); }
 .template-card-menu button { display: flex; width: 100%; align-items: center; gap: 8px; padding: 7px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--foreground); font-size: var(--fs-sm); text-align: left; }

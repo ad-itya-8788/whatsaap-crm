@@ -38,9 +38,9 @@ class StoreTemplateRequest extends FormRequest
             'header_data' => ['nullable', 'array:type,text,handle,samples'],
             'header_data.type' => ['nullable', 'in:TEXT,IMAGE,VIDEO,DOCUMENT'],
             'header_data.text' => ['nullable', 'required_if:header_data.type,TEXT', 'string', 'max:60'],
-            'header_data.handle' => ['nullable', 'required_if:header_data.type,IMAGE,VIDEO,DOCUMENT', 'string', 'max:4096'],
+            'header_data.handle' => ['nullable', 'string', 'max:4096'],
             'header_data.samples' => ['nullable', 'array', 'max:1'],
-            'header_data.samples.*' => ['string', 'max:255'],
+            'header_data.samples.*' => ['nullable', 'string', 'max:255'],
             'footer_text' => ['nullable', 'string', 'max:60'],
             'buttons' => ['nullable', 'array', 'max:10'],
             'buttons.*' => [function (string $attribute, mixed $value, \Closure $fail): void {
@@ -65,7 +65,7 @@ class StoreTemplateRequest extends FormRequest
             }],
             'buttons.*.otp_type' => ['sometimes', 'nullable', 'in:COPY_CODE'],
             'sample_values' => ['nullable', 'array', 'max:100'],
-            'sample_values.*' => ['string', 'max:255'],
+            'sample_values.*' => ['nullable', 'string', 'max:255'],
             'authentication' => ['nullable', 'array:add_security_recommendation,code_expiration_minutes'],
             'authentication.add_security_recommendation' => ['sometimes', 'boolean'],
             'authentication.code_expiration_minutes' => ['nullable', 'integer', 'between:1,90'],
@@ -89,7 +89,7 @@ class StoreTemplateRequest extends FormRequest
             $template = $existing ? clone $existing : new MessageTemplate;
             $template->fill($this->attributesForTemplate($data));
             try {
-                app(TemplateApprovalPayload::class)->build($template);
+                app(TemplateApprovalPayload::class)->build($template, forSubmission: false);
             } catch (ValidationException $failure) {
                 foreach ($failure->errors() as $field => $messages) {
                     foreach ($messages as $message) {

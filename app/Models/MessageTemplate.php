@@ -47,6 +47,11 @@ class MessageTemplate extends Model
         }
     }
 
+    public function isEditableDraft(): bool
+    {
+        return ! $this->meta_template_id && in_array($this->status, ['DRAFT', 'REJECTED', 'DISAPPROVED'], true);
+    }
+
     public function mediaHeaderType(): ?string
     {
         try {

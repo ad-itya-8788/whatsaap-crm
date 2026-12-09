@@ -109,7 +109,7 @@ export default function TemplatePreview({
   const headerValue = headerText ?? header ?? source.header_content ?? ''
   const bodyValue = body ?? source.body_text ?? ''
   const footerValue = footer ?? source.footer_text ?? ''
-  const resolvedUrl = mediaUrl ?? source.header_preview_url ?? source.header_media_url ?? ''
+  const resolvedUrl = mediaUrl ?? source.header_preview_url ?? source.header_media_preview_url ?? source.header_media_url ?? ''
   const resolvedName = mediaName ?? source.header_media_name ?? ''
   const buttonItems = previewButtons(buttons ?? source.buttons)
   const previewTitle = [name ?? source.name, category ?? source.category, language ?? source.language].filter(Boolean).join(' · ')

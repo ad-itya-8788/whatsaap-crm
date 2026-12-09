@@ -15,7 +15,7 @@ final class TemplateApprovalPayload
         return explode(' ', self::LANGUAGES);
     }
 
-    public function build(MessageTemplate $template): array
+    public function build(MessageTemplate $template, bool $forSubmission = true): array
     {
         $this->require(preg_match('/\A[a-z0-9_]{1,255}\z/', $template->name) === 1, 'name', 'Use lowercase letters, digits and underscores.');
         $this->require(in_array($template->language, self::languages(), true), 'language', 'Select a supported WhatsApp template language.');
@@ -51,15 +51,17 @@ final class TemplateApprovalPayload
             if ($headerType === 'TEXT') {
                 $header['text'] = (string) $template->header_content;
                 $this->text($header['text'], 60, 'header_data.text');
-                $header += $this->examples('header', $headerNames, $samples['_header'] ?? [], $format);
+                $header += $this->examples('header', $headerNames, $samples['_header'] ?? [], $format, $forSubmission);
             } else {
                 $handle = (string) $template->header_handle;
-                $this->require(self::approvalHandle($handle), 'header_data.handle', 'Upload a fresh approval sample for this media header.');
-                $header['example'] = ['header_handle' => [$handle]];
+                if ($forSubmission || $handle !== '') {
+                    $this->require(self::approvalHandle($handle), 'header_data.handle', 'Upload a fresh approval sample for this media header.');
+                    $header['example'] = ['header_handle' => [$handle]];
+                }
             }
             $components[] = $header;
         }
-        $components[] = ['type' => 'BODY', 'text' => $body] + $this->examples('body', $bodyNames, $samples, $format);
+        $components[] = ['type' => 'BODY', 'text' => $body] + $this->examples('body', $bodyNames, $samples, $format, $forSubmission);
         if ($footer !== '') {
             $this->text($footer, 60, 'footer_text');
             $this->require(! $this->variables($footer, 'footer_text'), 'footer_text', 'Footers cannot contain variables.');
@@ -113,7 +115,7 @@ final class TemplateApprovalPayload
         return $names;
     }
 
-    private function examples(string $component, array $names, array $samples, ?string $format): array
+    private function examples(string $component, array $names, array $samples, ?string $format, bool $forSubmission): array
     {
         if (! $names) {
             return [];
@@ -124,6 +126,9 @@ final class TemplateApprovalPayload
         $examples = [];
         foreach ($names as $index => $name) {
             $value = $samples[array_is_list($samples) ? $index : $name] ?? null;
+            if (! $forSubmission && ($value === null || $value === '')) {
+                return [];
+            }
             $this->require(is_string($value) && trim($value) !== '' && mb_strlen($value) <= 255,
                 $component === 'header' ? 'header_data.samples.'.$name : 'sample_values.'.$name, "Enter a sample value for the {$component} variable {{$name}}.");
             $examples[] = $format === 'NAMED' ? ['param_name' => $name, 'example' => $value] : $value;
