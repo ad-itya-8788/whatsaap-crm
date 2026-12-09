@@ -4,7 +4,7 @@ import Icon from '../common/Icon.jsx'
 import { errorMessage } from '../../lib/utils.js'
 
 const endpoint = '/api/app/api-reports'
-const defaults = { period: 'all', status: '', search: '', application_name: '', enquiry_type: '', template_name: '', from: '', to: '' }
+const defaults = { records: 'messages', period: 'all', status: '', search: '', application_name: '', enquiry_type: '', template_name: '', from: '', to: '' }
 const periods = [
   ['all', 'All Time'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['last7', 'Last 7 Days'],
   ['last30', 'Last 30 Days'], ['month', 'This Month'], ['custom', 'Custom Date Range'],
@@ -18,6 +18,8 @@ const metrics = [
   ['delivered', 'Delivered Messages', 'check'], ['read', 'Read Messages', 'checks'],
   ['failed', 'Failed Messages', 'close'], ['pending', 'Pending Messages', 'clock'],
 ]
+const testMetrics = [['total', 'API Tests', 'chart'], ['completed', 'Completed Requests', 'check'], ['failed', 'Failed Requests', 'close']]
+const testStatuses = [['completed', 'Completed Requests'], ['failed', 'Failed Requests']]
 const selections = [['application_name', 'API Application'], ['enquiry_type', 'Enquiry Type'], ['template_name', 'Template Name']]
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const formatDate = (value) => value ? dateTime.format(new Date(value)) : '—'
@@ -43,10 +45,12 @@ function ReportDetails({ record, onClose }) {
     ['API key reference', record.api_key_id], ['API source', record.source],
     ['Requested at', formatDate(record.created_at)], ['Status updated at', formatDate(record.status_at)],
     ['WhatsApp message ID', record.whatsapp_message_id], ['Error code', record.error_code], ['Failure reason', record.error_reason],
+    ['Request method', record.request_method], ['Endpoint', record.request_endpoint], ['HTTP status', record.http_status],
+    ['Duration', record.duration_ms == null ? null : record.duration_ms + ' ms'],
   ]
   return (
     <dialog ref={dialog} className="api-report-dialog" aria-labelledby="api-report-detail-title" onClose={onClose}>
-      <h3 id="api-report-detail-title">Message details</h3>
+      <h3 id="api-report-detail-title">{record.source === 'integration_test' ? 'API test details' : 'Message details'}</h3>
       <Status value={record.status} />
       <dl>{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl>
       <form method="dialog"><button className="button button-secondary">Close</button></form>
@@ -101,7 +105,10 @@ export default function ApiReportsTab() {
     return () => { controller.abort(); window.clearInterval(timer) }
   }, [applied, page])
 
-  const change = (event) => setDraft({ ...draft, [event.target.name]: event.target.value })
+  const change = (event) => {
+    const { name, value } = event.target
+    setDraft((current) => ({ ...current, [name]: value, ...(name === 'records' && { status: '' }) }))
+  }
   const apply = (filters) => { setPage(1); setApplied({ ...filters }) }
   const exportCsv = async () => {
     if (exporting) return
@@ -132,13 +139,16 @@ export default function ApiReportsTab() {
       </div>
       {(error || optionsError) && <p className="alert alert-error" role="alert">{error || optionsError}</p>}
       <form className="api-report-filters" onSubmit={(event) => { event.preventDefault(); apply(draft) }}>
+        <label className="field">Records<select className="select" name="records" value={draft.records} onChange={change}>
+          <option value="messages">Messages</option><option value="tests">API tests</option>
+        </select></label>
         <label className="field">Date range<select className="select" name="period" value={draft.period} onChange={change}>{periods.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         {draft.period === 'custom' && <>
           <label className="field">From<input className="input" name="from" type="date" value={draft.from} onChange={change} required /></label>
           <label className="field">To<input className="input" name="to" type="date" min={draft.from || undefined} value={draft.to} onChange={change} required /></label>
         </>}
-        <label className="field">Message status<select className="select" name="status" value={draft.status} onChange={change}>
-          <option value="">All statuses</option>{statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        <label className="field">Status<select className="select" name="status" value={draft.status} onChange={change}>
+          <option value="">All statuses</option>{(draft.records === 'tests' ? testStatuses : statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         {selections.map(([name, label]) => <label className="field" key={name}>{label}<select className="select" name={name} value={draft[name]} onChange={change}>
           <option value="">All</option>{(options[name] || []).map((value) => <option key={value}>{value}</option>)}
@@ -149,8 +159,8 @@ export default function ApiReportsTab() {
           <button type="button" className="button button-ghost" onClick={() => { setDraft(defaults); apply(defaults) }}>Reset Filters</button>
         </div>
       </form>
-      <div className="api-report-metrics" aria-label="Message totals">
-        {metrics.map(([key, label, icon]) => <div key={key} className="api-report-metric">
+      <div className="api-report-metrics" aria-label="Report totals">
+        {(applied.records === 'tests' ? testMetrics : metrics).map(([key, label, icon]) => <div key={key} className="api-report-metric">
           <Icon name={icon} size={16} /><span>{label}</span><strong>{result?.summary[key] ?? '—'}</strong>
         </div>)}
       </div>
@@ -161,7 +171,7 @@ export default function ApiReportsTab() {
           <span className="loading-state__message">Preparing your message analytics.</span>
         </div>
       )}
-      {!loading && result && result.report.data.length === 0 && <p className="muted">No messages match these filters.</p>}
+      {!loading && result && result.report.data.length === 0 && <p className="muted">No records match these filters.</p>}
       {result?.report.data.length > 0 && (
         <div className="api-report-table" aria-busy={loading}>
           <table className="data-table">

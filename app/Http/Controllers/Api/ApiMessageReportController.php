@@ -18,7 +18,7 @@ class ApiMessageReportController extends Controller
     private const COLUMNS = [
         'id', 'recipient_name', 'phone', 'enquiry_id', 'enquiry_type', 'template_name', 'application_name',
         'api_key_id', 'source', 'status', 'created_at', 'status_at', 'message_id', 'whatsapp_message_id',
-        'error_code', 'error_reason',
+        'error_code', 'error_reason', 'request_method', 'request_endpoint', 'http_status', 'duration_ms',
     ];
 
     // API message report ki filtered list deta hai.
@@ -34,6 +34,7 @@ class ApiMessageReportController extends Controller
                 'read' => (int) ($counts['read'] ?? 0),
                 'failed' => (int) ($counts['failed'] ?? 0),
                 'pending' => $counts->only(['pending', 'sending', 'accepted'])->sum(),
+                'completed' => $counts->get('completed', 0),
             ];
 
             return response()->json([
@@ -75,7 +76,7 @@ class ApiMessageReportController extends Controller
                     CsvExport::writeRow($stream, [
                         'ID', 'Parent or recipient', 'Phone', 'Enquiry type', 'Template', 'Application',
                         'API key reference', 'Source', 'Status', 'Requested at', 'Status updated at',
-                        'WhatsApp message ID', 'Error code', 'Failure reason',
+                        'WhatsApp message ID', 'Error code', 'Failure reason', 'Method', 'Endpoint', 'HTTP status', 'Duration (ms)',
                     ]);
                     foreach ($query->select(self::COLUMNS)->lazyByIdDesc(500) as $row) {
                         CsvExport::writeRow($stream, [
@@ -83,6 +84,7 @@ class ApiMessageReportController extends Controller
                             $row->application_name, $row->api_key_id, $row->source, $row->status === 'sending' ? 'pending' : $row->status,
                             $row->created_at?->toIso8601String(), $row->status_at?->toIso8601String(),
                             $row->whatsapp_message_id, $row->error_code, $row->error_reason,
+                            $row->request_method, $row->request_endpoint, $row->http_status, $row->duration_ms,
                         ]);
                     }
                     fclose($stream);
@@ -106,14 +108,16 @@ class ApiMessageReportController extends Controller
                 'from' => ['required_if:period,custom', 'nullable', 'date_format:Y-m-d'],
                 'to' => ['required_if:period,custom', 'nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
                 'timezone' => ['nullable', 'timezone:all_with_bc'],
-                'status' => ['nullable', 'in:successful,failed,pending,accepted,sent,delivered,read'],
+                'status' => ['nullable', 'in:successful,failed,pending,accepted,sent,delivered,read,completed'],
                 'search' => ['nullable', 'string', 'max:100'],
                 'application_name' => ['nullable', 'string', 'max:100'],
                 'enquiry_type' => ['nullable', 'string', 'max:100'],
                 'template_name' => ['nullable', 'string', 'max:255'],
                 'page' => ['nullable', 'integer', 'min:1'],
+                'records' => ['nullable', 'in:tests,messages'],
             ]);
             $query = EnquiryApiLog::query();
+            $query->where('source', ($filters['records'] ?? '') === 'tests' ? '=' : '!=', 'integration_test');
             $tz = $filters['timezone'] ?? config('app.timezone');
             $today = CarbonImmutable::today($tz);
             [$start, $end] = match ($filters['period'] ?? 'all') {

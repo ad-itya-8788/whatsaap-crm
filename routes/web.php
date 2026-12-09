@@ -150,6 +150,8 @@ Route::middleware(['auth', 'active', 'account'])->group(function () {
         Route::inertia('/reports', 'ReportsPage')->middleware('module:reports');
         Route::inertia('/team', 'TeamPage')->middleware('module:team');
         Route::inertia('/settings', 'SettingsPage')->middleware('module:settings');
+        Route::inertia('/settings/api-integration', 'ApiIntegrationPage')
+            ->middleware(['module:settings', 'role:owner'])->name('settings.api-integration');
         Route::get('/settings/template-mapping', function () {
             $mappings = EnquiryTemplateMapping::query()
                 ->with(['apiKey:id,name', 'template:id,name,language,body_text'])

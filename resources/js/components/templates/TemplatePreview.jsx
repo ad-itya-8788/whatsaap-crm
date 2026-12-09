@@ -96,6 +96,7 @@ export default function TemplatePreview({
   mediaUrl,
   mediaName,
   phone = false,
+  showTimestamp = phone,
   businessName = 'Aayojan AI Ping',
   businessLogo = '',
   timestamp,
@@ -178,9 +179,9 @@ export default function TemplatePreview({
               <p className="preview-placeholder">Message body appears here.</p>
             )}
             {footerValue && <div className="preview-footer-text">{richText(renderTemplate(footerValue, sampleValues))}</div>}
-            {phone && (
+            {showTimestamp && (
               <span className="preview-timestamp">
-                {timestampValue} <Icon name="checkCircle" size={11} />
+                {timestampValue} <Icon name={phone ? 'checkCircle' : 'checks'} size={phone ? 11 : 13} />
               </span>
             )}
           </div>

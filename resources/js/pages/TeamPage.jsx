@@ -185,18 +185,24 @@ export default function TeamPage() {
     setError('')
     setNotice('')
     try {
-      await api.post('/api/app/users', {
+      const { data } = await api.post('/api/app/users', {
         name: createForm.name.trim(),
         email: createForm.email.trim(),
         password: createForm.password,
         password_confirmation: createForm.password_confirmation,
         role_id: createForm.role_id,
       })
-      setNotice('Team member created.')
-      toast.success('Team member created.')
+      const sent = data.welcome_email_sent === true
+      setNotice(sent ? `Team member created. Welcome email sent to ${data.email}.` : 'Team member created.')
+      if (sent) toast.success('Team member created and welcome email sent.')
       setShowCreate(false)
       setCreateForm({ ...blankCreate, role_id: roles.find((role) => role.slug === 'agent')?.id ?? '' })
       await loadUsers()
+      if (!sent) {
+        const warning = 'The account was created, but the welcome email could not be sent. The member can request a new link using Forgot password.'
+        setError((current) => current || warning)
+        toast.error(warning)
+      }
     } catch (requestError) {
       const message = errorMessage(requestError, 'Unable to create the team member.')
       setError(message)
@@ -412,6 +418,14 @@ export default function TeamPage() {
                 <input id="team-create-confirm" className="input" type="password" autoComplete="new-password" required value={createForm.password_confirmation} onChange={(event) => setCreateForm({ ...createForm, password_confirmation: event.target.value })} />
               </div>
             </div>
+            <details className="team-welcome-preview">
+              <summary>Preview welcome email</summary>
+              <p><strong>Subject:</strong> Your Aayojan AI Ping account is ready</p>
+              <p><strong>To:</strong> {createForm.email.trim() || 'Member email address'}</p>
+              <p>Welcome, {createForm.name.trim() || 'team member'}</p>
+              <p>A team administrator created your Aayojan AI Ping account. Choose your own password to sign in.</p>
+              <span className="team-welcome-preview-cta">Set your password</span>
+            </details>
             <div className="tm-form-actions">
               <button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Creating...' : 'Create member'}</button>
               <button type="button" className="button button-secondary" onClick={() => setShowCreate(false)}>Cancel</button>

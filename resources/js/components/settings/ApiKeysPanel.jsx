@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import api, { getCachedApiResponse } from '../../api/client.js'
+import { ExternalLink } from 'lucide-react'
+import api, { getCachedApiResponse, invalidateApiCache } from '../../api/client.js'
 import ConfirmDialog from '../common/ConfirmDialog.jsx'
 import Icon from '../common/Icon.jsx'
 import ApiEnquiryGuide, { CopyButton } from './ApiEnquiryGuide.jsx'
@@ -7,8 +8,6 @@ import ApiReportsTab from './ApiReportsTab.jsx'
 import EnquiryTemplateMappingTab from './EnquiryTemplateMappingTab.jsx'
 import { useToast } from '../common/ToastProvider.jsx'
 import { errorMessage, formatDate } from '../../lib/utils.js'
-
-export { buildFetchExample } from './ApiEnquiryGuide.jsx'
 
 const TABS = [
   { id: 'keys', label: 'API Keys', icon: 'shield' },
@@ -30,6 +29,7 @@ const scopeLabels = {
   'webhooks:manage': 'Manage webhooks',
   'enquiries:send': 'Send enquiries',
   'template-mappings:read': 'Read template mappings',
+  'templates:read': 'Read approved templates',
 }
 
 function apiError(error, fallback) {
@@ -284,7 +284,7 @@ function LogsTab({ logs, loading, error, onRefresh }) {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Created</th><th>Method</th><th>Endpoint</th><th>HTTP</th><th>Enquiry</th>
+                <th>Created</th><th>Method</th><th>Endpoint</th><th>HTTP</th><th>Duration</th><th>Request reference</th>
                 <th>Type</th><th>Phone</th><th>Template</th><th>Status</th>
                 <th>WhatsApp ID</th><th>Error</th>
               </tr>
@@ -296,6 +296,7 @@ function LogsTab({ logs, loading, error, onRefresh }) {
                   <td>{log.request_method || '—'}</td>
                   <td className="wrap-cell"><code>{log.request_endpoint || '—'}</code></td>
                   <td>{log.http_status ?? '—'}</td>
+                  <td>{log.duration_ms == null ? '—' : `${log.duration_ms} ms`}</td>
                   <td><code>{log.enquiry_id}</code></td>
                   <td><code>{log.enquiry_type || '—'}</code></td>
                   <td>{log.phone || '—'}</td>
@@ -319,19 +320,19 @@ function LogsTab({ logs, loading, error, onRefresh }) {
   )
 }
 
-export default function ApiKeysPanel({ canManage }) {
+export default function ApiKeysPanel({ canManage, canTest, canEditMedia, canRotateKey, guideOnly = false, initialKeyId = '' }) {
   const toast = useToast()
-  const [activeTab, setActiveTab] = useState('keys')
+  const [activeTab, setActiveTab] = useState(guideOnly ? 'guide' : 'keys')
   const cachedKeys = getCachedApiResponse('/api/app/api-keys')
   const cachedOptions = getCachedApiResponse('/api/app/api-keys/options')
   const [keys, setKeys] = useState(() => cachedKeys?.data?.data ?? [])
   const [availableScopes, setAvailableScopes] = useState(() => cachedKeys?.data?.scopes ?? [])
-  const [options, setOptions] = useState(() => cachedOptions?.data?.data ?? { templates: [], senders: [] })
+  const [options, setOptions] = useState(() => cachedOptions?.data?.data ?? { templates: [], sender_available: false })
   const [mappingList, setMappingList] = useState(emptyList)
   const [mappingRevision, setMappingRevision] = useState(0)
   const [logs, setLogs] = useState([])
-  const [selectedKeyId, setSelectedKeyId] = useState('')
-  const [token, setToken] = useState('')
+  const [selectedKeyId, setSelectedKeyId] = useState(initialKeyId)
+  const [issuedKey, setIssuedKey] = useState(null)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(() => canManage && !cachedKeys)
   const [optionsLoading, setOptionsLoading] = useState(false)
@@ -346,7 +347,8 @@ export default function ApiKeysPanel({ canManage }) {
       setKeys(cached.data.data ?? [])
       setAvailableScopes(cached.data.scopes ?? [])
     }
-    setLoading((current) => current && !cached)
+    setLoading(!cached)
+    setError('')
     try {
       const { data } = await api.get('/api/app/api-keys', { signal })
       if (signal?.aborted) return
@@ -361,7 +363,7 @@ export default function ApiKeysPanel({ canManage }) {
 
   const loadOptions = useCallback(async (signal) => {
     const cached = getCachedApiResponse('/api/app/api-keys/options')
-    if (cached) setOptions(cached.data.data ?? { templates: [], senders: [] })
+    if (cached) setOptions(cached.data.data ?? { templates: [], sender_available: false })
     setOptionsLoading(!cached)
     setOptionsError('')
     try {
@@ -435,7 +437,6 @@ export default function ApiKeysPanel({ canManage }) {
 
   useEffect(() => {
     if (!selectedKey) {
-      setSelectedKeyId('')
       return
     }
     if (!keys.some((key) => String(key.id) === String(selectedKeyId))) {
@@ -463,7 +464,7 @@ export default function ApiKeysPanel({ canManage }) {
     try {
       const { data } = await api.post('/api/app/api-keys', payload)
       setKeys((items) => [data.data, ...items])
-      setToken(data.token)
+      setIssuedKey({ id: data.data.id, token: data.token })
       setSelectedKeyId(String(data.data.id))
       toast.success('API key created.')
       return true
@@ -500,6 +501,7 @@ export default function ApiKeysPanel({ canManage }) {
     try {
       const { data } = await api.delete(`/api/app/api-keys/${key.id}`)
       setKeys((items) => items.map((item) => item.id === key.id ? data.data : item))
+      setIssuedKey((current) => current?.id === key.id ? null : current)
       toast.success('API key revoked.')
       return true
     } catch (err) {
@@ -508,6 +510,14 @@ export default function ApiKeysPanel({ canManage }) {
     } finally {
       setBusy(false)
     }
+  }
+
+  const rotateKey = async (key) => {
+    const { data } = await api.post(`/api/app/api-keys/${key.id}/rotate`, {}, { timeout: 15_000 })
+    invalidateApiCache(['/api/app/api-keys'])
+    setKeys((items) => items.map((item) => item.id === key.id ? data.data : item))
+    setIssuedKey({ id: key.id, token: data.token })
+    return data.token
   }
 
   const saveMapping = async (payload, mappingId = null) => {
@@ -524,7 +534,9 @@ export default function ApiKeysPanel({ canManage }) {
       toast.success(mappingId ? 'Mapping updated.' : 'Mapping added.')
       return true
     } catch (err) {
-      setError(apiError(err, 'Unable to save template mapping.'))
+      const message = apiError(err, 'Unable to save template mapping.')
+      setError(message)
+      toast.error(message)
       return false
     } finally {
       setBusy(false)
@@ -544,7 +556,9 @@ export default function ApiKeysPanel({ canManage }) {
       toast.success('Mapping deleted.')
       return true
     } catch (err) {
-      setError(apiError(err, 'Unable to delete template mapping.'))
+      const message = apiError(err, 'Unable to delete template mapping.')
+      setError(message)
+      toast.error(message)
       return false
     } finally {
       setBusy(false)
@@ -557,6 +571,7 @@ export default function ApiKeysPanel({ canManage }) {
     setBusy(true)
     try {
       const { data } = await api.post(`/api/app/whatsapp/templates/${templateId}/header-media`, payload)
+      invalidateApiCache(['/api/app/api-keys'])
       setOptions((current) => ({
         ...current,
         templates: current.templates.map((template) => template.id === templateId ? {
@@ -591,12 +606,18 @@ export default function ApiKeysPanel({ canManage }) {
 
   const usesKeySelector = activeTab !== 'keys' && activeTab !== 'reports'
   const needsKey = usesKeySelector && !selectedKey
+  const fullPageUrl = '/settings/api-integration' + (selectedKey ? '?key=' + encodeURIComponent(selectedKey.id) : '')
 
   return (
     <section className="card settings-panel api-keys-panel">
       <header className="panel-header api-panel-header">
-        <h2><span className="api-control-icon"><Icon name="shield" size={20} /></span> API keys &amp; integrations</h2>
-        {canManage && (
+        <h2><span className="api-control-icon"><Icon name="shield" size={20} /></span> {guideOnly ? 'API Integration Guide' : 'API keys & integrations'}</h2>
+        {canManage && !guideOnly && activeTab === 'guide' && (
+          <a className="button button-sm button-secondary" href={fullPageUrl} target="_blank" rel="noopener noreferrer">
+            <ExternalLink size={15} aria-hidden="true" /> Open full page
+          </a>
+        )}
+        {canManage && !guideOnly && activeTab !== 'guide' && (
           <button type="button" className="button button-sm button-secondary" disabled={busy} onClick={() => selectTab('guide')}>
             <Icon name="send" size={15} /> Code &amp; API test
           </button>
@@ -604,7 +625,7 @@ export default function ApiKeysPanel({ canManage }) {
       </header>
       {!canManage ? <p className="muted">Only workspace owners can manage API keys.</p> : (
         <div className="settings-panel-stack">
-          <div className="tabs api-tabs" role="tablist" aria-label="API key sections" onKeyDown={handleTabKey}>
+          {!guideOnly && <div className="tabs api-tabs" role="tablist" aria-label="API key sections" onKeyDown={handleTabKey}>
             {TABS.map((tab) => (
               <button
                 key={tab.id}
@@ -621,8 +642,8 @@ export default function ApiKeysPanel({ canManage }) {
                 <Icon name={tab.icon} size={15} /> {tab.label}
               </button>
             ))}
-          </div>
-          {usesKeySelector && selectedKey && (
+          </div>}
+          {usesKeySelector && selectedKey && !['guide', 'mapping'].includes(activeTab) && (
             <KeySelector
               keys={keys}
               value={String(selectedKey?.id || '')}
@@ -630,19 +651,19 @@ export default function ApiKeysPanel({ canManage }) {
               onChange={(value) => { setSelectedKeyId(value); setError(''); setLogsError('') }}
             />
           )}
-          <div role="tabpanel" className="api-tab-panel" id="api-key-tab-panel" aria-labelledby={`api-tab-${activeTab}`}>
+          <div role={guideOnly ? undefined : 'tabpanel'} className="api-tab-panel" id="api-key-tab-panel" aria-labelledby={guideOnly ? undefined : `api-tab-${activeTab}`}>
             {activeTab === 'keys' && (
               <KeysTab
                 keys={keys}
                 availableScopes={availableScopes}
-                token={token}
+                token={issuedKey?.token}
                 loading={loading}
                 busy={busy}
                 error={error}
                 onCreate={create}
                 onRevoke={revoke}
                 onUpdate={updateKey}
-                onDismissToken={() => setToken('')}
+                onDismissToken={() => setIssuedKey(null)}
                 toast={toast}
               />
             )}
@@ -651,10 +672,14 @@ export default function ApiKeysPanel({ canManage }) {
                 <span className="loading-state__ring"><Icon name="key" /></span>
                 <span className="loading-state__title">Loading API Keys</span>
               </div>
-              : <p className="muted">Create an API key before using this section.</p>)}
+              : error
+                ? <div className="alert alert-error" role="alert">{error} <button type="button" className="button button-sm button-secondary" onClick={() => loadKeys()}>Retry</button></div>
+                : <p className="muted">Create an API key before using this section.</p>)}
             {!needsKey && activeTab === 'mapping' && (
               <EnquiryTemplateMappingTab
                 key={selectedKey.id}
+                applicationSelector={<KeySelector keys={keys} value={String(selectedKey.id)} disabled={busy}
+                  onChange={(value) => { setSelectedKeyId(value); setError('') }} />}
                 options={options}
                 mappings={selectedMappings.items}
                 loading={mappingsLoading || optionsLoading}
@@ -665,7 +690,14 @@ export default function ApiKeysPanel({ canManage }) {
                 onMediaChange={updateTemplateMedia}
               />
             )}
-            {!needsKey && activeTab === 'guide' && <ApiEnquiryGuide key={selectedKey.id} selectedKey={selectedKey} keyUsable={isUsable(selectedKey)} mappings={selectedMappings.items} loading={mappingsLoading} error={selectedMappings.error} toast={toast} />}
+            {!needsKey && activeTab === 'guide' && (
+              <ApiEnquiryGuide selectedKey={selectedKey} keys={keys} keyUsable={isUsable(selectedKey)}
+                isUsable={isUsable} onKeyChange={setSelectedKeyId} mappings={selectedMappings.items} loading={mappingsLoading}
+                error={selectedMappings.error} retry={() => setMappingRevision((revision) => revision + 1)} toast={toast}
+                canTest={canTest} canEditMedia={canEditMedia} onMediaChange={updateTemplateMedia} mediaBusy={busy}
+                issuedToken={issuedKey?.id === selectedKey.id ? issuedKey.token : ''}
+                onRotateKey={canRotateKey ? rotateKey : undefined} />
+            )}
             {!needsKey && activeTab === 'logs' && (
               <LogsTab
                 logs={logs}

@@ -1,410 +1,438 @@
-// Ye guide external API ka sample code aur workspace enquiry test dikhati hai.
 import { useId, useRef, useState } from 'react'
+import { ChevronRight, CodeXml, Eye, EyeOff, Globe, LockKeyhole, Wrench } from 'lucide-react'
 import api from '../../api/client.js'
 import Icon from '../common/Icon.jsx'
+import ConfirmDialog from '../common/ConfirmDialog.jsx'
+import { apiBaseUrl, buildCode, buildEnquiryPayload, endpointErrors, endpointParameters, endpoints, errors } from './apiWorkbench.js'
 
-const BASE_FIELDS = {
-  enquiry_id: 'A unique ID for this enquiry. Reuse the ID when retrying the same enquiry to prevent a duplicate send.',
-  enquiry_type: 'The configured type that selects the WhatsApp template.',
-  phone: 'The recipient’s WhatsApp number with country code. A leading plus is optional.',
-}
-const STANDARD_FIELDS = {
-  name: 'The customer’s name. The CRM can use this to name the contact.',
-  branch: 'The customer’s branch.',
-  course: 'The course the customer enquired about.',
-}
-const SAMPLE_VALUES = {
-  name: 'Sample Customer',
-  branch: 'North Campus',
-  course: 'Computer Science',
-}
+const countryCodes = [['+91', 'India'], ['+1', 'US / Canada'], ['+44', 'UK'], ['+971', 'UAE'],
+  ['+61', 'Australia'], ['+65', 'Singapore'], ['+49', 'Germany'], ['+33', 'France'], ['+27', 'South Africa']]
+const authentication = 'Authorization: Bearer YOUR_API_KEY'
+const mediaTypes = { image: 'image/*', video: 'video/*', document: 'application/pdf' }
+const newEnquiryId = () => 'TEST-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+const documentationTabs = [['code', 'Code'], ['parameters', 'Parameters'], ['sample', 'Sample response']]
 
-function requiredFields(mapping) {
-  const fields = Array.isArray(mapping?.api_fields)
-    ? mapping.api_fields
-    : Object.values(mapping?.variable_map ?? {}).filter((field) => typeof field === 'string').map((field) => {
-      if (field === 'parent_name') return 'name'
-      if (Object.hasOwn(BASE_FIELDS, field) || Object.hasOwn(STANDARD_FIELDS, field) || field.startsWith('variables.')) return field
-      return `variables.${field}`
-    })
-  return [...new Set(fields)].filter((field) => !Object.hasOwn(BASE_FIELDS, field))
-}
-
-function examplePayload(mappings) {
-  const mapping = mappings.find((item) => item.is_active) || mappings[0]
-  const payload = {
-    enquiry_id: 'ENQ1001',
-    enquiry_type: mapping?.enquiry_type || 'your_enquiry_type',
-    phone: '919876543210',
-  }
-  const variables = []
-  for (const field of requiredFields(mapping)) {
-    if (field.startsWith('variables.')) {
-      const name = field.slice('variables.'.length)
-      variables.push([name, Object.hasOwn(SAMPLE_VALUES, name) ? SAMPLE_VALUES[name] : `Sample ${name.replaceAll('_', ' ')}`])
-    } else {
-      payload[field] = SAMPLE_VALUES[field]
-    }
-  }
-  if (variables.length) payload.variables = Object.fromEntries(variables)
-  return payload
-}
-
-function apiBaseUrl() {
-  return (import.meta.env.VITE_API_BASE_URL || window.location.origin).replace(/\/+$/, '')
-}
-
-const MEDIA_MESSAGE_SAMPLES = {
-  image: {
-    media_url: 'https://your-server.example.com/media/sample-image.jpg',
-    text: 'Sample image caption',
-  },
-  video: {
-    media_url: 'https://your-server.example.com/media/sample-video.mp4',
-    text: 'Sample video caption',
-  },
-  document: {
-    media_url: 'https://your-server.example.com/files/sample-document.pdf',
-    filename: 'sample-document.pdf',
-    text: 'Here is the document',
-  },
-  audio: {
-    media_url: 'https://your-server.example.com/media/sample-audio.mp3',
-  },
-}
-
-function requestExample(path, payload, extraHeaders = {}) {
-  const hasBody = payload !== undefined
-  const headerLines = Object.entries(extraHeaders).map(([name, value]) =>
-    `    ${JSON.stringify(name)}: ${JSON.stringify(value)},\n`).join('')
-  const body = hasBody ? JSON.stringify(payload, null, 2).replaceAll('\n', '\n  ') : ''
-
-  return `const apiKey = process.env.PING_API_KEY
-if (!apiKey) throw new Error('Set PING_API_KEY in your environment')
-
-const response = await fetch(${JSON.stringify(apiBaseUrl() + path)}, {
-${hasBody ? "  method: 'POST',\n" : ''}  headers: {
-    Authorization: 'Bearer ' + apiKey,
-    Accept: 'application/json',
-${hasBody ? "    'Content-Type': 'application/json',\n" : ''}${headerLines}  },
-${hasBody ? `  body: JSON.stringify(${body}),\n` : ''}})
-const result = await response.json()
-if (!response.ok) {
-  throw new Error(result.error?.message || result.message || \`HTTP \${response.status}\`)
-}
-console.log(result)`
-}
-
-export function buildSendMessageExample() {
-  return requestExample('/api/v1/messages', {
-    to: '+919876543210',
-    name: 'Sample Customer',
-    type: 'text',
-    text: 'Hello from Aayojan AI Ping',
-  }, { 'Idempotency-Key': 'order-1001' })
-}
-
-export function buildTemplateMessageExample() {
-  return requestExample('/api/v1/messages', {
-    to: '+919876543210',
-    type: 'template',
-    template: {
-      name: 'approved_template_name',
-      language: 'en_US',
-      params: ['Sample Customer'],
-    },
-  })
-}
-
-export function buildMediaMessageExample(type) {
-  const sample = MEDIA_MESSAGE_SAMPLES[type]
-  return requestExample('/api/v1/messages', {
-    to: '+919876543210',
-    type,
-    ...sample,
-  })
-}
-
-export function buildRegisterWebhookExample() {
-  return requestExample('/api/v1/webhooks', {
-    url: 'https://your-server.example.com/webhooks/ping',
-    events: ['message.received', 'message.status_updated', 'conversation.created'],
-    is_active: true,
-  })
-}
-
-export function buildFetchExample(mappings) {
-  return requestExample('/api/v1/enquiries', examplePayload(mappings))
-}
-
-export function CopyButton({ value, label = 'Copy', copiedLabel = label, toast }) {
-  return (
-    <button
-      type="button"
-      className="button button-sm button-secondary"
-      onClick={async () => {
-        try {
-          if (navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(value)
-          } else {
-            const field = document.createElement('textarea')
-            field.value = value
-            field.setAttribute('readonly', '')
-            field.style.position = 'fixed'
-            field.style.opacity = 0
-            document.body.append(field)
-            try {
-              field.select()
-              if (!document.execCommand?.('copy')) throw new Error('Clipboard unavailable')
-            } finally {
-              field.remove()
-            }
-          }
-          toast.success(`${copiedLabel} copied.`)
-        } catch {
-          toast.error('Select and copy the text manually.')
-        }
-      }}
-    >
-      <Icon name="copy" size={15} /> {label}
-    </button>
-  )
-}
-
-// Selected mapping ka payload test endpoint ko bhejkar HTTP result dikhata hai.
-function EnquiryApiTest({ mapping, selectedKey, disabled }) {
-  const id = useId()
-  const pending = useRef(false)
-  const [payload, setPayload] = useState(() => JSON.stringify({
-    ...examplePayload([mapping]),
-    enquiry_id: `TEST-${Date.now()}`,
-    phone: '',
-  }, null, 2))
-  const [busy, setBusy] = useState(false)
-  const [confirmed, setConfirmed] = useState(false)
-  const [result, setResult] = useState(null)
-
-  async function submit(event) {
-    event.preventDefault()
-    if (pending.current || !confirmed || disabled) return
-
-    let data
+// Copy action ka result toast mein dikhata hai.
+export function CopyButton({ value, label = 'Copy', copiedLabel = 'Text', toast, iconOnly = false }) {
+  return <button type="button" className="button button-sm button-secondary" aria-label={label} title={iconOnly ? label : undefined} onClick={async () => {
     try {
-      data = JSON.parse(payload)
-      if (data?.enquiry_type !== mapping.enquiry_type || !/^\+[1-9]\d{6,14}$/.test(data?.phone ?? '')) {
-        throw new Error('Keep the selected enquiry type and enter a WhatsApp test number with its country code, starting with +.')
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value)
+      else {
+        const field = document.createElement('textarea')
+        field.value = value
+        field.style.position = 'fixed'
+        field.style.opacity = '0'
+        document.body.append(field)
+        try {
+          field.select()
+          if (!document.execCommand('copy')) throw new Error('Clipboard unavailable')
+        } finally { field.remove() }
       }
-    } catch (error) {
-      setResult({ error: error instanceof SyntaxError ? 'Enter valid request JSON.' : error.message })
-      return
-    }
+      toast.success(copiedLabel + ' copied.')
+    } catch { toast.error('Copy failed. Select the text and copy it manually.') }
+  }}><Icon name="copy" size={14} /> {!iconOnly && label}</button>
+}
 
+// Code ko safe React spans mein highlight karta hai.
+function CodeBlock({ value, label = 'Code example' }) {
+  const pattern = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:const|await|throw|new|if|true|false|null)\b|\b\d+\b)/g
+  return <pre className="api-code-block api-workbench-code" tabIndex={0} aria-label={label}><code>
+    {value.split('\n').map((line, index) => <span className="api-code-line" key={index}>
+      <span aria-hidden="true" className="api-code-number">{index + 1}</span>
+      <span>{line.split(pattern).map((word, i) => i % 2
+        ? <span className={/^['"]/.test(word) ? 'api-code-token' : 'api-code-keyword'} key={i}>{word}</span>
+        : word)}</span>
+    </span>)}
+  </code></pre>
+}
+
+function ConsoleHeading({ icon, title, description }) {
+  return <div className="api-console-heading">
+    <span className="api-control-icon">{icon}</span>
+    <div><h3>{title}</h3>{description && <p>{description}</p>}</div>
+  </div>
+}
+
+function LiveResponse({ result, toast }) {
+  return <section className="api-live-response" aria-live="polite" aria-label="Live API response">
+    <div className="api-live-response-heading">
+      <h4>Live response</h4>
+      <CopyButton value={result.json} label="Copy response" copiedLabel="Response" toast={toast} iconOnly />
+    </div>
+    <div className="api-live-response-meta">
+      <span className={'api-status ' + (result.ok ? 'api-status-active' : 'api-status-failed')}>
+        {result.status === null ? 'Network error' : 'HTTP ' + result.status}
+      </span>
+      <span>{result.ms} ms</span>
+    </div>
+    <CodeBlock label="Live response JSON" value={result.json} />
+  </section>
+}
+
+// Mapping ke header, body aur button parameters ko form fields mein dikhata hai.
+function EnquiryFields({ mappings, mapping, loading, error, retry, onMapping, form, setForm, busy, onUpload, canEditMedia }) {
+  const id = useId()
+  const media = mapping?.template?.header_type?.toLowerCase()
+  const parameters = mapping?.template?.required_variables ?? []
+  const fields = (mapping?.api_fields ?? []).filter((field) => !['enquiry_id', 'enquiry_type', 'phone'].includes(field))
+  const edit = (change) => setForm((current) => ({ ...current, ...change, confirmed: false }))
+
+  return <>
+    <label className="field-label" htmlFor={id}>Template mapping</label>
+    <select className="input" id={id} value={mapping?.id ?? ''} onChange={(event) => onMapping(event.target.value)} disabled={busy || loading || !mappings.length}>
+      {!mappings.length && <option value="">{loading ? 'Loading mappings…' : 'No active mappings'}</option>}
+      {mappings.map((item) => <option key={item.id} value={item.id}>{item.enquiry_type} · {item.template_name}</option>)}
+    </select>
+    {error && <div className="alert alert-error" role="alert">{error} <button type="button" className="button button-sm button-secondary" onClick={retry}>Retry</button></div>}
+    {!loading && !error && !mapping && <p className="muted">Create an active mapping for this application in Template Mapping.</p>}
+    {mapping && <>
+      <label className="field-label" htmlFor={id + '-phone'}>To (WhatsApp Number)</label>
+      <div className="api-phone-row">
+        <select className="input" aria-label="Country code" value={form.country} disabled={busy} onChange={(event) => edit({ country: event.target.value })}>
+          {countryCodes.map(([code, name]) => <option key={code} value={code}>{name} {code}</option>)}
+          <option value="">Full international number</option>
+        </select>
+        <input className="input" id={id + '-phone'} type="tel" inputMode="tel" autoComplete="off" maxLength={25} placeholder={form.country ? '9876543210' : '+919876543210'}
+          value={form.phone} required disabled={busy} onChange={(event) => edit({ phone: event.target.value })} />
+      </div>
+      <fieldset className="api-variable-fields">
+        <legend>Variables (Template Fields)</legend>
+        {fields.length === 0 && <p className="muted">This mapping needs no additional fields.</p>}
+        {fields.map((field) => {
+          const slots = parameters.filter((param) => mapping.mapped_fields?.[param.key] === field)
+          return <label className="api-guide-variable" key={field}>
+            <span>{field.replace(/^variables\./, '')}{slots.length > 0 && <small>{slots.map((slot) => slot.component + ' ' + slot.name).join(' · ')}</small>}</span>
+            <input className="input" required maxLength={field.startsWith('variables.') ? 1024 : 255} disabled={busy} value={form.values[field] ?? ''}
+              onChange={(event) => edit({ values: { ...form.values, [field]: event.target.value } })} />
+          </label>
+        })}
+      </fieldset>
+      {Object.hasOwn(mediaTypes, media) && <div className="api-guide-media">
+        <strong>{media} header</strong>
+        <p>{mapping.template.header_media_stored ? mapping.template.header_media_filename || 'Header media is configured.' : 'Upload a header file before sending.'}</p>
+        {mapping.template.header_media_preview_url && <a href={mapping.template.header_media_preview_url} target="_blank" rel="noreferrer">Preview header file</a>}
+        {canEditMedia && <input type="file" className="input" aria-label="Upload template header file" accept={mediaTypes[media]} disabled={busy}
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file) onUpload(mapping.template.id, file)
+            event.target.value = ''
+          }} />}
+        <small>Uploads update the reusable WhatsApp template in this workspace.</small>
+      </div>}
+      {mapping.missing_requirements?.length > 0 && <div className="alert alert-warning" role="status">
+        <ul>{mapping.missing_requirements.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul>
+      </div>}
+      <label className="checkbox-label">
+        <input type="checkbox" checked={form.confirmed} disabled={busy} onChange={(event) => setForm((current) => ({ ...current, confirmed: event.target.checked }))} />
+        I confirm this sends a real WhatsApp message to the number above.
+      </label>
+    </>}
+  </>
+}
+
+function initialForm() {
+  return { country: '+91', phone: '', values: {}, confirmed: false, requestId: newEnquiryId() }
+}
+
+// Endpoint, application aur test form ko ek hi request model se sync karta hai.
+export default function ApiEnquiryGuide({
+  selectedKey, keys, keyUsable, isUsable, onKeyChange, mappings, loading, error, retry, toast,
+  canTest, canEditMedia, onMediaChange, mediaBusy, issuedToken, onRotateKey,
+}) {
+  const [endpointId, setEndpointId] = useState('mappings')
+  const [search, setSearch] = useState('')
+  const [view, setView] = useState('code')
+  const [enteredSecret, setEnteredSecret] = useState(null)
+  const [visible, setVisible] = useState(false)
+  const [confirmRotation, setConfirmRotation] = useState(false)
+  const [rotating, setRotating] = useState(false)
+  const [mappingId, setMappingId] = useState('')
+  const [form, setForm] = useState(initialForm)
+  const [messageId, setMessageId] = useState('')
+  const [includeFields, setIncludeFields] = useState(true)
+  const [result, setResult] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  const pending = useRef(false)
+  const id = useId()
+  const secret = enteredSecret ?? issuedToken ?? ''
+  const token = secret.trim()
+  const hasFullKey = /^wacrm_live_[a-f0-9]{64}$/.test(token)
+  const matchesApplication = hasFullKey && token.startsWith(selectedKey.key_prefix)
+  const keyError = !token ? '' : !hasFullKey
+    ? 'Enter the complete key. The short identifier above cannot authorize API requests.'
+    : !matchesApplication ? 'This key belongs to a different application. Check your selection or paste the matching key.' : ''
+
+  const endpoint = endpoints.find((item) => item.id === endpointId)
+  const filtered = endpoints.filter((item) => [item.name, item.path, item.method].some((value) => value.toLowerCase().includes(search.trim().toLowerCase())))
+  const activeMappings = mappings.filter((item) => item.is_active)
+  const mapping = activeMappings.find((item) => String(item.id) === mappingId) ?? activeMappings[0]
+  const hasScope = !endpoint.scope || selectedKey.scopes?.includes(endpoint.scope)
+  const isSend = endpoint.id === 'enquiry'
+  const phoneInput = form.phone.trim().replace(/[ ()-]/g, '')
+  const phone = phoneInput.startsWith('+') ? phoneInput : phoneInput ? form.country + phoneInput : ''
+  const validPhone = /^\+[1-9][0-9]{6,14}$/.test(phone)
+  const base = apiBaseUrl()
+  const payload = {
+    enquiry: buildEnquiryPayload(mapping, form.requestId, phone, form.values),
+    types: includeFields ? { include: 'fields' } : {},
+    status: { message_id: messageId },
+  }[endpoint.id] ?? {}
+  const exampleValues = Object.fromEntries((mapping?.api_fields ?? []).map((field) => [
+    field, field === 'name' ? 'Example Contact' : 'Example ' + field.replace(/^variables\./, '').replaceAll('_', ' '),
+  ]))
+  const examplesPayload = isSend
+    ? buildEnquiryPayload(mapping ?? { enquiry_type: 'general_enquiry', api_fields: ['name'] }, 'ENQ-123', '+15550100101',
+        mapping ? exampleValues : { name: 'Example Contact' })
+    : endpoint.id === 'status' && !messageId ? { message_id: '123' } : payload
+  const code = buildCode(endpoint, base, examplesPayload)
+  const parameters = endpointParameters(endpoint, mapping)
+  const canRun = canTest && keyUsable && hasScope && matchesApplication
+  const disabled = busy || rotating || mediaBusy || !canRun
+    || (endpoint.id === 'status' && !/^[1-9]\d*$/.test(messageId))
+    || (isSend && (!mapping?.ready || !form.confirmed || !validPhone || sent || loading || error))
+  const successCode = isSend ? 201 : 200
+  const exampleResponse = endpoint.id === 'types' && !includeFields ? { data: endpoint.success.data }
+    : isSend && mapping ? { data: { ...endpoint.success.data, enquiry_type: mapping.enquiry_type, template_name: mapping.template_name } }
+      : endpoint.success
+
+  function selectEndpoint(value) {
+    if (value === endpointId) return
+    setEndpointId(value)
+    setResult(null)
+    setView('code')
+  }
+
+  function clear() {
+    setForm(initialForm())
+    setResult(null)
+    setSent(false)
+    setMessageId('')
+    setIncludeFields(true)
+  }
+
+  function changeApplication(value) {
+    setEnteredSecret(null)
+    setVisible(false)
+    setMappingId('')
+    clear()
+    onKeyChange(value)
+  }
+
+  // Confirm hone par key replace karke naya value isi tab mein copy ke liye rakhta hai.
+  async function rotate() {
+    if (pending.current || !keyUsable || !onRotateKey) return
+    pending.current = true
+    setRotating(true)
+    try {
+      const token = await onRotateKey(selectedKey)
+      setEnteredSecret(token)
+      setVisible(false)
+      setResult(null)
+      toast.success('API key replaced. Copy the new key before leaving this page.')
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'The key change could not be confirmed. Refresh the application details before retrying.')
+    } finally {
+      pending.current = false
+      setRotating(false)
+      setConfirmRotation(false)
+    }
+  }
+
+  // Browser se sirf selected application aur allowlisted API operation request karta hai.
+  async function run(event) {
+    event.preventDefault()
+    if (pending.current || disabled) return
     pending.current = true
     setBusy(true)
     setResult(null)
+    const startedAt = performance.now()
     try {
-      const response = await api.post(`/api/app/api-keys/${selectedKey.id}/test`, data)
-      setResult({ status: response.status, body: response.data })
-      setConfirmed(false)
-    } catch (error) {
-      setResult(error.response
-        ? { status: error.response.status, body: error.response.data }
-        : { error: 'No response received. Check API Logs before retrying with the same enquiry ID.' })
+      const response = await api.post('/api/app/api-keys/' + selectedKey.id + '/test', {
+        endpoint: endpoint.id, payload, confirm_send: form.confirmed,
+      }, {
+        headers: { 'X-Integration-Key': token },
+        timeout: 65_000,
+        validateStatus: () => true,
+      })
+      const ok = response.status >= 200 && response.status < 300
+      const serverTime = response.headers['x-execution-time-ms']
+      setResult({
+        status: response.status,
+        ok,
+        ms: /^\d+$/.test(serverTime ?? '') ? Number(serverTime) : Math.round(performance.now() - startedAt),
+        json: JSON.stringify(response.data ?? null, null, 2),
+      })
+      if (isSend && (ok || response.status === 409)) {
+        setSent(true)
+        setForm((current) => ({ ...current, confirmed: false }))
+      }
+      if (ok) toast.success(isSend ? 'WhatsApp accepted the request. Check the message status for delivery.' : 'API test completed.')
+      else toast.error(response.data?.error?.message || response.data?.message || 'API test failed.')
+    } catch (failure) {
+      const timeout = ['ECONNABORTED', 'ETIMEDOUT'].includes(failure.code)
+      const message = (timeout ? 'The request timed out.' : 'Could not reach the API.') + (isSend ? ' Check API Logs before retrying with the same enquiry ID.' : '')
+      setResult({
+        status: null,
+        ok: false,
+        ms: Math.round(performance.now() - startedAt),
+        json: JSON.stringify({ error: { code: timeout ? 'timeout' : 'network_error', message } }, null, 2),
+      })
+      toast.error(message)
     } finally {
       pending.current = false
       setBusy(false)
     }
   }
 
-  return <section className="api-config-card">
-    <div className="api-subheading"><h3>Test this enquiry mapping</h3></div>
-    <p>This sends a real WhatsApp template using <strong>{selectedKey.name}</strong> and your workspace session. Use a number you control.</p>
-    {disabled ? <p className="muted">Select an active key with <code>enquiries:send</code> and complete the template mapping to run a test.</p> :
-      <form className="settings-panel-stack" onSubmit={submit}>
-        <label className="field-label" htmlFor={id}>Request JSON</label>
-        <textarea id={id} className="input" rows={10} spellCheck={false} value={payload} disabled={busy}
-          onChange={(event) => { setPayload(event.target.value); setConfirmed(false) }} />
-        <label className="checkbox-label">
-          <input type="checkbox" checked={confirmed} disabled={busy} onChange={(event) => setConfirmed(event.target.checked)} />
-          I confirm this number can receive my test message.
-        </label>
-        <div className="settings-actions">
-          <button className="button button-primary" disabled={!confirmed || busy}>{busy ? 'Sending…' : 'Send test enquiry'}</button>
-        </div>
-      </form>}
-    {result && <div role="status">
-      {result.error ? <p>{result.error}</p> : <>
-        <strong>HTTP {result.status}</strong>
-        <pre className="api-code-block"><code>{JSON.stringify(result.body, null, 2)}</code></pre>
-      </>}
-    </div>}
-  </section>
-}
-
-export default function ApiEnquiryGuide({ selectedKey, keyUsable, mappings, loading, error, toast }) {
-  const fieldId = useId()
-  const [selectedType, setSelectedType] = useState('')
-  const activeMappings = mappings.filter((mapping) => mapping.is_active)
-  const mapping = activeMappings.find((item) => item.enquiry_type === selectedType) || activeMappings[0]
-
-  const required = mapping ? requiredFields(mapping) : []
-  const missing = mapping?.missing_requirements ?? []
-  const fields = mapping ? [
-    ...Object.entries(BASE_FIELDS).map(([name, description]) => ({ name, description, required: true })),
-    ...required.map((name) => ({ name, description: STANDARD_FIELDS[name] || 'Text value mapped to this WhatsApp template.', required: true })),
-    ...Object.entries(STANDARD_FIELDS).filter(([name]) => !required.includes(name)).map(([name, description]) => ({ name, description, required: false })),
-  ] : []
-  const enquiryExample = mapping ? buildFetchExample([mapping]) : ''
-  const messageExample = buildSendMessageExample()
-  const templateMessageExample = buildTemplateMessageExample()
-  const conversationsExample = requestExample('/api/v1/conversations?limit=50')
-  const messagesExample = requestExample('/api/v1/conversations/CONVERSATION_ID/messages?limit=50')
-  const mappingsExample = requestExample('/api/v1/template-mappings')
-  const webhookExample = buildRegisterWebhookExample()
-  const mediaExamples = Object.keys(MEDIA_MESSAGE_SAMPLES).map((type) => ({
-    type,
-    code: buildMediaMessageExample(type),
-  }))
-
-  return (
-    <div className="settings-panel-stack">
-      {error && <p className="alert alert-error" role="alert">{error}</p>}
-      <section className="api-config-card">
-        <div className="api-subheading"><h3>Run the API from your server</h3></div>
-        <p>Download the Node.js demo and set <code>PING_API_BASE_URL</code> to <code>{apiBaseUrl()}</code> and <code>PING_API_KEY</code> to the key you copied at creation. Keep the key in your server environment.</p>
-        <pre className="api-code-block"><code>{'node ping-api-demo.mjs\nnode ping-api-demo.mjs --types\nnode ping-api-demo.mjs --send-enquiry enquiry.json'}</code></pre>
-        <p>The first command checks authentication without sending a message. The second lists configured enquiry fields. The third sends a real WhatsApp template using the JSON file.</p>
-        <a className="button button-sm button-secondary" href="/assets/ping-api-demo.mjs" download>Download Node.js demo</a>
-      </section>
-      <section className="api-config-card">
-        <div className="api-subheading"><h3>Template mappings API</h3></div>
-        <p>Use a key with <code>template-mappings:read</code> to get mapping names, template names, and message content as JSON.</p>
-        <pre className="api-code-block"><code>{mappingsExample}</code></pre>
-        <CopyButton value={mappingsExample} label="Copy JavaScript" toast={toast} />
-      </section>
-      {mapping && <>
-        <div className="field">
-          <label className="field-label" htmlFor={fieldId}>Send Enquiry</label>
-          <select className="select" id={fieldId} value={mapping.enquiry_type} onChange={(event) => setSelectedType(event.target.value)}>
-            {activeMappings.map((item) => (
-              <option key={item.enquiry_type} value={item.enquiry_type}>{item.enquiry_type}</option>
-            ))}
+  return <div className="api-workbench">
+    <section className="api-workbench-card api-workbench-setup" aria-label="Integration setup">
+      <div className="api-setup-heading">
+        <ConsoleHeading icon={<Wrench size={20} aria-hidden="true" />} title="Integration Setup"
+          description="Connect your application to the WhatsApp CRM API." />
+        <span className={'api-status ' + (keyUsable ? 'api-status-active' : 'api-status-disabled')}>
+          <span className="api-status-dot" aria-hidden="true" />{keyUsable ? 'Active' : 'Inactive'}
+        </span>
+      </div>
+      <div className="api-workbench-key">
+        <label className="field-label">Application / API key
+          <select className="input" value={selectedKey.id} onChange={(event) => changeApplication(event.target.value)} disabled={busy || rotating || mediaBusy}>
+            {keys.map((key) => <option key={key.id} value={key.id}>{key.name} - {isUsable(key) ? 'Active' : 'Inactive'}</option>)}
           </select>
-          <p className="muted">{mapping.template_name} ({mapping.template_language})</p>
-        </div>
-        <div>
-          <div className="panel-header api-block-header">
-            <h3>JavaScript example</h3>
-            <CopyButton value={enquiryExample} label="Copy JavaScript" toast={toast} />
+        </label>
+        <div className="api-key-entry">
+          <span className="field-label">Key identifier (prefix only)</span>
+          <div className="api-copy-field">
+            <code>{selectedKey.key_prefix}...</code>
+            <CopyButton value={selectedKey.key_prefix} label="Copy key prefix" copiedLabel="Key prefix" toast={toast} iconOnly />
           </div>
-          <p>Save as an <code>.mjs</code> file and run with Node.js. Set <code>PING_API_KEY</code> in your environment and replace the sample values before sending.</p>
-          <pre className="api-code-block"><code>{enquiryExample}</code></pre>
         </div>
-        <EnquiryApiTest key={mapping.enquiry_type} mapping={mapping} selectedKey={selectedKey}
-          disabled={!keyUsable || !selectedKey.scopes?.includes('enquiries:send') || missing.length > 0} />
-      </>}
-      <section className="api-config-card">
-        <div className="api-subheading"><h3>Send WhatsApp messages</h3></div>
-        <p>Send text, approved-template, or supported media messages from your server. Use an API key with the <code>messages:send</code> scope; keep the key out of browser code.</p>
-        <p className="guidance">The recipient must be an international number beginning with <code>+</code>. Use a unique <code>Idempotency-Key</code> when retrying the same request.</p>
-        <pre className="api-code-block"><code>{messageExample}</code></pre>
-        <div className="settings-actions api-row-actions">
-          <CopyButton value={messageExample} label="Copy send example" copiedLabel="Send example" toast={toast} />
-        </div>
-        <div className="api-subheading"><h3>Send an approved template</h3></div>
-        <p className="guidance">Replace the template name, language, and sample parameters with values from an approved WhatsApp template. The template must be approved; arbitrary, unapproved templates cannot be sent.</p>
-        <pre className="api-code-block"><code>{templateMessageExample}</code></pre>
-        <div className="settings-actions api-row-actions">
-          <CopyButton value={templateMessageExample} label="Copy template example" copiedLabel="Template example" toast={toast} />
-        </div>
-        <div className="api-subheading"><h3>Send image, video, document, or audio</h3></div>
-        <p className="guidance">Replace each sample link with a publicly reachable HTTPS media URL. These direct media messages, like text messages, can only be sent within 24 hours of the customer’s last message. Outside that window, send an approved template instead. A template with a media header must use media that matches its approved header format.</p>
-        {mediaExamples.map(({ type, code }) => (
-          <div key={type}>
-            <div className="panel-header api-block-header">
-              <h4>{type[0].toUpperCase() + type.slice(1)} example</h4>
-              <CopyButton value={code} label={`Copy ${type} example`} copiedLabel={`${type} example`} toast={toast} />
+        <div className="api-key-entry">
+          <label className="field-label" htmlFor={id + '-secret'}>Full API key</label>
+          <div className="api-secret-controls">
+            <div className="api-copy-field">
+              <input className="input" id={id + '-secret'} type={visible && matchesApplication ? 'text' : 'password'} value={secret}
+                onChange={(event) => { setEnteredSecret(event.target.value); setVisible(false) }}
+                autoComplete="off" spellCheck={false} maxLength={256} placeholder="Paste the original key" disabled={busy || rotating || !keyUsable}
+                aria-invalid={Boolean(keyError)} aria-describedby={keyError ? id + '-key-error' : undefined} />
+              <button type="button" className="button button-sm button-secondary" disabled={!matchesApplication}
+                aria-label={visible ? 'Hide full key' : 'Show full key'} title={visible ? 'Hide full key' : 'Show full key'}
+                onClick={() => setVisible(!visible)}>
+                {visible ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+              </button>
+              {matchesApplication && <CopyButton value={token} label="Copy full key" copiedLabel="API key" toast={toast} iconOnly />}
             </div>
-            <pre className="api-code-block"><code>{code}</code></pre>
+            {onRotateKey && keyUsable && <button type="button" className="button button-sm button-secondary api-replace-key"
+              disabled={busy || rotating || mediaBusy} onClick={() => setConfirmRotation(true)}><Icon name="refresh" size={14} /> Replace key</button>}
           </div>
-        ))}
-      </section>
-
-      <section className="api-config-card">
-        <div className="api-subheading"><h3>Receive messages and statuses</h3></div>
-        <p>For live inbound messages, register a public HTTPS callback with the <code>webhooks:manage</code> scope and subscribe to <code>message.received</code>. Delivery-status changes are sent as <code>message.status_updated</code>.</p>
-        <p className="guidance">The callback is queued for delivery. When your queue uses an asynchronous driver, keep a Laravel queue worker running. Save the signing secret returned when creating the endpoint. Verify <code>X-Wacrm-Signature</code> using the raw request body and <code>HMAC-SHA256(secret, timestamp + &quot;.&quot; + raw_body)</code>; compare signatures safely.</p>
-        <pre className="api-code-block"><code>{webhookExample}</code></pre>
-        <div className="settings-actions api-row-actions">
-          <CopyButton value={webhookExample} label="Copy webhook setup" copiedLabel="Webhook setup" toast={toast} />
+          {keyError ? <p className="api-key-input-error" id={id + '-key-error'} role="status">{keyError}</p>
+            : issuedToken && <small>Copy the new key before leaving this page.</small>}
         </div>
-        <p className="guidance">To fetch existing conversation history, use a key with <code>conversations:read</code> to list conversations and <code>messages:read</code> to read their messages:</p>
-        <pre className="api-code-block"><code>{conversationsExample}</code></pre>
-        <CopyButton value={conversationsExample} label="Copy conversations example" toast={toast} />
-        <p>Replace <code>CONVERSATION_ID</code> with an ID from the conversations response.</p>
-        <pre className="api-code-block"><code>{messagesExample}</code></pre>
-        <CopyButton value={messagesExample} label="Copy messages example" toast={toast} />
-        <p className="muted">Webhook events: <code>message.received</code> includes the conversation and message IDs, type, and text; <code>message.status_updated</code> includes the WhatsApp message ID and status. Webhook callbacks are separate from Meta’s incoming webhook configured for this CRM.</p>
-      </section>
-
-      {!mapping ? (
-        <section className="api-config-card">
-          <div className="api-subheading"><h3>Enquiry integration</h3></div>
-          <p className="muted">
-            {loading
-              ? 'Loading template mappings for enquiry-specific examples.'
-              : error
-                ? 'Enquiry examples are unavailable because the template mappings could not be loaded.'
-                : <>Add an active template mapping to generate enquiry-specific integration examples. This is only needed for <code>POST /api/v1/enquiries</code>; the send and receive guides above work independently.</>}
-          </p>
+      </div>
+      <div className="api-workbench-meta">
+        <section className="api-setup-reference">
+          <span className="api-control-icon"><Globe size={18} aria-hidden="true" /></span>
+          <div><h4>Base URL</h4><div className="api-copy-field"><code>{base}</code><CopyButton value={base} label="Copy base URL" copiedLabel="Base URL" toast={toast} iconOnly /></div></div>
         </section>
-      ) : (
-        <>
-      <div className="api-guide-notes">
-        <section>
-          <strong>Server-side API request</strong>
-          <p>Send requests from your application’s server using the bearer key for <strong>{selectedKey?.name || 'this application'}</strong>. Keep the key out of browser code. Examples use sample values and a placeholder key.</p>
-        </section>
-        <section>
-          <strong>Media stays in the CRM</strong>
-          <p>Upload template header media in the mapping configuration. Do not send media files, URLs, or media IDs with an enquiry.</p>
+        <section className="api-setup-reference">
+          <span className="api-control-icon"><LockKeyhole size={18} aria-hidden="true" /></span>
+          <div><h4>Authentication</h4><div className="api-copy-field"><code>{authentication}</code><CopyButton value={authentication} label="Copy authorization header" copiedLabel="Authorization header" toast={toast} iconOnly /></div></div>
         </section>
       </div>
-      <p className="guidance">
-        Use <code>GET /api/v1/enquiry-types</code> with the same bearer authentication to list this key’s active enquiry types. Add <code>?include=fields</code> to see the request fields configured for each type.
-      </p>
-      {missing.length > 0 && (
-        <div className="alert alert-warning" role="status">
-          <strong>Complete this mapping before sending enquiries.</strong>
-          <ul>{missing.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul>
+    </section>
+    <div className="api-workbench-columns">
+      <nav className="api-workbench-card api-endpoints" aria-label="API endpoints">
+        <ConsoleHeading icon={<Icon name="layers" size={20} />} title="API Endpoints" />
+        <label className="api-endpoint-search"><Icon name="search" size={16} /><input className="input" type="search" aria-label="Search API endpoints"
+          placeholder="Search endpoint…" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+        {filtered.map((item) => <button type="button" key={item.id} className="api-endpoint" aria-current={item.id === endpoint.id ? 'true' : undefined}
+          disabled={busy || rotating || mediaBusy} onClick={() => selectEndpoint(item.id)}>
+          <span className={'api-method api-method-' + item.method.toLowerCase()}>{item.method}</span>
+          <span><strong>{item.name}</strong><small>{item.path}</small></span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>)}
+        {filtered.length === 0 && <p className="muted">No endpoints match your search.</p>}
+      </nav>
+
+      <section className="api-workbench-card api-endpoint-detail" aria-label="Endpoint documentation">
+        <ConsoleHeading icon={<CodeXml size={20} aria-hidden="true" />} title={endpoint.name} description={endpoint.description} />
+        <div className="api-endpoint-route">
+          <span className={'api-method api-method-' + endpoint.method.toLowerCase()}>{endpoint.method}</span><code>{endpoint.path}</code>
         </div>
-      )}
-      <div className="table-wrap">
-        <table className="data-table">
-          <thead><tr><th scope="col">Request field</th><th scope="col">Requirement</th><th scope="col">Description</th></tr></thead>
-          <tbody>
-            {fields.map((field) => (
-              <tr key={field.name}>
-                <th scope="row"><code>{field.name}</code></th>
-                <td>{field.required ? 'Required' : 'Optional'}</td>
-                <td className="wrap-cell">{field.description}</td>
-              </tr>
+        <div className="api-workbench-tabs" aria-label="Endpoint documentation views">
+          {documentationTabs.map(([value, label]) => (
+            <button type="button" key={value} aria-pressed={view === value} onClick={() => setView(value)}>{label}</button>
+          ))}
+        </div>
+        {view === 'code' && <>
+          <div className="api-workbench-toolbar">
+            <span className="api-code-language">JavaScript</span>
+            <CopyButton value={code} label="Copy code" copiedLabel="JavaScript code" toast={toast} />
+          </div>
+          <CodeBlock value={code} />
+          <small>Run as an <code>.mjs</code> file in Node.js with <code>PING_API_KEY</code> set in your environment.</small>
+        </>}
+        {view === 'parameters' && (
+          parameters.length ? <dl className="api-parameter-list">
+            {parameters.map(([name, requirement, description]) => (
+              <div key={name}><dt><code>{name}</code><small>{requirement}</small></dt><dd>{description}</dd></div>
             ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="api-guide-notes api-guide-response">
-        <section>
-          <strong>Responses and retries</strong>
-          <p>A new send returns <code>201</code>. A request that is still awaiting WhatsApp confirmation or reuses an enquiry ID returns <code>409</code>. Use a unique <code>enquiry_id</code> per enquiry and do not retry a pending request with a new ID.</p>
-        </section>
-        <section>
-          <strong>Custom template fields</strong>
-          <p>Custom values appear under the <code>variables</code> object in the generated request. Include only the required fields shown above; standard fields not used by this template are optional.</p>
-        </section>
-      </div>
-        </>
-      )}
+          </dl> : <p className="muted">This endpoint takes no request parameters.</p>
+        )}
+        {view === 'sample' && <>
+          <div className="api-workbench-toolbar">
+            <span className="api-status">Sample HTTP {successCode}</span>
+            <CopyButton value={JSON.stringify(exampleResponse, null, 2)} label="Copy sample" copiedLabel="Sample response" toast={toast} />
+          </div>
+          <CodeBlock label="Sample response JSON" value={JSON.stringify(exampleResponse, null, 2)} />
+        </>}
+        <div className="api-permissions">
+          <Icon name="shield" size={17} />
+          <div><strong>Permission</strong><p>{endpoint.scope ? <code>{endpoint.scope}</code> : 'Any active API key'}{!hasScope && ' (missing on this key)'}</p></div>
+        </div>
+        <details className="api-response-details"><summary>Error responses</summary><dl>
+          {[...(endpointErrors[endpoint.id] ?? []), ...errors].map(([status, errorCode, message]) => <div key={status + errorCode}><dt>{status} <code>{errorCode}</code></dt><dd>{message}</dd></div>)}
+        </dl></details>
+      </section>
+
+      <section className="api-workbench-card api-test-panel" aria-label="Test API">
+        <ConsoleHeading icon={<Icon name="send" size={20} />} title="Test API" />
+        <label className="field-label api-test-type">Test type
+          <select className="input" value={endpoint.id} disabled={busy || rotating || mediaBusy} onChange={(event) => selectEndpoint(event.target.value)}>
+            {endpoints.map((item) => <option key={item.id} value={item.id}>{item.id === 'mappings' ? 'Fetch Mappings' : item.name}</option>)}
+          </select>
+        </label>
+        <form className="api-live-form" onSubmit={run} aria-busy={busy}>
+          {isSend && <EnquiryFields mappings={activeMappings} mapping={mapping} loading={loading} error={error} retry={retry}
+            onMapping={(value) => { setMappingId(value); clear() }} form={form} setForm={setForm} busy={busy || mediaBusy}
+            canEditMedia={canEditMedia} onUpload={async (templateId, file) => {
+              try { await onMediaChange(templateId, file) } catch (failure) {
+                toast.error(failure.response?.data?.message || 'Header upload failed.')
+              }
+            }} />}
+          {endpoint.id === 'types' && <label className="checkbox-label"><input type="checkbox" checked={includeFields} disabled={busy}
+            onChange={(event) => setIncludeFields(event.target.checked)} /> Include mapped request fields</label>}
+          {endpoint.id === 'status' && <label className="field-label">CRM message ID <input className="input" type="number" min="1" required value={messageId} disabled={busy}
+            onChange={(event) => setMessageId(event.target.value)} /></label>}
+          {!canTest ? <p className="muted">Settings manage permission is required to run live tests.</p> :
+            !keyUsable ? <p className="muted">Select an active application to run this test.</p> :
+              !hasScope ? <p className="muted">This key needs <code>{endpoint.scope}</code>.</p> :
+                !secret && <p className="muted">Enter the original API key above to run this test.</p>}
+          {sent && isSend && <p className="muted">Check API Logs or Message Status for this request. Use Clear to start a new request.</p>}
+          <div className="api-test-actions">
+            <button type="button" className="button button-secondary" disabled={busy || rotating || mediaBusy} onClick={clear}><Icon name="refresh" size={15} /> Clear</button>
+            <button className="button button-primary" disabled={disabled}>
+              <Icon name={busy ? 'refresh' : 'send'} size={15} className={busy ? 'api-test-spinner' : undefined} />
+              {busy ? 'Running…' : mediaBusy ? 'Uploading header…' : isSend ? 'Send Test Template' : 'Run Test'}
+            </button>
+          </div>
+        </form>
+        {busy && <p className="api-test-progress" role="status">Waiting for {endpoint.name} response…</p>}
+        {result && <LiveResponse result={result} toast={toast} />}
+      </section>
     </div>
-  )
+    <ConfirmDialog open={confirmRotation} title="Replace API key?"
+      message="The old key will stop working immediately. Update any integrations that use it. This application keeps its mappings and permissions."
+      confirmLabel="Replace key" busy={rotating} onCancel={() => { if (!rotating) setConfirmRotation(false) }} onConfirm={rotate} />
+  </div>
 }

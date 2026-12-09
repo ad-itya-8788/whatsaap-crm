@@ -7,7 +7,6 @@ import { errorMessage, renderTemplate } from '../../lib/utils.js'
 const emptyForm = {
   enquiry_type: '',
   message_template_id: '',
-  whatsapp_config_id: '',
   template_language: '',
   variable_map: {},
   is_active: true,
@@ -21,14 +20,12 @@ const mediaTypes = {
 
 const fieldSamples = {
   enquiry_id: 'ENQ1001',
-  enquiry_type: 'admission',
+  enquiry_type: 'general_enquiry',
   phone: '+919876543210',
   name: 'Avery Sharma',
-  parent_name: 'Avery Sharma',
   first_name: 'Avery',
   last_name: 'Sharma',
-  course: 'Computer Science',
-  branch: 'City Campus',
+  branch: 'Downtown',
 }
 
 function templateVariables(template) {
@@ -50,7 +47,7 @@ function variableMapForEditing(variableMap, template) {
   ]))
 }
 
-function MappingPreview({ template, variables, form }) {
+function MappingPreview({ template, variables, form, loading }) {
   const header = Object.create(null)
   const body = Object.create(null)
   for (const variable of variables) {
@@ -62,20 +59,21 @@ function MappingPreview({ template, variables, form }) {
   }
 
   return (
-    <aside className="api-mapping-preview" aria-labelledby="mapping-preview-title">
-      <div className="api-subheading">
-        <h3 id="mapping-preview-title">WhatsApp preview</h3>
-        <span className="api-status">Sample data</span>
-      </div>
-      <TemplatePreview
+    <aside className="api-mapping-panel api-mapping-preview" aria-labelledby="mapping-preview-title">
+      <PanelHeading icon="whatsapp" id="mapping-preview-title" title="Template Preview"
+        description="Live preview of the selected WhatsApp template." />
+      {template ? <TemplatePreview
+        key={template.id}
         template={template}
         showChrome={false}
+        showTimestamp
         values={{}}
         headerText={renderTemplate(template.header_content, header)}
         body={renderTemplate(template.body_text, body)}
         mediaUrl={template.header_media_stored ? template.header_media_preview_url || '' : ''}
         mediaName={template.header_media_stored ? template.header_media_filename || '' : ''}
-      />
+      /> : loading ? <div className="api-mapping-skeleton" role="status" aria-label="Loading preview"><span /><span /><span /></div>
+        : <div className="api-mapping-preview-empty">Select an approved template to preview the message.</div>}
     </aside>
   )
 }
@@ -147,29 +145,51 @@ function MediaFields({ template, type, error, busy, disabled, onChange }) {
   )
 }
 
-function Readiness({ missing, isActive }) {
-  const state = missing.length ? 'Incomplete' : isActive ? 'Ready to send' : 'Ready · disabled'
+function PanelHeading({ icon, id, title, description }) {
+  return <div className="api-mapping-heading">
+    <span className="api-control-icon"><Icon name={icon} size={20} /></span>
+    <div><h3 id={id}>{title}</h3><p>{description}</p></div>
+  </div>
+}
 
+function LanguageLabel({ value }) {
+  let label = value || 'Unknown'
+  if (value) {
+    try {
+      label = new Intl.DisplayNames(['en'], { type: 'language' }).of(value.replaceAll('_', '-')) || value
+    } catch {
+      // Gair standard language code ko jaisa hai waisa dikhata hai.
+    }
+  }
+  return <span className="api-mapping-language" title={value}>{label}</span>
+}
+
+function Readiness({ missing, isActive }) {
   return (
-    <div className={`api-readiness${missing.length ? ' is-incomplete' : ''}`} role="status">
-      <Icon name={missing.length ? 'alertCircle' : 'checkCircle'} size={18} />
-      <div>
-        <strong>{state}</strong>
-        {!!missing.length && <ul>{missing.map((item) => <li key={item}>{item}</li>)}</ul>}
-      </div>
+    <div className={'api-mapping-readiness' + (missing.length ? ' is-incomplete' : '')} role="status">
+      <Icon name={missing.length ? 'alertCircle' : 'checkCircle'} size={17} />
+      <span>{missing[0] || (isActive ? 'Ready to send' : 'Inactive mapping')}</span>
     </div>
   )
 }
 
-export default function EnquiryTemplateMappingTab({ options, mappings, loading, busy, error, onSave, onDelete, onMediaChange }) {
+export default function EnquiryTemplateMappingTab({
+  applicationSelector, options, mappings, loading, busy, error, onSave, onDelete, onMediaChange,
+}) {
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState(null)
   const [removing, setRemoving] = useState(null)
+  const [search, setSearch] = useState('')
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
   const [mediaBusy, setMediaBusy] = useState(false)
   const [mediaError, setMediaError] = useState('')
   const enquiryType = useRef(null)
   const templates = options.templates || []
-  const senders = options.senders || []
+  const senderAvailable = options.sender_available === true
+  const query = search.trim().toLowerCase()
+  const visibleMappings = mappings.filter((mapping) => [mapping.enquiry_type, mapping.template_name]
+    .some((value) => value?.toLowerCase().includes(query)))
   const selectedTemplate = templates.find((template) => String(template.id) === form.message_template_id)
   const variables = templateVariables(selectedTemplate)
   const headerType = (selectedTemplate?.header_type || '').toLowerCase()
@@ -178,7 +198,7 @@ export default function EnquiryTemplateMappingTab({ options, mappings, loading, 
   const missing = []
   if (!form.enquiry_type) missing.push('Enter an enquiry type.')
   if (!selectedTemplate) missing.push('Choose an approved template.')
-  if (!senders.some((sender) => String(sender.id) === form.whatsapp_config_id)) missing.push('Choose a connected sender.')
+  if (!senderAvailable) missing.push('Connect WhatsApp in Settings.')
   if (unsupportedHeader) missing.push('Choose a template with a supported header type.')
   for (const variable of variables) {
     if (!form.variable_map[variable.key]?.trim()) missing.push(`Map ${variableLocation(variable).toLowerCase()} variable {{${variable.name}}}.`)
@@ -201,7 +221,6 @@ export default function EnquiryTemplateMappingTab({ options, mappings, loading, 
     setForm({
       enquiry_type: mapping.enquiry_type,
       message_template_id: String(templateId ?? ''),
-      whatsapp_config_id: String(mapping.whatsapp_config_id ?? ''),
       template_language: mapping.template_language || '',
       variable_map: mapping.mapped_fields || variableMapForEditing(mapping.variable_map, template),
       is_active: mapping.is_active,
@@ -218,17 +237,23 @@ export default function EnquiryTemplateMappingTab({ options, mappings, loading, 
 
   const submit = async (event) => {
     event.preventDefault()
-    if (busy || mediaBusy || loading) return
+    if (savingRef.current || busy || mediaBusy || loading || !senderAvailable || !selectedTemplate) return
     const entries = variables.map(({ key }) => [key, form.variable_map[key]?.trim() || null])
-    const saved = await onSave({
-      enquiry_type: form.enquiry_type.trim(),
-      message_template_id: Number(form.message_template_id),
-      whatsapp_config_id: Number(form.whatsapp_config_id),
-      template_language: form.template_language.trim() || undefined,
-      variable_map: entries.length ? Object.fromEntries(entries) : [],
-      is_active: form.is_active,
-    }, editingId)
-    if (saved) reset()
+    savingRef.current = true
+    setSaving(true)
+    try {
+      const saved = await onSave({
+        enquiry_type: form.enquiry_type.trim(),
+        message_template_id: Number(form.message_template_id),
+        template_language: form.template_language.trim() || undefined,
+        variable_map: entries.length ? Object.fromEntries(entries) : [],
+        is_active: form.is_active,
+      }, editingId)
+      if (saved) reset()
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
   }
 
   const changeMedia = async (file) => {
@@ -243,126 +268,142 @@ export default function EnquiryTemplateMappingTab({ options, mappings, loading, 
     }
   }
 
+  const locked = busy || mediaBusy
   return (
-    <div className="settings-panel-stack">
+    <div className="api-mapping-section">
       {error && <div className="alert alert-error" role="alert">{error}</div>}
-      {!loading && (!templates.length || !senders.length) && (
-        <div className="alert alert-warning">An approved WhatsApp template and a connected sender are required.</div>
-      )}
-      <form onSubmit={submit} className="api-config-card" aria-labelledby="mapping-form-heading">
-        <div className="api-subheading">
-          <h3 id="mapping-form-heading">{editingId ? 'Edit mapping' : 'New template mapping'}</h3>
-        </div>
-        <div className="api-mapping-layout">
-          <div className="api-mapping-fields">
-            <div className="api-key-grid">
-              <div className="field">
-                <label className="field-label" htmlFor="mapping-type">Enquiry type</label>
-                <input className="input" id="mapping-type" ref={enquiryType} value={form.enquiry_type} maxLength={100} pattern="[a-z0-9_\u002d]+" placeholder="admission" required onChange={(event) => setForm({ ...form, enquiry_type: event.target.value.toLowerCase() })} />
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="mapping-template">Approved template</label>
-                <select className="select" id="mapping-template" value={form.message_template_id} disabled={mediaBusy} required onChange={(event) => changeTemplate(event.target.value)}>
-                  <option value="">Choose a template</option>
-                  {templates.map((template) => <option key={template.id} value={template.id}>{template.name} ({template.language})</option>)}
-                </select>
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="mapping-sender">Sender number</label>
-                <select className="select" id="mapping-sender" value={form.whatsapp_config_id} required onChange={(event) => setForm({ ...form, whatsapp_config_id: event.target.value })}>
-                  <option value="">Choose a connected number</option>
-                  {senders.map((sender) => <option key={sender.id} value={sender.id}>{sender.label}</option>)}
-                </select>
-              </div>
-            </div>
-            {!!variables.length && (
-              <fieldset className="api-variable-fields">
-                <legend>API request fields</legend>
-                <p className="field-hint" id="mapping-variable-help">Map each text placeholder to an incoming request field, such as <code>name</code> or <code>variables.campus</code>. These values come from the API request; template media is uploaded separately and never sent by the external app.</p>
-                <div className="api-variable-grid">
-                  {variables.map((variable, index) => (
-                    <label className="api-variable-row" key={variable.key} htmlFor={`mapping-variable-${index}`}>
-                      <span><small>{variableLocation(variable)}</small><code>{`{{${variable.name}}}`}</code></span>
-                      <span className="api-variable-arrow"><Icon name="arrowRight" size={15} /></span>
-                      <input
-                        className="input"
-                        id={`mapping-variable-${index}`}
-                        aria-label={`${variableLocation(variable)} {{${variable.name}}} request field`}
-                        aria-describedby="mapping-variable-help"
-                        autoComplete="off"
-                        spellCheck={false}
-                        maxLength={64}
-                        pattern="(?:variables\.)?[a-zA-Z_][a-zA-Z0-9_]*"
-                        placeholder="Request field name"
-                        value={form.variable_map[variable.key] || ''}
-                        onChange={(event) => setForm({ ...form, variable_map: { ...form.variable_map, [variable.key]: event.target.value } })}
-                      />
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            )}
-            {mediaType && <MediaFields key={selectedTemplate.id} template={selectedTemplate} type={mediaType} busy={mediaBusy} disabled={busy || mediaBusy} error={mediaError} onChange={changeMedia} />}
+      <div className="api-mapping-layout">
+        <form onSubmit={submit} className="api-mapping-panel api-mapping-form" aria-labelledby="mapping-form-heading" aria-busy={saving || loading}>
+          <PanelHeading icon={editingId ? 'edit' : 'plus'} id="mapping-form-heading"
+            title={editingId ? 'Edit Template Mapping' : 'Add Template Mapping'}
+            description="Link an enquiry type to an approved WhatsApp template." />
+          {applicationSelector}
+          <div className="field">
+            <label className="field-label" htmlFor="mapping-type">Enquiry type <span aria-hidden="true">*</span></label>
+            <input className="input" id="mapping-type" ref={enquiryType} value={form.enquiry_type} maxLength={100}
+              pattern="[a-z0-9_\u002d]+" placeholder="general_enquiry" required disabled={locked}
+              onChange={(event) => setForm({ ...form, enquiry_type: event.target.value.toLowerCase() })} />
           </div>
-          {selectedTemplate && <MappingPreview template={selectedTemplate} variables={variables} form={form} />}
-        </div>
-        <Readiness missing={missing} isActive={form.is_active} />
-        <div className="api-config-footer">
-          <label className="checkbox-label"><input type="checkbox" checked={form.is_active} onChange={(event) => setForm({ ...form, is_active: event.target.checked })} /> Active mapping</label>
-          <div className="api-row-actions settings-actions">
-            {editingId && <button type="button" className="button button-ghost" disabled={mediaBusy} onClick={reset}>Cancel</button>}
-            <button type="submit" className="button button-primary" disabled={busy || mediaBusy || loading || !templates.length || !senders.length}>
-              <Icon name={editingId ? 'check' : 'plus'} size={16} /> {editingId ? 'Update mapping' : 'Add mapping'}
+          <div className="field">
+            <label className="field-label" htmlFor="mapping-template">Approved template <span aria-hidden="true">*</span></label>
+            <select className="select" id="mapping-template" value={form.message_template_id}
+              disabled={locked || loading} required onChange={(event) => changeTemplate(event.target.value)}>
+              <option value="">{loading ? 'Loading templates...' : 'Choose a template'}</option>
+              {templates.map((template) => <option key={template.id} value={template.id}>{template.name} ({template.language})</option>)}
+            </select>
+            {selectedTemplate && <LanguageLabel value={form.template_language || selectedTemplate.language} />}
+            {!loading && !templates.length && <small className="muted">No approved WhatsApp templates available.</small>}
+          </div>
+          {!!variables.length && (
+            <fieldset className="api-variable-fields">
+              <legend>API request fields</legend>
+              <p className="field-hint" id="mapping-variable-help">Map each text placeholder to an incoming request field, such as <code>name</code> or <code>variables.reference</code>. These values come from the API request; template media is uploaded separately and never sent by the external app.</p>
+              <div className="api-variable-grid">
+                {variables.map((variable, index) => (
+                  <label className="api-variable-row" key={variable.key} htmlFor={`mapping-variable-${index}`}>
+                    <span><small>{variableLocation(variable)}</small><code>{`{{${variable.name}}}`}</code></span>
+                    <span className="api-variable-arrow"><Icon name="arrowRight" size={15} /></span>
+                    <input
+                      className="input"
+                      id={`mapping-variable-${index}`}
+                      aria-label={`${variableLocation(variable)} {{${variable.name}}} request field`}
+                      aria-describedby="mapping-variable-help"
+                      autoComplete="off"
+                      disabled={locked}
+                      spellCheck={false}
+                      maxLength={74}
+                      pattern="(?:variables\.)?[a-zA-Z_][a-zA-Z0-9_]*"
+                      placeholder="Request field name"
+                      value={form.variable_map[variable.key] || ''}
+                      onChange={(event) => setForm({ ...form, variable_map: { ...form.variable_map, [variable.key]: event.target.value } })}
+                    />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {mediaType && <MediaFields key={selectedTemplate.id} template={selectedTemplate} type={mediaType} busy={mediaBusy} disabled={busy || mediaBusy} error={mediaError} onChange={changeMedia} />}
+          <div className="api-mapping-footer">
+            {!loading && <Readiness missing={missing} isActive={form.is_active} />}
+            <label className="api-mapping-switch">
+              Active mapping
+              <input type="checkbox" role="switch" checked={form.is_active} disabled={locked}
+                onChange={(event) => setForm({ ...form, is_active: event.target.checked })} />
+              <span aria-hidden="true" />
+            </label>
+          </div>
+          <div className="api-mapping-submit">
+            {editingId && <button type="button" className="button button-secondary" disabled={locked} onClick={reset}>Cancel</button>}
+            <button type="submit" className="button button-primary" disabled={locked || saving || loading || !templates.length || !senderAvailable}>
+              <Icon name={saving ? 'refresh' : editingId ? 'check' : 'plus'} className={saving ? 'api-test-spinner' : undefined} size={16} />
+              {saving ? 'Saving mapping...' : editingId ? 'Update Mapping' : 'Add Mapping'}
             </button>
           </div>
+        </form>
+        <MappingPreview template={selectedTemplate} variables={variables} form={form} loading={loading} />
+      </div>
+
+      <section className="api-mapping-panel api-mapping-records" aria-labelledby="mapping-records-title" aria-busy={loading}>
+        <div className="api-mapping-records-header">
+          <PanelHeading icon="layers" id="mapping-records-title" title="Existing Mappings"
+            description="Template mappings for the selected application." />
+          <label className="api-mapping-search">
+            <Icon name="search" size={16} />
+            <input className="input" type="search" aria-label="Search mappings" placeholder="Search by enquiry type or template..."
+              value={search} onChange={(event) => setSearch(event.target.value)} />
+          </label>
         </div>
-      </form>
-      {loading && !mappings.length && (
-        <div className="loading-state loading-state--purple loading-state--compact" role="status" aria-label="Loading template mappings">
-          <span className="loading-state__ring"><Icon name="document" /></span>
-          <span className="loading-state__title">Loading Template Mappings</span>
-        </div>
-      )}
-      {!loading && !mappings.length && !error && <p className="api-list-empty muted">No mappings for this application yet.</p>}
-      {!!mappings.length && (
-        <div className="table-wrap api-records" role="region" aria-label="Template mappings" tabIndex={0}>
-          <table className="data-table">
-            <thead><tr><th>Enquiry type</th><th>Template</th><th>Sender</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>
-              {mappings.map((mapping) => (
-                <tr key={mapping.id} className={editingId === mapping.id ? 'is-selected' : undefined}>
-                  <td className="wrap-cell"><code>{mapping.enquiry_type}</code></td>
-                  <td className="wrap-cell"><strong>{mapping.template_name}</strong><small className="api-table-secondary">{mapping.template_language}</small></td>
-                  <td>{mapping.sender?.phone_number_id || '—'}</td>
-                  <td>
-                    <span className={`api-status ${mapping.is_active ? 'api-status-active' : 'api-status-disabled'}`}>{mapping.is_active ? 'Active' : 'Disabled'}</span>
-                    {typeof mapping.ready === 'boolean' && <small className={`api-table-secondary${mapping.ready ? '' : ' api-text-warning'}`}>{mapping.ready ? 'Ready' : 'Needs setup'}</small>}
-                  </td>
-                  <td>
-                    <div className="settings-actions api-row-actions">
-                      <button type="button" className="button button-sm button-secondary" disabled={busy || mediaBusy} onClick={() => startEdit(mapping)}><Icon name="edit" size={14} /> Edit</button>
-                      <button type="button" className="button button-sm button-ghost" disabled={busy || mediaBusy || loading} onClick={() => onSave({ is_active: !mapping.is_active }, mapping.id)}>
-                        {mapping.is_active ? 'Disable' : 'Enable'}
-                      </button>
-                      <button type="button" className="button button-sm button-ghost" disabled={busy || mediaBusy} onClick={() => setRemoving(mapping)} aria-label={`Delete ${mapping.enquiry_type} mapping`}><Icon name="trash" size={15} /></button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+        {loading && !mappings.length ? <div className="api-mapping-skeleton" role="status" aria-label="Loading template mappings"><span /><span /><span /></div>
+          : visibleMappings.length ? (
+            <div className="table-wrap api-records" role="region" aria-label="Template mappings" tabIndex={0}>
+              <table className="data-table">
+                <thead><tr><th scope="col">Enquiry Type</th><th scope="col">Template</th><th scope="col">Language</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                <tbody>
+                  {visibleMappings.map((mapping) => (
+                    <tr key={mapping.id} className={editingId === mapping.id ? 'is-selected' : undefined}>
+                      <td className="wrap-cell" data-label="Enquiry type"><code className="api-mapping-type">{mapping.enquiry_type}</code></td>
+                      <td className="wrap-cell" data-label="Template">{mapping.template_name}</td>
+                      <td data-label="Language"><LanguageLabel value={mapping.template_language} /></td>
+                      <td data-label="Status">
+                        <button type="button" className={'api-status api-mapping-status ' + (mapping.is_active ? 'api-status-active' : 'api-status-disabled')}
+                          role="switch" aria-checked={mapping.is_active} aria-label={mapping.enquiry_type + ' active status'} disabled={locked || loading}
+                          onClick={async () => {
+                            const isActive = !mapping.is_active
+                            if (await onSave({ is_active: isActive }, mapping.id) && editingId === mapping.id) {
+                              setForm((current) => ({ ...current, is_active: isActive }))
+                            }
+                          }}>
+                          <span aria-hidden="true" />{mapping.is_active ? 'Active' : 'Inactive'}
+                        </button>
+                        {!mapping.ready && <small className="api-table-secondary api-text-warning">Needs setup</small>}
+                      </td>
+                      <td data-label="Actions">
+                        <div className="api-mapping-row-actions">
+                          <button type="button" className="button button-sm button-secondary" disabled={locked || loading}
+                            title="Edit mapping" aria-label={'Edit ' + mapping.enquiry_type + ' mapping'} onClick={() => startEdit(mapping)}><Icon name="edit" size={15} /></button>
+                          <button type="button" className="button button-sm button-secondary api-mapping-delete" disabled={locked || loading}
+                            title="Delete mapping" aria-label={'Delete ' + mapping.enquiry_type + ' mapping'} onClick={() => setRemoving(mapping)}><Icon name="trash" size={15} /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : !error && <p className="api-list-empty muted">{query ? 'No mappings match your search.' : 'No mappings for this application yet.'}</p>}
+      </section>
       <ConfirmDialog
         open={Boolean(removing)}
         title="Delete mapping?"
-        message={removing?.enquiry_type}
+        message={removing ? 'Delete the ' + removing.enquiry_type + ' mapping from this application?' : ''}
         confirmLabel="Delete mapping"
         busy={busy}
         onCancel={() => { if (!busy) setRemoving(null) }}
         onConfirm={async () => {
-          if (await onDelete(removing) && removing.id === editingId) reset()
-          setRemoving(null)
+          if (await onDelete(removing)) {
+            if (removing.id === editingId) reset()
+            setRemoving(null)
+          }
         }}
       />
     </div>

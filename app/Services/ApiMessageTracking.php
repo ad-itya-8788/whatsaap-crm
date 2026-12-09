@@ -93,7 +93,7 @@ class ApiMessageTracking
                 ? ['source' => 'enquiry', 'api_key_id' => $meta['api_key_id'], 'enquiry_id' => $meta['enquiry_id']]
                 : null;
             DB::transaction(function () use ($wamid, $status, $updates, $message, $enquiry): void {
-                $logs = EnquiryApiLog::query()->where(function ($query) use ($wamid, $message, $enquiry): void {
+                $logs = EnquiryApiLog::query()->where('source', '!=', 'integration_test')->where(function ($query) use ($wamid, $message, $enquiry): void {
                     $query->where('whatsapp_message_id', $wamid);
                     if ($message?->id) {
                         $query->orWhere('message_id', $message->id);

@@ -5,6 +5,13 @@ import ConfirmDialog from '../common/ConfirmDialog.jsx'
 import Icon from '../common/Icon.jsx'
 import { useToast } from '../common/ToastProvider.jsx'
 
+function retryDeadline(header, now = Date.now()) {
+  const value = String(header ?? '').trim()
+  if (/^\d+$/.test(value)) return now + Math.max(1, Number(value)) * 1000
+  const date = Date.parse(value)
+  return Number.isFinite(date) ? Math.max(now + 1000, date) : now + 60_000
+}
+
 export default function TeamInvitations({ roles, showForm, onClose }) {
   const toast = useToast()
   const [list, setList] = useState([])
@@ -19,7 +26,10 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
   const [invitationId, setInvitationId] = useState(null)
   const [inviteToken, setInviteToken] = useState('')
   const [inviteEmail, setInviteEmail] = useState('')
-  const [emailQueued, setEmailQueued] = useState(false)
+  const [emailSent, setEmailSent] = useState(false)
+  const [emailError, setEmailError] = useState('')
+  const [retryAt, setRetryAt] = useState(0)
+  const [retrySeconds, setRetrySeconds] = useState(0)
 
   const load = useCallback(async (signal) => {
     setLoading(true)
@@ -45,6 +55,17 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
     return () => controller.abort()
   }, [load])
 
+  useEffect(() => {
+    if (!retryAt) return
+    const tick = () => {
+      const seconds = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
+      setRetrySeconds(seconds)
+      if (!seconds) setRetryAt(0)
+    }
+    const timer = window.setInterval(tick, 1000)
+    return () => window.clearInterval(timer)
+  }, [retryAt])
+
   async function create(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -63,7 +84,8 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
       setInvitationId(data.invitation.id)
       setInviteToken(invitationUrl.pathname.split('/').pop())
       setInviteEmail(data.invitation.email || '')
-      setEmailQueued(false)
+      setEmailSent(false)
+      setEmailError('')
       if (page === 1) void load()
       else setPage(1)
     } catch (requestError) {
@@ -78,19 +100,28 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
     setInvitationId(null)
     setInviteToken('')
     setInviteEmail('')
-    setEmailQueued(false)
+    setEmailSent(false)
+    setEmailError('')
     onClose()
   }
 
   async function sendEmail() {
+    if (emailBusy || emailSent || Date.now() < retryAt) return
     setEmailBusy(true)
-    setError('')
+    setEmailError('')
     try {
       await api.post(`/api/app/invitations/${invitationId}/send-email`, { token: inviteToken })
-      setEmailQueued(true)
-      toast.success(`Invitation email queued for ${inviteEmail}.`)
+      setEmailSent(true)
+      toast.success(`Invitation email sent to ${inviteEmail}.`)
     } catch (requestError) {
-      setError(errorMessage(requestError, 'Unable to send the invitation email.'))
+      if (requestError.response?.status === 429) {
+        const now = Date.now()
+        const deadline = retryDeadline(requestError.response.headers?.['retry-after'], now)
+        setRetryAt(deadline)
+        setRetrySeconds(Math.ceil((deadline - now) / 1000))
+      } else {
+        setEmailError(errorMessage(requestError, 'Unable to send the invitation email.'))
+      }
     } finally {
       setEmailBusy(false)
     }
@@ -129,21 +160,29 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
           <p>One-time links waiting for teammates to join this workspace.</p>
         </div>
       </header>
-      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      {error && !showForm && <div className="alert alert-error" role="alert">{error}</div>}
       {showForm && (
-        <div className="modal-backdrop" onMouseDown={(event) => { if (!busy && event.target === event.currentTarget) close() }}>
+        <div className="modal-backdrop" onMouseDown={(event) => { if (!busy && !emailBusy && event.target === event.currentTarget) close() }}>
           <div className="confirm-dialog member-invite-dialog" role="dialog" aria-modal="true" aria-labelledby="member-invite-title">
             <h2 id="member-invite-title">{url ? 'Invitation created' : 'Invite a team member'}</h2>
             {url ? (
               <div className="team-form">
                 <p>Copy the link before closing. The link can only be shared from this screen.</p>
                 {inviteEmail && <p>Invitation for {inviteEmail}</p>}
+                {emailError && <div className="alert alert-error" role="alert">{emailError}</div>}
+                {inviteEmail && !emailSent && retrySeconds > 0 && (
+                  <div className="team-invite-cooldown">
+                    <Icon name="clock" size={16} />
+                    <span role="status">Email sending is temporarily limited. You can still share the link.</span>
+                    <strong aria-hidden="true">{retrySeconds}s</strong>
+                  </div>
+                )}
                 <input className="input" aria-label="Invitation link" readOnly value={url} onFocus={(event) => event.currentTarget.select()} />
                 <div className="team-actions">
                   <button type="button" className="button button-primary" onClick={copy}>Copy link</button>
                   <a className="button button-secondary" href={`https://wa.me/?text=${encodeURIComponent(`Join our Aayojan AI Ping workspace: ${url}`)}`} target="_blank" rel="noreferrer">Send via WhatsApp</a>
-                  {inviteEmail && <button type="button" className="button button-secondary" disabled={emailBusy || emailQueued} onClick={sendEmail}>
-                    {emailBusy ? 'Queuing email…' : emailQueued ? 'Email queued' : 'Send via email'}
+                  {inviteEmail && <button type="button" className="button button-secondary" disabled={emailBusy || emailSent || retrySeconds > 0} onClick={sendEmail}>
+                    {emailBusy ? 'Sending email…' : emailSent ? 'Email sent' : 'Send via email'}
                   </button>}
                   <button type="button" className="button button-secondary" disabled={emailBusy} onClick={close}>Done</button>
                 </div>

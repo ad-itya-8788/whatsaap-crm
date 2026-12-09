@@ -5,7 +5,6 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Jobs\SendTeamInvitationEmail;
 use App\Mail\TeamInvitationMail;
 use App\Models\AccountInvitation;
 use App\Models\User;
@@ -17,10 +16,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
@@ -107,30 +106,28 @@ class InvitationController extends Controller
 
         $invitationUrl = rtrim((string) config('app.url'), '/').'/join/'.$data['token'];
         try {
-            Bus::dispatch(new SendTeamInvitationEmail(
-                (int) $invitation->id,
-                $invitation->invitee_name,
-                $invitation->email,
-                $actor->name,
-                $invitation->role,
-                $invitationUrl,
-                $invitation->expires_at->format('M j, Y \a\t g:i A'),
+            Mail::to($invitation->email)->sendNow(new TeamInvitationMail(
+                inviteeName: $invitation->invitee_name,
+                inviteeEmail: $invitation->email,
+                inviterName: $actor->name,
+                role: $invitation->role,
+                invitationUrl: $invitationUrl,
+                expiresAt: $invitation->expires_at->format('M j, Y \a\t g:i A'),
             ));
         } catch (Throwable $exception) {
-            Log::error('team.invitation.email_queue_failed', [
+            Log::error('team.invitation.email_send_failed', [
                 'invitation_id' => $invitation->id,
                 'exception_type' => $exception::class,
-                'exception_message' => $exception->getMessage(),
             ]);
 
-            return response()->json(['message' => 'Invitation email could not be queued. Please try again.'], 503);
+            return response()->json(['message' => 'Invitation email could not be sent. Please try again or copy the invitation link.'], 503);
         }
 
-        Log::info('team.invitation.email_queued', [
+        Log::info('team.invitation.email_sent', [
             'invitation_id' => $invitation->id,
         ]);
 
-        return response()->json(['message' => 'Invitation email queued for delivery.'], 202);
+        return response()->json(['message' => 'Invitation email sent.']);
     }
 
     // Selected invitation revoke karta hai.

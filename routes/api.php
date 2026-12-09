@@ -5,6 +5,7 @@
 use App\Http\Controllers\Api\AiController;
 use App\Http\Controllers\Api\ApiKeyController;
 use App\Http\Controllers\Api\ApiKeyIntegrationController;
+use App\Http\Controllers\Api\ApiIntegrationTestController;
 use App\Http\Controllers\Api\ApiMessageReportController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BroadcastController;
@@ -143,8 +144,9 @@ Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
                 Route::patch('/api-keys/{apiKey}/mappings/{mapping}', [ApiKeyIntegrationController::class, 'updateMapping'])->middleware('module:settings.edit')->middleware('role:owner');
                 Route::delete('/api-keys/{apiKey}/mappings/{mapping}', [ApiKeyIntegrationController::class, 'destroyMapping'])->middleware('module:settings.delete')->middleware('role:owner');
                 Route::get('/api-keys/{apiKey}/logs', [ApiKeyIntegrationController::class, 'logs'])->middleware('module:settings')->middleware('role:owner');
-                Route::post('/api-keys/{apiKey}/test', [ApiKeyIntegrationController::class, 'test'])->middleware('throttle:send')->middleware('module:settings.manage')->middleware('role:owner');
+                Route::post('/api-keys/{apiKey}/test', ApiIntegrationTestController::class)->middleware(['throttle:send', 'module:settings.manage', 'role:owner']);
                 Route::patch('/api-keys/{apiKey}', [ApiKeyController::class, 'update'])->middleware('module:settings.edit')->middleware('role:owner');
+                Route::post('/api-keys/{apiKey}/rotate', [ApiKeyController::class, 'rotate'])->middleware(['module:settings.edit', 'role:owner', 'throttle:6,1']);
                 Route::delete('/api-keys/{apiKey}', [ApiKeyController::class, 'destroy'])->middleware('module:settings.delete')->middleware('role:owner');
                 Route::post('/ai/config', [AiController::class, 'saveConfig'])->middleware('module:ai_agents.edit')->middleware('role:owner');
                 Route::delete('/ai/config', [AiController::class, 'deleteConfig'])->middleware('module:ai_agents.delete')->middleware('role:owner');

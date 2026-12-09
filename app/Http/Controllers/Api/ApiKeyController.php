@@ -68,6 +68,26 @@ class ApiKeyController extends Controller
         }
     }
 
+    // Mappings aur permissions rakh kar application ke liye nayi key issue karta hai.
+    public function rotate(ApiKey $apiKey): JsonResponse
+    {
+        $token = 'wacrm_live_'.bin2hex(random_bytes(32));
+        $rotated = ApiKey::query()->whereKey($apiKey->id)
+            ->where('key_hash', $apiKey->key_hash)
+            ->where('is_active', true)->whereNull('revoked_at')
+            ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->update([
+                'key_hash' => hash('sha256', $token),
+                'key_prefix' => substr($token, 0, 23),
+                'last_used_at' => null,
+            ]);
+
+        abort_unless($rotated, 409, 'This key has changed or is inactive. Refresh the page and try again.');
+
+        return response()->json(['data' => $apiKey->refresh(), 'token' => $token])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
     // Selected API key revoke karta hai.
     public function destroy(ApiKey $apiKey): JsonResponse
     {

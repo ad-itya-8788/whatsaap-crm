@@ -16,6 +16,7 @@ const workspaceRoutes = {
   '/reports': 'ReportsPage',
   '/team': 'TeamPage',
   '/settings': 'SettingsPage',
+  '/settings/api-integration': 'ApiIntegrationPage',
 }
 
 export function configurePageComponentPrefetcher(prefetcher) {

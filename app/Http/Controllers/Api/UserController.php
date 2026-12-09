@@ -5,14 +5,18 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Mail\TeamMemberWelcomeMail;
 use App\Models\User;
 use App\Models\Role;
 use App\Support\AccountContext;
+use App\Support\BackendExceptionLog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password as PasswordRule;
@@ -91,7 +95,24 @@ class UserController extends Controller
             'is_active' => true,
         ]);
 
-        return response()->json($user, 201);
+        $emailSent = false;
+        if (config('mail.default') !== 'log') {
+            try {
+                $token = Password::broker()->createToken($user);
+                $base = rtrim((string) config('app.url'), '/');
+                if (app()->isLocal() && in_array($request->getHost(), ['localhost', '127.0.0.1', '::1'], true)) {
+                    $base = $request->root();
+                }
+                $setupUrl = $base.route('password.reset', ['token' => $token, 'email' => $user->email], absolute: false);
+                Mail::to($user->email)->sendNow(new TeamMemberWelcomeMail($user->name, $setupUrl));
+                $emailSent = true;
+            } catch (\Throwable $error) {
+                BackendExceptionLog::write($error, __METHOD__);
+            }
+        }
+
+        return response()->json($user->toArray() + ['welcome_email_sent' => $emailSent], 201)
+            ->header('Cache-Control', 'private, no-store');
     }
 
     // Selected member ki details aur role update karta hai.

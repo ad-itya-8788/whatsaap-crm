@@ -354,6 +354,35 @@ class PublicApiController extends Controller
         return response()->json(['data' => $mappings])->header('Cache-Control', 'private, no-store');
     }
 
+    // Workspace ke approved templates aur unke parameters deta hai.
+    public function templates(): JsonResponse
+    {
+        $templates = MessageTemplate::query()->approved()->orderBy('name')->orderBy('id')
+            ->get();
+
+        return response()->json([
+            'data' => $templates->map(fn (MessageTemplate $template) => $template->only([
+                'id', 'name', 'language', 'body_text', 'header_type', 'header_content', 'footer_text', 'buttons',
+                'header_media_stored',
+            ]) + ['required_variables' => EnquiryTemplateMapping::requiredVariables($template)]),
+            'meta' => ['page' => 1, 'last_page' => 1, 'total' => $templates->count()],
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    // Isi API application se bheje gaye message ka latest provider status deta hai.
+    public function messageStatus(Request $request): JsonResponse
+    {
+        $data = $request->validate(['message_id' => ['required', 'integer', 'min:1']]);
+        $message = $this->key($request)->enquiryLogs()->where('message_id', $data['message_id'])
+            ->where('source', '!=', 'integration_test')->latest('id')->first();
+
+        if (! $message) {
+            return response()->json(['error' => ['code' => 'message_not_found', 'message' => 'Message not found for this API application.']], 404);
+        }
+
+        return $this->data($message->only(['message_id', 'whatsapp_message_id', 'status', 'status_at', 'error_code']));
+    }
+
     // Incoming enquiry ko configured template se process karta hai.
     public function storeEnquiry(Request $request, EnquiryMessagingService $enquiries): JsonResponse
     {

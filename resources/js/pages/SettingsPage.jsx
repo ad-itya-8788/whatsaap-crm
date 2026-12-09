@@ -701,7 +701,8 @@ export default function SettingsPage() {
           {tab === 'profile' && <ProfilePanel />}
           {tab === 'security' && <SecurityPanel />}
           {tab === 'inbox' && <InboxPanel />}
-          {tab === 'api' && <ApiKeysPanel canManage={canManage} />}
+          {tab === 'api' && <ApiKeysPanel canManage={canManage} canTest={hasPermission(user, 'settings', 'manage')}
+            canEditMedia={hasPermission(user, 'templates', 'edit')} canRotateKey={hasPermission(user, 'settings', 'edit')} />}
           {tab === 'appearance' && (
             <div className="settings-layout">
               <section className="card appearance-card">

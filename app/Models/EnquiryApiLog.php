@@ -17,7 +17,7 @@ class EnquiryApiLog extends Model
         'api_key_id', 'application_name', 'enquiry_id', 'enquiry_type', 'phone',
         'template_name', 'status', 'message_id', 'whatsapp_message_id', 'error_reason',
         'source', 'recipient_name', 'error_code', 'status_at', 'broadcast_recipient_id',
-        'request_method', 'request_endpoint', 'http_status',
+        'request_method', 'request_endpoint', 'http_status', 'duration_ms',
     ];
 
     protected $casts = [
