@@ -17,6 +17,13 @@ return [
 
     'name' => env('APP_NAME', 'Aayojan AI Ping'),
 
+    // Platform Super Admin used by SuperAdminSeeder (read via config so it works with config:cache).
+    'super_admin' => [
+        'name' => env('SUPER_ADMIN_NAME', 'Super Admin'),
+        'email' => env('SUPER_ADMIN_EMAIL'),
+        'password' => env('SUPER_ADMIN_PASSWORD'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

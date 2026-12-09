@@ -21,9 +21,9 @@ class SuperAdminSeeder extends Seeder
                 ],
             );
 
-            $email = strtolower(trim((string) env('SUPER_ADMIN_EMAIL')));
-            $password = (string) env('SUPER_ADMIN_PASSWORD');
-            $name = trim((string) env('SUPER_ADMIN_NAME', 'Super Admin')) ?: 'Super Admin';
+            $email = strtolower(trim((string) config('app.super_admin.email')));
+            $password = (string) config('app.super_admin.password');
+            $name = trim((string) config('app.super_admin.name', 'Super Admin')) ?: 'Super Admin';
 
             if ($email === '' || $password === '') {
                 $this->command?->warn('Set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD to bootstrap Super Admin.');
@@ -40,19 +40,23 @@ class SuperAdminSeeder extends Seeder
                 return;
             }
 
-            if (! filter_var($email, FILTER_VALIDATE_EMAIL) || $this->isWeakPassword($password)) {
-                throw new \RuntimeException('Provide a valid Super Admin email and a strong password of at least 12 characters.');
+            if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                throw new \RuntimeException("SUPER_ADMIN_EMAIL \"{$email}\" is not a valid email address.");
             }
 
-            User::create([
+            if ($this->isWeakPassword($password)) {
+                throw new \RuntimeException('SUPER_ADMIN_PASSWORD is too weak: use at least 12 characters with an uppercase letter, a lowercase letter, a number and a symbol.');
+            }
+
+            $user = new User([
                 'name' => $name,
                 'email' => $email,
                 'password' => Hash::make($password),
                 'role_id' => $role->id,
                 'owner_id' => null,
-                'email_verified_at' => now(),
                 'is_active' => true,
             ]);
+            $user->forceFill(['email_verified_at' => now()])->save();
 
             $this->command?->info("Super Admin created: {$email}");
         } catch (\Throwable $unexpectedError) {
