@@ -95,6 +95,7 @@ export default function TemplatePreviewModal({
   onEdit,
   onDelete,
   actionError,
+  detailsLoading,
   onUploadPreview,
   onSaveHeaderMedia,
 }) {
@@ -189,6 +190,7 @@ export default function TemplatePreviewModal({
 
         <div className="template-preview-modal-body">
           {actionError && <p className="alert alert-error" role="alert">{actionError}</p>}
+          {detailsLoading && <p role="status">Loading full template details?</p>}
           <div className="template-preview-modal-visual">
             <TemplatePreview
               template={template}
@@ -226,7 +228,7 @@ export default function TemplatePreviewModal({
               <span className="template-detail-value">{headerDetail}</span>
             </div>
             {approved && mediaType && permissions.update && (
-              <HeaderMediaForm key={template.id} template={template} type={mediaType} onSave={onSaveHeaderMedia} disabled={isBusy} />
+              <HeaderMediaForm key={template.id} template={template} type={mediaType} onSave={onSaveHeaderMedia} disabled={isBusy || detailsLoading} />
             )}
             {!approved && headerType === 'IMAGE' && permissions.update && (
               <div className="template-detail-row">
@@ -240,7 +242,7 @@ export default function TemplatePreviewModal({
                     className="input"
                     type="file"
                     accept="image/jpeg,image/png"
-                    disabled={busy === `preview-${template.id}`}
+                    disabled={isBusy || detailsLoading}
                     onChange={(event) => {
                       const file = event.target.files?.[0]
                       event.target.value = ''
@@ -322,7 +324,7 @@ export default function TemplatePreviewModal({
                 type="button"
                 className={`button button-sm button-secondary${busy === `submit-${template.id}` ? ' button-loading' : ''}`}
                 onClick={() => onSubmit(template)}
-                disabled={busy === `submit-${template.id}`}
+                disabled={isBusy}
               >
                 {busy === `submit-${template.id}` ? 'Submitting...' : 'Submit to Meta'}
               </button>}
@@ -336,7 +338,7 @@ export default function TemplatePreviewModal({
               type="button"
               className={`button button-sm button-ghost is-danger${busy === `delete-${template.id}` ? ' button-loading' : ''}`}
               onClick={() => onDelete(template)}
-              disabled={busy === `delete-${template.id}`}
+              disabled={isBusy}
             >
               <Icon name="trash" size={14} /> {busy === `delete-${template.id}` ? 'Deleting...' : 'Delete'}
             </button>

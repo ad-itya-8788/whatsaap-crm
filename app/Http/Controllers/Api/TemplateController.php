@@ -65,17 +65,7 @@ class TemplateController extends Controller
                 $query->approved();
             }
             if (! $request->filled('per_page')) {
-                if (($input['view'] ?? null) === 'card') {
-                $query->select([
-                    'id', 'name', 'category', 'language', 'status', 'meta_template_id', 'rejection_reason',
-                    'quality_score', 'submission_error', 'updated_at', 'last_synced_at', 'header_type',
-                    'header_content', 'header_media_url', 'header_preview_path', 'header_media_type',
-                    'header_media_filename', 'header_media_mime', 'header_media_version', 'footer_text',
-                    'buttons', 'sample_values',
-                ])->selectRaw('SUBSTR(body_text, 1, 512) AS body_text');
-            }
-
-            return response()->json($query->latest('updated_at')->orderByDesc('id')->get());
+                return response()->json($query->latest('updated_at')->orderByDesc('id')->get());
             }
 
             $input = $request->validate([
@@ -117,6 +107,16 @@ class TemplateController extends Controller
                     'REJECTED' => self::REJECTED_STATUSES,
                     default => [$status],
                 });
+            }
+
+            if (($input['view'] ?? null) === 'card') {
+                $query->select([
+                    'id', 'name', 'category', 'language', 'status', 'meta_template_id', 'rejection_reason',
+                    'quality_score', 'submission_error', 'updated_at', 'last_synced_at', 'header_type',
+                    'header_content', 'header_media_url', 'header_preview_path', 'header_media_type',
+                    'header_media_filename', 'header_media_mime', 'header_media_version', 'footer_text',
+                    'buttons', 'sample_values',
+                ])->selectRaw('SUBSTR(body_text, 1, 512) AS body_text, 1 AS card_preview');
             }
 
             return response()->json($query->latest('updated_at')->orderByDesc('id')

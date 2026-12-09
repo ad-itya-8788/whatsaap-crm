@@ -504,7 +504,10 @@ foreach ($items as $item) {
 $individual = count(DB::getQueryLog());
 DB::flushQueryLog();
 check($lifecycle->syncRemoteItems($senderA, $items) === 120, 'Bulk sync lost template variants.');
-$bulk = count(DB::getQueryLog());
+$bulkQueries = DB::getQueryLog();
+$bulk = count($bulkQueries);
+check(collect($bulkQueries)->every(fn (array $entry) => str_starts_with(strtolower($entry['query']), 'select')),
+    'Sync rewrote templates with unchanged content.');
 DB::disableQueryLog();
 check($bulk <= 2 && $individual > $bulk, 'Bulk sync generated unnecessary SQL statements.');
 $paginated = $visit($a, 'GET', '/api/app/whatsapp/templates?per_page=1&search=performance_variant');
@@ -533,7 +536,7 @@ $contacts = $visit($a, 'GET', '/api/app/contacts?per_page=1');
 check($contacts->getStatusCode() === 200, 'Contact list could not use the workspace-safe conversation join: '.$contacts->getContent());
 
 echo "Template variant, pagination, contact join and independent realtime watermark checks passed.\n";
-echo "Measured template synchronization for 120 fixtures: {$individual} individual SQL statements, {$bulk} batched statements.\n";
+echo "Measured template synchronization for 120 fixtures: {$individual} individual SQL statements, {$bulk} batched reads, 0 writes for unchanged templates.\n";
 
 
 AccountContext::setOwnerId($a->id);

@@ -140,11 +140,9 @@ Route::middleware(['auth', 'active', 'account'])->group(function () {
         Route::inertia('/templates', 'TemplatesPage')->middleware('module:templates');
         Route::inertia('/templates/create', 'TemplatesPage', [
             'templateEditor' => 'create',
-            'templateLanguages' => \App\Services\TemplateApprovalPayload::languages(),
         ])->middleware('module:templates.create');
         Route::get('/templates/{templateId}/edit', fn (string $templateId) => Inertia::render('TemplatesPage', [
             'templateId' => $templateId,
-            'templateLanguages' => \App\Services\TemplateApprovalPayload::languages(),
         ]))->middleware('module:templates.edit');
         Route::inertia('/workspace', 'WorkspacePage')->middleware('module:workspace');
         Route::inertia('/reports', 'ReportsPage')->middleware('module:reports');

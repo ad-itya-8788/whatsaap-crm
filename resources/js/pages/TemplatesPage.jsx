@@ -1,17 +1,18 @@
 import { hasPermission } from '../lib/moduleAccess.js'
 import { useAuth } from '../context/AuthContext.jsx'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { router, usePage } from '@inertiajs/react'
 import { usePageLocation } from '../lib/navigation.js'
-import api, { getCachedApiResponse, invalidateApiCache } from '../api/client.js'
+import api, { getCachedApiResponse } from '../api/client.js'
 import PageHeader from '../components/common/PageHeader.jsx'
 import Icon from '../components/common/Icon.jsx'
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx'
 import { createIdempotencyKey, errorMessage, extractList, placeholders, relativeTime } from '../lib/utils.js'
 import TemplateCard from '../components/templates/TemplateCard.jsx'
 import TemplatePreview from '../components/templates/TemplatePreview.jsx'
-import TemplatePreviewModal from '../components/templates/TemplatePreviewModal.jsx'
 import { templateButtonParameterLabel, templateButtons, templateMediaAccept, templateMediaType } from '../lib/whatsappPayloads.js'
+
+const TemplatePreviewModal = lazy(() => import('../components/templates/TemplatePreviewModal.jsx'))
 
 function visitTemplates(href, options) {
   router.visit(href, options)
@@ -118,7 +119,7 @@ function formFromTemplate(template) {
     header_type: headerType,
     header_text: template.header_content || '',
     header_file: null,
-    header_handle: template.header_handle || '',
+    header_handle: /^[0-9]+::\S{8,}$/.test(template.header_handle || '') ? template.header_handle : '',
     storedPreview: template.header_preview_url || template.header_media_preview_url || template.header_media_url || '',
     footer_text: template.footer_text || '',
     buttons,
@@ -149,6 +150,7 @@ export default function TemplatesPage() {
   const [contactsState, setContactsState] = useState('idle')
   const [contactsAttempt, setContactsAttempt] = useState(0)
   const [revisionSource, setRevisionSource] = useState(null)
+  const [editorSource, setEditorSource] = useState(null)
   const [facets, setFacets] = useState({})
   const [nextTemplateCursor, setNextTemplateCursor] = useState(null)
   const [loadingMoreTemplates, setLoadingMoreTemplates] = useState(false)
@@ -176,6 +178,9 @@ export default function TemplatesPage() {
   const [sendButtonParams, setSendButtonParams] = useState({})
   const [headerPreviewUrl, setHeaderPreviewUrl] = useState('')
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const panelRequest = useRef(null)
+  const mediaUploadRequest = useRef(null)
+  const [panelLoading, setPanelLoading] = useState('')
   const [previewTarget, setPreviewTarget] = useState(null)
   const sendAttempt = useRef(null)
   const [loadedEditorRoute, setLoadedEditorRoute] = useState('')
@@ -187,7 +192,7 @@ export default function TemplatesPage() {
     const controller = new AbortController()
     templateRequest.current = controller
     const params = {
-      per_page: 30, cursor: cursor || undefined, search: query || undefined,
+      per_page: 30, view: 'card', cursor: cursor || undefined, search: query || undefined,
       category: categoryFilter || undefined, language: languageFilter || undefined, status: statusFilter || undefined,
     }
     const cached = !cursor && !force && getCachedApiResponse('/api/app/whatsapp/templates', { params })
@@ -297,6 +302,7 @@ export default function TemplatesPage() {
       return
     }
     setRevisionSource(null)
+    setEditorSource(null)
 
     const sourceId = templateId || revisionId
     if (!sourceId) {
@@ -314,7 +320,7 @@ export default function TemplatesPage() {
     setLoading(true)
     setError('')
     api.get(`/api/app/whatsapp/templates/${encodeURIComponent(sourceId)}`, {
-      signal: controller.signal, cache: false, params: revisionId && !templateId ? { revision: true } : undefined,
+      signal: controller.signal, params: revisionId && !templateId ? { revision: true } : undefined,
     }).then(({ data: template }) => {
       if (controller.signal.aborted) return
       if (templateId && !canEditDraft(template)) {
@@ -326,12 +332,12 @@ export default function TemplatesPage() {
       if (revisionId && !templateId) setRevisionSource(template)
       setForm(revisionId && !templateId ? { ...formFromTemplate(template), name: template.revision_name } : formFromTemplate(template))
       setEditingId(templateId ? template.id : null)
+      if (templateId) setEditorSource(template)
       setSendTarget(null)
       setNotice('')
     }).catch((failure) => {
       if (controller.signal.aborted) return
       setError(errorMessage(failure, 'Unable to load this template.'))
-
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [editorRoute, isEditor, revisionId, templateId])
@@ -347,7 +353,69 @@ export default function TemplatesPage() {
     return () => URL.revokeObjectURL(url)
   }, [form.header_file, form.header_type])
 
-  const run = async (key, action, successMessage) => {
+  useEffect(() => () => panelRequest.current?.abort(), [isEditor])
+
+  useEffect(() => {
+    setBusy((current) => current === 'header-media' ? '' : current)
+    return () => {
+      if (!mediaUploadRequest.current) return
+      mediaUploadRequest.current.abort()
+      mediaUploadRequest.current = null
+      actionPending.current = false
+    }
+  }, [editorRoute, isEditor])
+
+
+  function replaceTemplate(next, previous = null) {
+    if (!next?.id && !previous?.id) return
+    const id = next?.id ?? previous.id
+    if (templateRequest.current) {
+      templateRequest.current.abort()
+      templateRequest.current = null
+      setLoading(false)
+      setLoadingMoreTemplates(false)
+    }
+    const matches = (item, withStatus = true) => {
+      if (!item) return false
+      const term = query.toLowerCase()
+      const status = templateStatus(item)
+      const statusMatches = !statusFilter || statusFilter === status
+        || (statusFilter === 'PENDING' && isPendingStatus(status))
+        || (statusFilter === 'REJECTED' && isRejectedStatus(status))
+      return (!withStatus || statusMatches)
+        && (!categoryFilter || item.category === categoryFilter)
+        && (!languageFilter || item.language === languageFilter)
+        && (!term || String(item.name).toLowerCase().includes(term) || String(item.body_text || '').toLowerCase().includes(term))
+    }
+    setTemplates((current) => {
+      const existing = current.find((item) => item.id === id)
+      if (!existing && (previous || !matches(next))) return current
+      const remaining = current.filter((item) => item.id !== id)
+      return matches(next) ? [next, ...remaining] : remaining
+    })
+    setPreviewTarget((current) => current?.id === id ? next : current)
+    setSendTarget((current) => current?.id === id ? next : current)
+    setFacets((current) => {
+      const adjust = (counts, before, after) => {
+        if (!counts) return counts
+        const nextCounts = { ...counts }
+        for (const [item, delta] of [[before, -1], [after, 1]]) {
+          if (!item) continue
+          const status = templateStatus(item)
+          const group = status === 'APPROVED' ? 'approved' : isPendingStatus(status) ? 'pending' : isRejectedStatus(status) ? 'rejected' : null
+          nextCounts.total = Math.max(0, (nextCounts.total || 0) + delta)
+          if (group) nextCounts[group] = Math.max(0, (nextCounts[group] || 0) + delta)
+        }
+        return nextCounts
+      }
+      return { ...current,
+        summary: adjust(current.summary, previous, next),
+        tabs: adjust(current.tabs, matches(previous, false) ? previous : null, matches(next, false) ? next : null),
+      }
+    })
+  }
+
+  const run = async (key, action, successMessage, onSuccess) => {
     if (actionPending.current) return false
     actionPending.current = true
     setBusy(key)
@@ -356,14 +424,19 @@ export default function TemplatesPage() {
     setNotice('')
     try {
       const result = await action()
+      onSuccess?.(result?.data)
       if (key.startsWith('submit-') && result?.data?.status === 'REJECTED') {
         const message = result.data.rejection_reason || 'Meta rejected the template.'
         setError(message)
-        await load({ force: true })
         return false
       }
-      setNotice(successMessage)
-      if (!key.startsWith('send-')) await load({ force: true })
+      if (key.startsWith('send-') && result?.data?.status === 'failed') {
+        sendAttempt.current = null
+        setError(result.data.error_details || 'The template was not sent. Check the failed message in Inbox before retrying.')
+        return false
+      }
+      setNotice(typeof successMessage === 'function' ? successMessage(result?.data) : successMessage)
+      if (key === 'sync') await load({ force: true })
       return true
     } catch (requestError) {
       setFieldErrors(requestError.response?.data?.errors || {})
@@ -403,7 +476,10 @@ export default function TemplatesPage() {
 
   const activePreview = useMemo(() => {
     if (!previewTarget) return null
-    return templates.find((item) => String(item.id) === String(previewTarget.id)) || previewTarget
+    const row = templates.find((item) => item.id === previewTarget.id)
+    if (!row || previewTarget.card_preview) return row || previewTarget
+    return { ...previewTarget, status: row.status, approval_status: row.approval_status,
+      meta_template_id: row.meta_template_id, rejection_reason: row.rejection_reason, quality_score: row.quality_score }
   }, [previewTarget, templates])
   const sendMediaType = templateMediaType(sendTarget)
   const hasSendHeaderText = String(sendTarget?.header_type).toUpperCase() === 'TEXT' && placeholders(sendTarget?.header_content).length > 0
@@ -471,21 +547,62 @@ export default function TemplatesPage() {
     })
   }
 
+  const openNewTemplate = () => {
+    closePreview()
+    setSendTarget(null)
+    router.push({
+      url: '/templates/create',
+      component: 'TemplatesPage',
+      props: (current) => ({ ...current, templateId: null, templateEditor: 'create', errors: {} }),
+      preserveState: true,
+    })
+  }
+
   const openEdit = (template) => {
-    setPreviewTarget(null)
+    closePreview()
     visitTemplates(`/templates/${encodeURIComponent(template.id)}/edit`)
   }
 
   const createRevision = (template) => {
     if (!permissions.create) return
-    setPreviewTarget(null)
+    closePreview()
     visitTemplates(`/templates/create?revision=${encodeURIComponent(template.id)}`)
+  }
+
+  const closePreview = () => {
+    panelRequest.current?.abort()
+    setPanelLoading('')
+    setPreviewTarget(null)
+  }
+
+  async function loadPanelTemplate(template, panel, onReady) {
+    panelRequest.current?.abort()
+    if (!template.card_preview) {
+      setPanelLoading('')
+      onReady(template)
+      return
+    }
+    const controller = new AbortController()
+    panelRequest.current = controller
+    setPanelLoading(panel)
+    try {
+      const { data } = await api.get(`/api/app/whatsapp/templates/${encodeURIComponent(template.id)}`, { signal: controller.signal })
+      if (!controller.signal.aborted) onReady(data)
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(templateActionError(failure, 'Unable to load this template. Please try again.'))
+    } finally {
+      if (panelRequest.current === controller) {
+        panelRequest.current = null
+        setPanelLoading('')
+      }
+    }
   }
 
   const openPreview = (template) => {
     setPreviewTarget(template)
     setError('')
     setNotice('')
+    void loadPanelTemplate(template, 'preview', setPreviewTarget)
   }
 
   const clearFilters = () => {
@@ -527,6 +644,7 @@ export default function TemplatesPage() {
         ? api.patch(`/api/app/whatsapp/templates/${editingId}`, payload)
         : api.post('/api/app/whatsapp/templates', payload),
       isEditing ? 'Template updated.' : 'Template created. Submit it to Meta for review.',
+      (template) => replaceTemplate(template, isEditing ? editorSource : null),
     )
     if (done) {
       setForm(blankForm())
@@ -540,6 +658,8 @@ export default function TemplatesPage() {
     event.target.value = ''
     if (!file || !canManage || actionPending.current) return
 
+    const controller = new AbortController()
+    mediaUploadRequest.current = controller
     const type = form.header_type
     const payload = new FormData()
     payload.append('type', type)
@@ -549,14 +669,20 @@ export default function TemplatesPage() {
     setError('')
     setNotice('')
     try {
-      const { data } = await api.post('/api/app/whatsapp/templates/media', payload)
+      const { data } = await api.post('/api/app/whatsapp/templates/media', payload, {
+        signal: controller.signal, timeout: 100000,
+      })
+      if (controller.signal.aborted) return
       setForm((current) => current.header_type === type ? { ...current, header_file: file, header_handle: data.handle } : current)
       setNotice('Header media uploaded to Meta.')
     } catch (requestError) {
-      setError(templateActionError(requestError, 'Unable to upload template media.'))
+      if (!controller.signal.aborted) setError(templateActionError(requestError, 'Unable to upload template media.'))
     } finally {
-      actionPending.current = false
-      setBusy('')
+      if (mediaUploadRequest.current === controller) {
+        mediaUploadRequest.current = null
+        actionPending.current = false
+        setBusy('')
+      }
     }
   }
 
@@ -572,14 +698,13 @@ export default function TemplatesPage() {
       `preview-${template.id}`,
       () => api.post(`/api/app/whatsapp/templates/${template.id}/preview`, payload),
       'Template preview image saved.',
+      (saved) => replaceTemplate(saved, template),
     )
   }
 
   const saveHeaderMedia = async (template, payload) => {
     const { data } = await api.post(`/api/app/whatsapp/templates/${template.id}/header-media`, payload)
-    invalidateApiCache('/api/app/whatsapp/templates/*')
-    setTemplates((current) => current.map((item) => item.id === template.id ? data : item))
-    setSendTarget((current) => current?.id === template.id ? data : current)
+    replaceTemplate(data, template)
   }
 
   const submitTemplate = (template) => {
@@ -588,6 +713,7 @@ export default function TemplatesPage() {
       `submit-${template.id}`,
       () => api.post(`/api/app/whatsapp/templates/${template.id}/submit`),
       `Template "${template.name}" submitted to Meta.`,
+      (submitted) => replaceTemplate(submitted, template),
     )
   }
 
@@ -595,7 +721,7 @@ export default function TemplatesPage() {
     if (!permissions.delete) return
     setError('')
     setNotice('')
-    setPreviewTarget(null)
+    closePreview()
     setDeleteTarget(template)
   }
 
@@ -609,11 +735,17 @@ export default function TemplatesPage() {
         setEditingId(null)
         visitTemplates('/templates')
       }
-    }, 'Template deleted.')
+    }, 'Template deleted.', () => replaceTemplate(null, template))
     if (done) setDeleteTarget(null)
   }
 
   const openSend = (template) => {
+    setError('')
+    setNotice('')
+    void loadPanelTemplate(template, 'send', openSendForm)
+  }
+
+  function openSendForm(template) {
     const initial = Object.fromEntries(variableRows(template.body_text, template.sample_values || {})
       .map(({ key, value }) => [key, value]))
     setPreviewTarget(null)
@@ -687,7 +819,8 @@ export default function TemplatesPage() {
     const done = await run(
       `send-${sendTarget.id}`,
       () => api.post(`/api/app/whatsapp/templates/${sendTarget.id}/send`, sendPayload),
-      'Template queued.',
+      (message) => ['queued', 'sending'].includes(message?.status) ? 'Template queued. Track delivery in Inbox.'
+        : 'Template send status is available in Inbox.',
     )
     if (done) {
       sendAttempt.current = null
@@ -718,14 +851,15 @@ export default function TemplatesPage() {
             >
               <Icon name="sync" size={16} /> {busy === 'sync' ? 'Syncing...' : 'Sync from Meta'}
             </button>}
-            {permissions.create && <a href="/templates/create" className="button button-primary">
+            {permissions.create && <button type="button" className="button button-primary" onClick={openNewTemplate}>
               <Icon name="plus" size={16} /> New Template
-            </a>}
+            </button>}
           </>
         )}
       />
       {error && <div ref={editorErrorRef} className="alert alert-error" role="alert" tabIndex={-1}>{error}</div>}
-      {notice && <div className="alert alert-success">{notice}</div>}
+      {notice && <div className="alert alert-success" role="status">{notice}</div>}
+      {panelLoading === 'send' && <div className="alert" role="status">Loading template for sending?</div>}
 
       {!isEditor && (
         <div className="template-summary" aria-label="Template summary">
@@ -841,27 +975,30 @@ export default function TemplatesPage() {
         )}
 
         {!isEditor && activePreview && (
-          <TemplatePreviewModal
-            template={activePreview}
-            statusLabel={statuses[templateStatus(activePreview)] || templateStatus(activePreview)}
-            statusTone={statusTone(templateStatus(activePreview))}
-            permissions={permissions}
-            busy={busy}
-            templates={templates}
-            activeId={activePreview.id}
-            onSelect={setPreviewTarget}
-            businessName={branding?.name || 'Aayojan AI Ping'}
-            businessLogo={branding?.icon || branding?.logo || ''}
-            onClose={() => setPreviewTarget(null)}
-            onSend={openSend}
-            onRevision={createRevision}
-            onSubmit={submitTemplate}
-            onEdit={openEdit}
-            onDelete={deleteTemplate}
-            actionError={error}
-            onUploadPreview={uploadPreview}
-            onSaveHeaderMedia={saveHeaderMedia}
-          />
+          <Suspense fallback={<div className="loading-state loading-state--compact" role="status">Opening preview?</div>}>
+            <TemplatePreviewModal
+              template={activePreview}
+              statusLabel={statuses[templateStatus(activePreview)] || templateStatus(activePreview)}
+              statusTone={statusTone(templateStatus(activePreview))}
+              permissions={permissions}
+              busy={busy}
+              templates={templates}
+              activeId={activePreview.id}
+              onSelect={openPreview}
+              businessName={branding?.name || 'Aayojan AI Ping'}
+              businessLogo={branding?.icon || branding?.logo || ''}
+              onClose={closePreview}
+              onSend={openSend}
+              onRevision={createRevision}
+              onSubmit={submitTemplate}
+              onEdit={openEdit}
+              onDelete={deleteTemplate}
+              detailsLoading={panelLoading === 'preview'}
+              actionError={error}
+              onUploadPreview={uploadPreview}
+              onSaveHeaderMedia={saveHeaderMedia}
+            />
+          </Suspense>
         )}
 
         {editorReady && (
@@ -1106,7 +1243,7 @@ export default function TemplatesPage() {
           </section>
           )}
 
-          {sendTarget && (
+          {!isEditor && sendTarget && (
             <section className="card send-panel">
               <header className="panel-header">
                 <h2>Send “{sendTarget.name}”</h2>
@@ -1188,7 +1325,10 @@ export default function TemplatesPage() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete message template?"
-        message={deleteTarget ? `“${deleteTarget.name}” will be removed from Aayojan AI Ping. This does not delete it from Meta.` : ''}
+        message={deleteTarget && <>
+          {deleteTarget.name} will be removed from the template library.
+          {error && <span className="alert alert-error" role="alert">{error}</span>}
+        </>}
         confirmLabel="Delete template"
         busy={busy.startsWith('delete-')}
         onConfirm={confirmDelete}

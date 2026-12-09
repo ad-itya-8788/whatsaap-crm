@@ -100,7 +100,7 @@ export default function TemplateCard({
               )}
               {!remoteManaged && (
                 <>
-                  {permissions.manage && <button type="button" role="menuitem" disabled={busy === `submit-${template.id}`} onClick={() => act(() => onSubmit(template))}>
+                  {permissions.manage && <button type="button" role="menuitem" disabled={isBusy} onClick={() => act(() => onSubmit(template))}>
                     <Icon name="send" size={14} /> Submit to Meta
                   </button>}
                   {permissions.update && <button type="button" role="menuitem" disabled={isBusy} onClick={() => act(() => onEdit(template))}>
@@ -113,7 +113,7 @@ export default function TemplateCard({
                   type="button"
                   role="menuitem"
                   className="is-danger"
-                  disabled={busy === `delete-${template.id}`}
+                  disabled={isBusy}
                   onClick={() => act(() => onDelete(template))}
                 >
                   <Icon name="trash" size={14} /> Delete

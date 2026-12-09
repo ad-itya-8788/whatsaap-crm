@@ -107,6 +107,9 @@ $templatePageHeaders = [
     'HTTP_X_INERTIA_VERSION' => app(App\Http\Middleware\HandleInertiaRequests::class)
         ->version(Illuminate\Http\Request::create('/templates/create')) ?? '',
 ];
+$libraryPage = $visit($a, 'GET', '/templates', [], $templatePageHeaders);
+check($libraryPage->getStatusCode() === 200 && in_array('hi', $json($libraryPage)['props']['templateLanguages'] ?? [], true),
+    'The template library did not receive the editor languages for client-side creation.');
 $newEditor = $visit($a, 'GET', '/templates/create', [], $templatePageHeaders);
 check($newEditor->getStatusCode() === 200 && $json($newEditor)['component'] === 'TemplatesPage'
     && $json($newEditor)['props']['templateEditor'] === 'create'
@@ -199,6 +202,54 @@ check($sendComponents[0]['parameters'] === [['type' => 'text', 'text' => 'North'
         ['type' => 'text', 'text' => 'Aditi', 'parameter_name' => 'customer'],
         ['type' => 'text', 'text' => '15% off', 'parameter_name' => 'offer'],
     ] && $sendComponents[2]['index'] === '2' && $sendComponents[3]['index'] === '4', 'Approved send components lost parameter names or positions.');
+
+$lifecycle->syncFromWebhook($senderA, 'message_template_status_update', [
+    'event' => 'APPROVED', 'message_template_id' => $synced->meta_template_id,
+    'message_template_name' => $synced->name, 'message_template_language' => $synced->language,
+]);
+$contact = App\Models\Contact::forOwner($a->id)->firstOrFail();
+$sendPath = "{$path}/{$id}/send";
+$sendData = ['contact_id' => $contact->id, 'variables' => $broadcastParams, 'header_text' => 'North',
+    'button_params' => [2 => 'abc', 4 => 'SAVE15'], 'idempotency_key' => 'template-library-smoke-send'];
+$metaSend = null;
+Http::fake(function (Request $request) use (&$metaSend) {
+    if (str_contains($request->url(), '/100001/messages')) {
+        $metaSend = $request->data();
+        return Http::response(['messages' => [['id' => 'wamid.template-library-smoke', 'message_status' => 'accepted']]]);
+    }
+    return null;
+});
+$invalidParameters = $visit($a, 'POST', $sendPath, ['variables' => [], 'idempotency_key' => 'missing-template-parameters'] + $sendData);
+check($invalidParameters->getStatusCode() === 422 && str_contains($json($invalidParameters)['message'], 'variable'),
+    'Missing send parameters were queued instead of returning a useful error.');
+$queued = $visit($a, 'POST', $sendPath, $sendData);
+check($queued->getStatusCode() === 202 && $json($queued)['status'] === 'queued', 'Library send did not queue the approved message: '.$queued->getContent());
+$repeat = $visit($a, 'POST', $sendPath, $sendData);
+check($json($repeat)['id'] === $json($queued)['id'] && Illuminate\Support\Facades\DB::table('jobs')->count() === 1,
+    'Repeated library send enqueued a duplicate.');
+check($visit($b, 'POST', $sendPath, $sendData)->getStatusCode() === 404, 'Template send crossed the workspace boundary.');
+Illuminate\Support\Facades\Artisan::call('queue:work', ['connection' => 'database', '--once' => true]);
+check($metaSend['template']['components'] === $sendComponents && $metaSend['template']['language']['code'] === 'en_US',
+    'Database worker sent different component values or language.');
+
+$longBody = str_repeat('Library preview benchmark sentence. ', 95);
+App\Support\AccountContext::runFor($a->id, function () use ($longBody) {
+    foreach (range(1, 31) as $index) {
+        MessageTemplate::create(['name' => "large_library_{$index}", 'language' => 'en_US', 'category' => 'UTILITY',
+            'status' => 'DRAFT', 'body_text' => $longBody, 'header_handle' => 'internal-fixture-handle']);
+    }
+});
+$libraryUri = "{$path}?per_page=30&search=large_library";
+$full = $visit($a, 'GET', $libraryUri);
+$cards = $visit($a, 'GET', $libraryUri.'&view=card');
+$cardData = $json($cards);
+check($full->getStatusCode() === 200 && $cards->getStatusCode() === 200 && count($cardData['data']) === 30
+    && $cardData['next_cursor'] && (int) $cardData['data'][0]['card_preview'] === 1
+    && strlen($cardData['data'][0]['body_text']) === 512 && ! isset($cardData['data'][0]['header_handle']),
+    'Card projection lost pagination or exposed internal media handles.');
+check($json($visit($a, 'GET', $path.'/'.$cardData['data'][0]['id']))['body_text'] === $longBody,
+    'Full template detail was truncated by the card projection.');
+echo 'Template list response size for 30 long fixtures: '.strlen($full->getContent()).' full bytes, '.strlen($cards->getContent())." projected bytes.\n";
 
 config(['services.whatsapp.app_id' => '4321']);
 $mediaRequests = [];

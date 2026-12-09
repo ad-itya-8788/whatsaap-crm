@@ -4,6 +4,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\TemplateApprovalPayload;
 use App\Support\SessionUser;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -37,6 +38,7 @@ class HandleInertiaRequests extends Middleware
                 'auth' => fn () => [
                     'user' => $request->user()?->is_active ? SessionUser::payload($request->user()) : null,
                 ],
+                'templateLanguages' => fn () => $request->user()?->is_active ? TemplateApprovalPayload::languages() : null,
                 'realtime' => fn () => [
                     'enabled' => config('broadcasting.default') === 'reverb'
                         && filled(config('broadcasting.connections.reverb.key'))

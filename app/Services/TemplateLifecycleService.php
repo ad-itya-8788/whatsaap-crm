@@ -97,7 +97,7 @@ class TemplateLifecycleService
                     $value = $existing->getRawOriginal($column);
                     $incoming = $row[$column];
                     if (in_array($column, ['buttons', 'sample_values'], true)) {
-                        if (json_decode($value ?? 'null', true) != json_decode($incoming ?? 'null', true)) {
+                        if ($value !== $incoming && $this->normalizeJson($value) !== $this->normalizeJson($incoming)) {
                             return true;
                         }
                     } elseif ($value !== $incoming) {
@@ -114,6 +114,23 @@ class TemplateLifecycleService
         }
 
         return count($normalized);
+    }
+
+    private function normalizeJson(?string $json): mixed
+    {
+        return $this->sortJsonKeys(json_decode($json ?? 'null', true));
+    }
+
+    private function sortJsonKeys(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+        if (! array_is_list($value)) {
+            ksort($value);
+        }
+
+        return array_map($this->sortJsonKeys(...), $value);
     }
 
     private function remoteAttributes(WhatsappConfig $config, array $item): ?array

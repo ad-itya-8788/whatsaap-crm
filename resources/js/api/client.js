@@ -293,8 +293,7 @@ function mutationResources(url) {
   if (path === '/api/app/broadcasts/preview'
     || path === '/api/app/ai/test'
     || path === '/api/app/ai/playground'
-    || path === '/api/app/ai/draft'
-    || /^\/api\/app\/whatsapp\/templates\/[^/]+\/preview$/.test(path)) return []
+    || path === '/api/app/ai/draft') return []
 
   const conversation = path.match(/^\/api\/app\/conversations\/([^/]+)\/(messages|notes)(?:\/|$)/)
   if (conversation) {
@@ -316,6 +315,10 @@ function mutationResources(url) {
   if (/^\/api\/app\/invitations(?:\/|$)/.test(path)) return ['/api/app/invitations']
   if (/^\/api\/app\/profile(?:\/|$)/.test(path) || /^\/api\/app\/password(?:\/|$)/.test(path)) return []
   if (/^\/api\/app\/presence(?:\/|$)/.test(path)) return []
+  if (/^\/api\/app\/whatsapp\/templates\/[^/]+\/send$/.test(path)) {
+    return ['/api/app/conversations/*', '/api/app/dashboard/*']
+  }
+  if (path === '/api/app/whatsapp/templates/media') return []
   if (/^\/api\/app\/whatsapp\/templates(?:\/|$)/.test(path)) return ['/api/app/whatsapp/templates/*', '/api/app/dashboard/*']
   if (/^\/api\/app\/templates(?:\/|$)/.test(path)) return ['/api/app/templates/*', '/api/app/dashboard/*']
   if (/^\/api\/app\/broadcasts(?:\/|$)/.test(path)) return ['/api/app/broadcasts/*', '/api/app/dashboard/*']
