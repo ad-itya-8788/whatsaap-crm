@@ -54,7 +54,6 @@ function apiBaseUrl() {
   return (import.meta.env.VITE_API_BASE_URL || window.location.origin).replace(/\/+$/, '')
 }
 
-const API_KEY_PLACEHOLDER = 'wacrm_live_REPLACE_WITH_YOUR_KEY'
 const MEDIA_MESSAGE_SAMPLES = {
   image: {
     media_url: 'https://your-server.example.com/media/sample-image.jpg',
@@ -74,23 +73,39 @@ const MEDIA_MESSAGE_SAMPLES = {
   },
 }
 
+function requestExample(path, payload, extraHeaders = {}) {
+  const hasBody = payload !== undefined
+  const headerLines = Object.entries(extraHeaders).map(([name, value]) =>
+    `    ${JSON.stringify(name)}: ${JSON.stringify(value)},\n`).join('')
+  const body = hasBody ? JSON.stringify(payload, null, 2).replaceAll('\n', '\n  ') : ''
+
+  return `const apiKey = process.env.PING_API_KEY
+if (!apiKey) throw new Error('Set PING_API_KEY in your environment')
+
+const response = await fetch(${JSON.stringify(apiBaseUrl() + path)}, {
+${hasBody ? "  method: 'POST',\n" : ''}  headers: {
+    Authorization: 'Bearer ' + apiKey,
+    Accept: 'application/json',
+${hasBody ? "    'Content-Type': 'application/json',\n" : ''}${headerLines}  },
+${hasBody ? `  body: JSON.stringify(${body}),\n` : ''}})
+const result = await response.json()
+if (!response.ok) {
+  throw new Error(result.error?.message || result.message || \`HTTP \${response.status}\`)
+}
+console.log(result)`
+}
+
 export function buildSendMessageExample() {
-  const payload = JSON.stringify({
+  return requestExample('/api/v1/messages', {
     to: '+919876543210',
     name: 'Sample Customer',
     type: 'text',
     text: 'Hello from Aayojan AI Ping',
-  }, null, 2)
-  return `curl -X POST ${apiBaseUrl()}/api/v1/messages \\
-  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
-  -H "Accept: application/json" \\
-  -H "Content-Type: application/json" \\
-  -H "Idempotency-Key: order-1001" \\
-  -d '${payload}'`
+  }, { 'Idempotency-Key': 'order-1001' })
 }
 
 export function buildTemplateMessageExample() {
-  const payload = JSON.stringify({
+  return requestExample('/api/v1/messages', {
     to: '+919876543210',
     type: 'template',
     template: {
@@ -98,82 +113,28 @@ export function buildTemplateMessageExample() {
       language: 'en_US',
       params: ['Sample Customer'],
     },
-  }, null, 2)
-  return `curl -X POST ${apiBaseUrl()}/api/v1/messages \\
-  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
-  -H "Accept: application/json" \\
-  -H "Content-Type: application/json" \\
-  -d '${payload}'`
+  })
 }
 
 export function buildMediaMessageExample(type) {
   const sample = MEDIA_MESSAGE_SAMPLES[type]
-  if (!sample) throw new Error(`Unsupported media message type: ${type}`)
-
-  const payload = JSON.stringify({
+  return requestExample('/api/v1/messages', {
     to: '+919876543210',
     type,
-    media_url: sample.media_url,
-    ...(sample.filename && { filename: sample.filename }),
-    ...(sample.text && { text: sample.text }),
-  }, null, 2)
-  return `curl -X POST ${apiBaseUrl()}/api/v1/messages \\
-  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
-  -H "Accept: application/json" \\
-  -H "Content-Type: application/json" \\
-  -d '${payload}'`
-}
-
-export function buildReceiveMessagesExample() {
-  return `# 1. List conversations (requires conversations:read)
-curl ${apiBaseUrl()}/api/v1/conversations?limit=50 \\
-  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
-  -H "Accept: application/json"
-
-# 2. Read messages for a conversation ID from the response (requires messages:read)
-curl ${apiBaseUrl()}/api/v1/conversations/CONVERSATION_ID/messages?limit=50 \\
-  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
-  -H "Accept: application/json"`
+    ...sample,
+  })
 }
 
 export function buildRegisterWebhookExample() {
-  const payload = JSON.stringify({
+  return requestExample('/api/v1/webhooks', {
     url: 'https://your-server.example.com/webhooks/ping',
     events: ['message.received', 'message.status_updated', 'conversation.created'],
     is_active: true,
-  }, null, 2)
-  return `curl -X POST ${apiBaseUrl()}/api/v1/webhooks \\
-  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
-  -H "Accept: application/json" \\
-  -H "Content-Type: application/json" \\
-  -d '${payload}'`
-}
-
-export function buildCurlExample(mappings) {
-  const payload = JSON.stringify(examplePayload(mappings), null, 2)
-  return `curl -X POST ${apiBaseUrl()}/api/v1/enquiries \\
-  -H "Authorization: Bearer ${API_KEY_PLACEHOLDER}" \\
-  -H "Accept: application/json" \\
-  -H "Content-Type: application/json" \\
-  -d '${payload}'`
+  })
 }
 
 export function buildFetchExample(mappings) {
-  const payload = JSON.stringify(examplePayload(mappings), null, 2)
-  return `const response = await fetch('${apiBaseUrl()}/api/v1/enquiries', {
-  method: 'POST',
-  headers: {
-    Authorization: 'Bearer wacrm_live_REPLACE_WITH_YOUR_KEY',
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-  },
-  body: JSON.stringify(${payload}),
-})
-
-const result = await response.json()
-if (!response.ok) {
-  throw new Error(result.error?.message || result.message || 'Enquiry request failed')
-}`
+  return requestExample('/api/v1/enquiries', examplePayload(mappings))
 }
 
 export function CopyButton({ value, label = 'Copy', copiedLabel = label, toast }) {
@@ -257,7 +218,7 @@ function EnquiryApiTest({ mapping, selectedKey, disabled }) {
 
   return <section className="api-config-card">
     <div className="api-subheading"><h3>Test this enquiry mapping</h3></div>
-    <p>This sends a real WhatsApp template using <strong>{selectedKey.name}</strong>. Use a number you control. This form uses your workspace session. Use the demo file to verify the actual bearer key.</p>
+    <p>This sends a real WhatsApp template using <strong>{selectedKey.name}</strong> and your workspace session. Use a number you control.</p>
     {disabled ? <p className="muted">Select an active key with <code>enquiries:send</code> and complete the template mapping to run a test.</p> :
       <form className="settings-panel-stack" onSubmit={submit}>
         <label className="field-label" htmlFor={id}>Request JSON</label>
@@ -293,13 +254,12 @@ export default function ApiEnquiryGuide({ selectedKey, keyUsable, mappings, load
     ...required.map((name) => ({ name, description: STANDARD_FIELDS[name] || 'Text value mapped to this WhatsApp template.', required: true })),
     ...Object.entries(STANDARD_FIELDS).filter(([name]) => !required.includes(name)).map(([name, description]) => ({ name, description, required: false })),
   ] : []
-  const examples = mapping ? [
-    { title: 'cURL', code: buildCurlExample([mapping]) },
-    { title: 'JavaScript', code: buildFetchExample([mapping]) },
-  ] : []
+  const enquiryExample = mapping ? buildFetchExample([mapping]) : ''
   const messageExample = buildSendMessageExample()
   const templateMessageExample = buildTemplateMessageExample()
-  const receiveExample = buildReceiveMessagesExample()
+  const conversationsExample = requestExample('/api/v1/conversations?limit=50')
+  const messagesExample = requestExample('/api/v1/conversations/CONVERSATION_ID/messages?limit=50')
+  const mappingsExample = requestExample('/api/v1/template-mappings')
   const webhookExample = buildRegisterWebhookExample()
   const mediaExamples = Object.keys(MEDIA_MESSAGE_SAMPLES).map((type) => ({
     type,
@@ -316,15 +276,29 @@ export default function ApiEnquiryGuide({ selectedKey, keyUsable, mappings, load
         <p>The first command checks authentication without sending a message. The second lists configured enquiry fields. The third sends a real WhatsApp template using the JSON file.</p>
         <a className="button button-sm button-secondary" href="/assets/ping-api-demo.mjs" download>Download Node.js demo</a>
       </section>
+      <section className="api-config-card">
+        <div className="api-subheading"><h3>Template mappings API</h3></div>
+        <p>Use a key with <code>template-mappings:read</code> to get mapping names, template names, and message content as JSON.</p>
+        <pre className="api-code-block"><code>{mappingsExample}</code></pre>
+        <CopyButton value={mappingsExample} label="Copy JavaScript" toast={toast} />
+      </section>
       {mapping && <>
         <div className="field">
-          <label className="field-label" htmlFor={fieldId}>Enquiry type</label>
+          <label className="field-label" htmlFor={fieldId}>Send Enquiry</label>
           <select className="select" id={fieldId} value={mapping.enquiry_type} onChange={(event) => setSelectedType(event.target.value)}>
             {activeMappings.map((item) => (
               <option key={item.enquiry_type} value={item.enquiry_type}>{item.enquiry_type}</option>
             ))}
           </select>
           <p className="muted">{mapping.template_name} ({mapping.template_language})</p>
+        </div>
+        <div>
+          <div className="panel-header api-block-header">
+            <h3>JavaScript example</h3>
+            <CopyButton value={enquiryExample} label="Copy JavaScript" toast={toast} />
+          </div>
+          <p>Save as an <code>.mjs</code> file and run with Node.js. Set <code>PING_API_KEY</code> in your environment and replace the sample values before sending.</p>
+          <pre className="api-code-block"><code>{enquiryExample}</code></pre>
         </div>
         <EnquiryApiTest key={mapping.enquiry_type} mapping={mapping} selectedKey={selectedKey}
           disabled={!keyUsable || !selectedKey.scopes?.includes('enquiries:send') || missing.length > 0} />
@@ -365,10 +339,11 @@ export default function ApiEnquiryGuide({ selectedKey, keyUsable, mappings, load
           <CopyButton value={webhookExample} label="Copy webhook setup" copiedLabel="Webhook setup" toast={toast} />
         </div>
         <p className="guidance">To fetch existing conversation history, use a key with <code>conversations:read</code> to list conversations and <code>messages:read</code> to read their messages:</p>
-        <pre className="api-code-block"><code>{receiveExample}</code></pre>
-        <div className="settings-actions api-row-actions">
-          <CopyButton value={receiveExample} label="Copy receive example" copiedLabel="Receive example" toast={toast} />
-        </div>
+        <pre className="api-code-block"><code>{conversationsExample}</code></pre>
+        <CopyButton value={conversationsExample} label="Copy conversations example" toast={toast} />
+        <p>Replace <code>CONVERSATION_ID</code> with an ID from the conversations response.</p>
+        <pre className="api-code-block"><code>{messagesExample}</code></pre>
+        <CopyButton value={messagesExample} label="Copy messages example" toast={toast} />
         <p className="muted">Webhook events: <code>message.received</code> includes the conversation and message IDs, type, and text; <code>message.status_updated</code> includes the WhatsApp message ID and status. Webhook callbacks are separate from Meta’s incoming webhook configured for this CRM.</p>
       </section>
 
@@ -428,15 +403,6 @@ export default function ApiEnquiryGuide({ selectedKey, keyUsable, mappings, load
           <p>Custom values appear under the <code>variables</code> object in the generated request. Include only the required fields shown above; standard fields not used by this template are optional.</p>
         </section>
       </div>
-      {examples.map(({ title, code }) => (
-        <div key={title}>
-          <div className="panel-header api-block-header">
-            <h3>{title} example</h3>
-            <CopyButton value={code} label={`Copy ${title}`} copiedLabel={`${title} example`} toast={toast} />
-          </div>
-          <pre className="api-code-block"><code>{code}</code></pre>
-        </div>
-      ))}
         </>
       )}
     </div>

@@ -8,7 +8,7 @@ import EnquiryTemplateMappingTab from './EnquiryTemplateMappingTab.jsx'
 import { useToast } from '../common/ToastProvider.jsx'
 import { errorMessage, formatDate } from '../../lib/utils.js'
 
-export { buildCurlExample, buildFetchExample } from './ApiEnquiryGuide.jsx'
+export { buildFetchExample } from './ApiEnquiryGuide.jsx'
 
 const TABS = [
   { id: 'keys', label: 'API Keys', icon: 'shield' },
@@ -29,6 +29,7 @@ const scopeLabels = {
   'broadcasts:send': 'Launch broadcasts',
   'webhooks:manage': 'Manage webhooks',
   'enquiries:send': 'Send enquiries',
+  'template-mappings:read': 'Read template mappings',
 }
 
 function apiError(error, fallback) {
@@ -333,7 +334,7 @@ export default function ApiKeysPanel({ canManage }) {
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(() => canManage && !cachedKeys)
-  const [optionsLoading, setOptionsLoading] = useState(() => canManage && !cachedOptions)
+  const [optionsLoading, setOptionsLoading] = useState(false)
   const [logsLoading, setLogsLoading] = useState(false)
   const [error, setError] = useState('')
   const [optionsError, setOptionsError] = useState('')
@@ -361,7 +362,8 @@ export default function ApiKeysPanel({ canManage }) {
   const loadOptions = useCallback(async (signal) => {
     const cached = getCachedApiResponse('/api/app/api-keys/options')
     if (cached) setOptions(cached.data.data ?? { templates: [], senders: [] })
-    setOptionsLoading((current) => current && !cached)
+    setOptionsLoading(!cached)
+    setOptionsError('')
     try {
       const { data } = await api.get('/api/app/api-keys/options', { signal })
       if (!signal?.aborted) setOptions(data.data)
@@ -413,9 +415,15 @@ export default function ApiKeysPanel({ canManage }) {
     if (!canManage) return
     const controller = new AbortController()
     loadKeys(controller.signal)
+    return () => controller.abort()
+  }, [canManage, loadKeys])
+
+  useEffect(() => {
+    if (!canManage || activeTab !== 'mapping') return
+    const controller = new AbortController()
     loadOptions(controller.signal)
     return () => controller.abort()
-  }, [canManage, loadKeys, loadOptions])
+  }, [canManage, activeTab, loadOptions])
 
   const selectedKey = useMemo(() => {
     const chosen = keys.find((key) => String(key.id) === String(selectedKeyId))

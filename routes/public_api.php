@@ -19,6 +19,7 @@ Route::prefix('v1')->controller(PublicApiController::class)->group(function () {
         Route::get('/conversations/{conversation}/messages', 'messages')->middleware(AuthenticateApiKey::class.':messages:read');
         Route::post('/messages', 'sendMessage')->middleware(AuthenticateApiKey::class.':messages:send');
         Route::get('/enquiry-types', 'enquiryTypes')->middleware(AuthenticateApiKey::class.':enquiries:send');
+        Route::get('/template-mappings', 'templateMappings')->middleware(AuthenticateApiKey::class.':template-mappings:read');
         Route::post('/enquiries', 'storeEnquiry')->middleware(AuthenticateApiKey::class.':enquiries:send');
         Route::post('/broadcasts', 'storeBroadcast')->middleware(AuthenticateApiKey::class.':broadcasts:send');
         Route::get('/broadcasts/{broadcast}', 'showBroadcast')->middleware(AuthenticateApiKey::class.':broadcasts:send');

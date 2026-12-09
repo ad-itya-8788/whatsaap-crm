@@ -7,6 +7,7 @@ use App\Http\Controllers\EnquiryTestProxyController;
 use App\Http\Controllers\SignupVerificationController;
 use App\Http\Controllers\WhatsAppOnboardingController;
 use App\Http\Controllers\SeoController;
+use App\Models\EnquiryTemplateMapping;
 use App\Models\Role;
 use App\Support\BackendExceptionLog;
 use Illuminate\Http\Request;
@@ -149,6 +150,28 @@ Route::middleware(['auth', 'active', 'account'])->group(function () {
         Route::inertia('/reports', 'ReportsPage')->middleware('module:reports');
         Route::inertia('/team', 'TeamPage')->middleware('module:team');
         Route::inertia('/settings', 'SettingsPage')->middleware('module:settings');
+        Route::get('/settings/template-mapping', function () {
+            $mappings = EnquiryTemplateMapping::query()
+                ->with(['apiKey:id,name', 'template:id,name,language,body_text'])
+                ->orderBy('enquiry_type')
+                ->orderBy('id')
+                ->get()
+                ->map(function (EnquiryTemplateMapping $mapping) {
+                    $mapping->loadEffectiveTemplate();
+
+                    return [
+                        'id' => $mapping->id,
+                        'enquiry_type' => $mapping->enquiry_type,
+                        'template_name' => $mapping->template_name,
+                        'template_language' => $mapping->template_language,
+                        'template_body' => $mapping->template?->body_text,
+                        'api_key_name' => $mapping->apiKey?->name,
+                        'is_active' => $mapping->is_active,
+                    ];
+                });
+
+            return Inertia::render('TemplateMappingPage', ['mappings' => $mappings]);
+        })->middleware('module:settings')->name('settings.template-mapping');
     } catch (Throwable $unexpectedError) {
         BackendExceptionLog::write($unexpectedError, __METHOD__);
         throw $unexpectedError;

@@ -67,6 +67,7 @@ const SECTIONS = [
   { id: 'appearance', label: 'Appearance', group: 'Workspace', glyph: Palette },
   { id: 'whatsapp', label: 'WhatsApp', group: 'Workspace', icon: 'whatsapp' },
   { id: 'templates', label: 'Templates', group: 'Workspace', icon: 'template', module: 'templates', to: '/templates' },
+  { id: 'template-mapping', label: 'Template Mapping', group: 'Workspace', icon: 'template', to: '/settings/template-mapping' },
   { id: 'quick-replies', label: 'Quick replies', group: 'Workspace', icon: 'zap', module: 'workspace', to: '/workspace?tab=quick-replies' },
   { id: 'inbox', label: 'Inbox', group: 'Workspace', icon: 'inbox' },
   { id: 'tags', label: 'Tags', group: 'Workspace', icon: 'tag', module: 'workspace', to: '/workspace?tab=tags' },

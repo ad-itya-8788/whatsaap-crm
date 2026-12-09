@@ -2,7 +2,7 @@ import { hasModuleAccess, hasPermission, moduleForPath } from '../../lib/moduleA
 import { useCallback, useEffect, useState } from 'react'
 import { Link, router } from '@inertiajs/react'
 import { usePageLocation } from '../../lib/navigation.js'
-import api, { getCachedApiResponse } from '../../api/client.js'
+import api from '../../api/client.js'
 import { useAuth } from '../../context/AuthContext.jsx'
 import BrandLogo from '../common/BrandLogo.jsx'
 import DeveloperAttribution from '../common/DeveloperAttribution.jsx'
@@ -59,17 +59,6 @@ function AccountAvatar({ user }) {
   )
 }
 
-function businessNameFromAccountInfo(accountInfo) {
-  const candidates = [
-    accountInfo?.business_name,
-    accountInfo?.business?.name,
-    accountInfo?.waba?.name,
-    accountInfo?.phone?.verified_name,
-  ]
-
-  return candidates.find((name) => typeof name === 'string' && name.trim())?.trim() || null
-}
-
 function AccountMenu({ user, onClose, onLogout, loggingOut = false, showIdentity = true }) {
   return (
     <div className="account-menu">
@@ -109,12 +98,6 @@ export default function AppLayout({ children }) {
   const [unread, setUnread] = useState(0)
   const [notificationUnread, setNotificationUnread] = useState(null)
   const mode = useColorMode()
-  const canReadBusinessInfo = hasModuleAccess(user, 'dashboard')
-  const [businessInfo, setBusinessInfo] = useState(() => ({
-    userId: user?.id,
-    name: businessNameFromAccountInfo(getCachedApiResponse('/api/app/whatsapp/account-information')?.data),
-  }))
-
   const loadUnread = useCallback(async (signal) => {
     const { data } = await api.get('/api/app/inbox/unread-count', { signal, timeout: 10000 })
     setUnread(Number(data?.count || 0))
@@ -125,21 +108,8 @@ export default function AppLayout({ children }) {
     setNotificationUnread(Number(data?.count || 0))
   }, [])
 
-  const loadBusinessInfo = useCallback(async (signal) => {
-    if (!canReadBusinessInfo) {
-      setBusinessInfo({ userId: user?.id, name: null })
-      return
-    }
-
-    const { data } = await api.get('/api/app/whatsapp/account-information', { signal, timeout: 30000 })
-    if (!signal?.aborted) {
-      setBusinessInfo({ userId: user?.id, name: businessNameFromAccountInfo(data) })
-    }
-  }, [canReadBusinessInfo, user?.id])
-
   usePoll(loadUnread, 60_000, { enabled: allowed('inbox'), event: 'wacrm:inbox-changed' })
   usePoll(loadNotificationUnread, 60_000, { enabled: allowed('notifications'), event: 'wacrm:notifications-changed' })
-  usePoll(loadBusinessInfo, 240_000, { enabled: canReadBusinessInfo, event: 'wacrm:whatsapp-changed' })
   const { data: whatsapp } = useWhatsappConfig({ enabled: allowed('dashboard') || allowed('settings'), scope: user?.id })
 
   useEffect(() => {
@@ -260,9 +230,7 @@ export default function AppLayout({ children }) {
   const waStatus = String(whatsapp?.status || '').toLowerCase()
   const connected = ['connected', 'active', 'verified', 'ok'].includes(waStatus) && !whatsapp?.last_registration_error
   const displayPhone = whatsapp?.display_phone_number
-  const businessName = businessInfo.userId === user?.id
-    ? businessInfo.name || user?.business_name
-    : user?.business_name
+  const businessName = whatsapp?.business_name || user?.business_name
   const headerBrandName = typeof businessName === 'string' && businessName.trim()
     ? businessName.trim()
     : 'WhatsApp CRM'

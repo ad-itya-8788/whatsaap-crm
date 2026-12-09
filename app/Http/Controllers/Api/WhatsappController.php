@@ -97,7 +97,7 @@ class WhatsappController extends Controller
     }
 
     // Workspace ka WhatsApp connection status deta hai.
-    public function status(): JsonResponse
+    public function status(Request $request): JsonResponse
     {
         try {
             $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
@@ -105,10 +105,19 @@ class WhatsappController extends Controller
                 return response()->json(['configured' => false, 'status' => 'disconnected']);
             }
 
+            $canReadAccount = $request->user()?->hasPermission('dashboard', 'view');
+            $account = $canReadAccount && $config->status === 'connected'
+                ? Cache::get($config->accountInformationCacheKey())
+                : null;
+
             return response()->json([
                 'configured' => true,
                 'status' => $config->status,
                 'display_phone_number' => $this->cachedDisplayPhoneNumber($config),
+                'business_name' => data_get($account, 'business_name')
+                    ?: data_get($account, 'business.name')
+                    ?: data_get($account, 'waba.name')
+                    ?: data_get($account, 'phone.verified_name'),
             ]);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);

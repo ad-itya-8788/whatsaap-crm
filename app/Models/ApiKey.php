@@ -15,6 +15,7 @@ class ApiKey extends Model
     public const SCOPES = [
         'messages:send', 'messages:read', 'contacts:read', 'contacts:write',
         'conversations:read', 'broadcasts:send', 'webhooks:manage', 'enquiries:send',
+        'template-mappings:read',
     ];
 
     protected $fillable = ['owner_id', 'created_by', 'name', 'key_prefix', 'key_hash', 'scopes', 'expires_at', 'is_active'];

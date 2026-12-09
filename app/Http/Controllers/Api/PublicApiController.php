@@ -12,6 +12,7 @@ use App\Models\Broadcast;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\EnquiryApiLog;
+use App\Models\EnquiryTemplateMapping;
 use App\Models\Message;
 use App\Models\MessageTemplate;
 use App\Models\Tag;
@@ -328,6 +329,29 @@ class PublicApiController extends Controller
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    public function templateMappings(): JsonResponse
+    {
+        $mappings = EnquiryTemplateMapping::query()
+            ->with('template:id,name,language,body_text')
+            ->orderBy('enquiry_type')
+            ->orderBy('id')
+            ->get(['id', 'enquiry_type', 'message_template_id', 'template_name', 'template_language', 'is_active'])
+            ->map(function (EnquiryTemplateMapping $mapping): array {
+                $mapping->loadEffectiveTemplate();
+
+                return [
+                    'id' => $mapping->id,
+                    'name' => $mapping->enquiry_type,
+                    'template_name' => $mapping->template_name,
+                    'template_content' => $mapping->template?->body_text,
+                    'template_language' => $mapping->template_language,
+                    'is_active' => $mapping->is_active,
+                ];
+            });
+
+        return response()->json(['data' => $mappings])->header('Cache-Control', 'private, no-store');
     }
 
     // Incoming enquiry ko configured template se process karta hai.
