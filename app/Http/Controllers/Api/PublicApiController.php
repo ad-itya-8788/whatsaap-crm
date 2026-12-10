@@ -410,12 +410,7 @@ class PublicApiController extends Controller
             try {
                 $data = EnquiryMessagingService::requestData($request);
             } catch (ValidationException $error) {
-                try {
-                    $log = ApiMessageTracking::start($this->key($request), 'enquiry', 'invalid:'.Str::uuid(), []);
-                    ApiMessageTracking::finish($log, null, 'The enquiry request failed validation.', 'bad_request', 400);
-                } catch (\Throwable $trackingError) {
-                    \App\Support\BackendExceptionLog::write($trackingError, __METHOD__);
-                }
+                $this->recordRejectedEnquiry($request, 'The enquiry request failed validation.', 'bad_request', 400);
                 throw $error;
             }
 
@@ -426,6 +421,8 @@ class PublicApiController extends Controller
                     $request->attributes->get('crm.internal_public_api') !== null,
                 );
             } catch (EnquiryApiException $error) {
+                $this->recordRejectedEnquiry($request, $error->getMessage(), $error->errorCode, $error->status);
+
                 return response()->json(['error' => $error->responseError()], $error->status);
             }
 
@@ -438,6 +435,23 @@ class PublicApiController extends Controller
             return response()->json(['error' => [
                 'code' => 'temporary_unavailable', 'message' => 'The enquiry service could not confirm this request.',
             ]], 500);
+        }
+    }
+
+    private function recordRejectedEnquiry(Request $request, string $reason, string $code, int $status): void
+    {
+        try {
+            $phone = $request->input('phone');
+            $digits = is_string($phone) && mb_strlen($phone) <= 50
+                ? EnquiryMessagingService::phoneDigits($phone)
+                : null;
+            $log = ApiMessageTracking::start($this->key($request), 'enquiry', 'rejected:'.Str::uuid(), [
+                'enquiry_type' => ApiMessageTracking::text($request->input('enquiry_type'), 100) ?? '',
+                'phone' => $digits === null ? '' : '+'.$digits,
+            ]);
+            ApiMessageTracking::finish($log, null, $reason, $code, $status);
+        } catch (\Throwable $trackingError) {
+            \App\Support\BackendExceptionLog::write($trackingError, __METHOD__);
         }
     }
 

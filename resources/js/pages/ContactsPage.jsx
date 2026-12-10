@@ -786,7 +786,7 @@ export default function ContactsPage() {
               </select>
             </label>
           </div>
-          <div className="pagination-actions">
+          <div className="pagination-actions page-controls">
             <button type="button" className="button button-sm button-secondary" disabled={loading || page <= 1} onClick={() => goToPage(page - 1)}>Previous</button>
             <span className="contacts-page-label">Page {paginator.currentPage} of {paginator.lastPage}</span>
             <button type="button" className="button button-sm button-secondary" disabled={loading || page >= paginator.lastPage} onClick={() => goToPage(page + 1)}>Next</button>

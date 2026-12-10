@@ -34,7 +34,7 @@ class RealtimeBroadcaster
                 return true;
             }
             // The message-created observer may have loaded the conversation before the inbox update.
-            $conversation ??= $message->conversation()->firstOrFail();
+            $conversation = $conversation?->refresh() ?? $message->conversation()->firstOrFail();
             return $this->dispatch(new MessageCreated(
                 (int) $conversation->owner_id,
                 (int) $message->conversation_id,
@@ -116,6 +116,10 @@ class RealtimeBroadcaster
                 return;
             }
             $recipients = $this->recipients($conversation);
+            if ($conversation->isTemplateOnly()) {
+                $extraRecipients = [];
+            }
+
             $this->dispatch(new ConversationUpdated(
                 (int) $conversation->owner_id,
                 $this->payload->conversation($conversation),
@@ -199,6 +203,11 @@ class RealtimeBroadcaster
     public function recipients(Conversation $conversation): array
     {
         try {
+            if ($conversation->isTemplateOnly()) {
+                $owner = User::find($conversation->owner_id);
+                return $owner?->is_active && $owner->isOwner() && ! $owner->requiresSignupVerification() && $owner->hasModuleAccess('inbox')
+                    ? [$owner->id] : [];
+            }
             $members = User::query()->where('is_active', true)->inWorkspace($conversation->owner_id)
                 ->with('assignedRole')->get();
             $owner = $members->find($conversation->owner_id);
@@ -230,7 +239,7 @@ class RealtimeBroadcaster
     private function conversationFor(Message $message): Conversation
     {
         try {
-            return $message->conversation ?: $message->conversation()->firstOrFail();
+            return $message->conversation()->firstOrFail();
         } catch (Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

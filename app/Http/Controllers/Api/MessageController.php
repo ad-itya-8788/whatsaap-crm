@@ -140,7 +140,8 @@ class MessageController extends Controller
 
                 $conversation->forceFill([
                     'last_message_text' => $preview,
-                    'last_message_at' => $latest?->provider_timestamp ?? $latest?->created_at,
+                    'last_message_at' => $latest?->provider_timestamp ?? $latest?->created_at
+                        ?? ($conversation->isTemplateOnly() ? $conversation->last_message_at : null),
                 ])->save();
 
                 return ['media_message_id' => $mediaMessageId, 'conversation' => $conversation];

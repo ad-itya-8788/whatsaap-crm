@@ -136,6 +136,7 @@ class SendBroadcastRecipient implements ShouldQueue
                         'header_text' => $personalization['header_text'] ?? null,
                         'button_params' => $personalization['button_params'] ?? [],
                         'idempotency_key' => $idempotencyKey,
+                        'meta' => ['source' => 'broadcast', 'broadcast_id' => $broadcast->id],
                     ], $broadcast->user_id, $template, $config, submit: function (\Closure $send) use ($recipient, $broadcast) {
                         return DB::transaction(function () use ($send, $recipient, $broadcast) {
                             $current = \App\Models\Broadcast::withTrashed()->lockForUpdate()->find($broadcast->id);

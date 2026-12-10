@@ -673,3 +673,8 @@
   .message-upload-arc { transition: none; }
   .composer-send:active { transform: none; }
 }
+
+.inbox-history-load {
+  padding: 8px;
+  text-align: center;
+}

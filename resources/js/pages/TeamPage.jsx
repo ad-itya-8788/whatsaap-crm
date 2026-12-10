@@ -1,3 +1,4 @@
+import PageControls from '../components/common/PageControls.jsx'
 import { useSearchParams } from '../lib/navigation.js'
 import { useCallback, useEffect, useState } from 'react'
 import api, { getCachedApiResponse } from '../api/client.js'
@@ -551,13 +552,9 @@ export default function TeamPage() {
               </tbody>
             </table>
           </div>
-          <div className="tm-pagination">
-            <span>{loading ? 'Loading team...' : `Page ${paginator.currentPage} of ${paginator.lastPage}`}</span>
-            <div className="tm-pagination-actions">
-              <button type="button" className="button button-sm button-secondary" disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}><Icon name="back" size={14} /> Previous</button>
-              <button type="button" className="button button-sm button-secondary" disabled={loading || page >= paginator.lastPage} onClick={() => setPage((value) => value + 1)}>Next <Icon name="arrowRight" size={14} /></button>
-            </div>
-          </div>
+          <PageControls label="Team pages" page={page} lastPage={paginator.lastPage} busy={loading}
+            onPrevious={page > 1 ? () => setPage((value) => value - 1) : undefined}
+            onNext={page < paginator.lastPage ? () => setPage((value) => value + 1) : undefined} />
         </section>
       </div>
       {isOwner && rolesReady && <TeamInvitations roles={roles} showForm={showInvite} onClose={() => setShowInvite(false)} />}

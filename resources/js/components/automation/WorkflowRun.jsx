@@ -173,8 +173,9 @@ export function ExecutionHistory({ flow, owner, inspect, detail }) {
         onClick={() => { setSelected(run.id); if (selected === run.id) window.dispatchEvent(new Event('crm:workflow-executions')) }}>#{run.id}</button></td>
         <td>{run.customer || '—'}<small>{run.phone}</small></td><td>{run.version}</td><td>{describe(run.trigger)}</td><td>{run.node_name || nodeTypes[run.node_type] || '?'}</td><td>{describe(run.status)}</td>
         <td>{format(run.created_at)}</td><td>{format(run.completed_at)}</td><td>{(run.duration_ms / 1000).toFixed(1)} s</td><td>{run.error_reason ? describe(run.error_reason) : '?'}</td></tr>)}</tbody></table></div>}
-    {runs && (page > 1 || runs.next_page_url) && <footer className="automation-pagination">
+    {runs && (page > 1 || runs.next_page_url) && <footer className="automation-pagination page-controls">
       <button type="button" className="button button-secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+      <span aria-live="polite">Page {page}</span>
       <button type="button" className="button button-secondary" disabled={!runs.next_page_url} onClick={() => setPage(page + 1)}>Next</button>
     </footer>}
     {detail && <p className="workflow-run-info">Execution #{detail.id} · {describe(detail.status)} · {(detail.duration_ms / 1000).toFixed(1)} s

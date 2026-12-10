@@ -178,9 +178,10 @@ class TemplateController extends Controller
     {
         try {
             return response()->json(\App\Models\Contact::query()
-                ->when(! $request->user()->isOwner(), fn ($contacts) => $contacts
+                ->when(! $request->user()->isOwner(), fn ($contacts) => $contacts->where(fn ($visible) => $visible
                     ->whereDoesntHave('conversations')
-                    ->orWhereHas('conversations', fn ($conversation) => $conversation->where('assigned_agent_id', $request->user()->id)))
+                    ->orWhereHas('conversations', fn ($conversation) => $conversation->inboxKind()
+                        ->where('assigned_agent_id', $request->user()->id))))
                 ->orderBy('name')->limit(100)->get(['id', 'name', 'phone']));
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);

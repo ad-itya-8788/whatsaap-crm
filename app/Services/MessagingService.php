@@ -166,6 +166,9 @@ class MessagingService
             $recordStage?->__invoke('prepare');
             try {
                 $message = DB::transaction(function () use ($conversation, $senderId, $senderType, $type, $data, $idempotencyKey, $idempotencyHash, $replyTo, $config, $fileMetadata, $queued, $stagedPath, $template, $phone, $manualReply) {
+                    // Take the same conversation lock as the inbound webhook before inserting a message.
+                    Conversation::forOwner((int) $conversation->owner_id)->lockForUpdate()->findOrFail($conversation->id, ['id']);
+
                     if (($queued || $manualReply) && $senderId && $senderType === 'agent') {
                         app(\App\Services\Automation\AutomationEngine::class)->humanReply($conversation, (int) $config->id);
                     }

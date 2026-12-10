@@ -19,7 +19,6 @@ class ApiMessageTracking
     {
         try {
             if ($source === 'enquiry') {
-                $details['phone'] = '';
                 $details['recipient_name'] = null;
             }
 

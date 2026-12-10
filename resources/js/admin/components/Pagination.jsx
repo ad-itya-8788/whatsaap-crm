@@ -10,7 +10,7 @@ export default function Pagination({ paginator, onPage, label = 'records' }) {
       <span className="sa-pagination__summary">
         Showing <strong>{from ?? 0}</strong>–<strong>{to ?? 0}</strong> of <strong>{total}</strong> {label}
       </span>
-      <div className="sa-pagination__controls">
+      <div className="sa-pagination__controls page-controls">
         <button
           type="button"
           className="sa-button sa-button--ghost"

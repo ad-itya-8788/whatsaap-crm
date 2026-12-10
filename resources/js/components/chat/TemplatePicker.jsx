@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import Icon from '../common/Icon.jsx'
+import PageControls from '../common/PageControls.jsx'
 import { errorMessage } from '../../lib/utils.js'
 import { extractTemplateVariables, isApprovedTemplate, renderTemplateBody, templateButtonParameterLabel, templateButtons, templateMediaAccept, templateMediaType } from '../../lib/whatsappPayloads.js'
 
@@ -12,7 +13,8 @@ export default function TemplatePicker({ open, onClose, onSend, sending = false 
   const [headerFile, setHeaderFile] = useState(null)
   const [buttonParams, setButtonParams] = useState({})
   const [cursor, setCursor] = useState(null)
-  const [request, setRequest] = useState(null)
+  const [pages, setPages] = useState([null])
+  const request = pages.at(-1)
   const [loading, setLoading] = useState(false)
   const [localError, setLocalError] = useState('')
 
@@ -27,7 +29,7 @@ export default function TemplatePicker({ open, onClose, onSend, sending = false 
       .then(({ data }) => {
         if (!active) return
         const rows = (data?.data || []).filter(isApprovedTemplate)
-        setTemplates((current) => request ? [...new Map([...current, ...rows].map((row) => [row.id, row])).values()] : rows)
+        setTemplates(rows)
         setCursor(data?.next_cursor || null)
       })
       .catch((error) => { if (active && error.code !== 'ERR_CANCELED') setLocalError(errorMessage(error, 'Unable to load templates.')) })
@@ -36,7 +38,7 @@ export default function TemplatePicker({ open, onClose, onSend, sending = false 
   }, [open, request])
 
   useEffect(() => {
-    if (!open) setRequest(null)
+    if (!open) setPages([null])
   }, [open])
 
   const selected = templates.find((template) => String(template.id) === String(selectedId)) || null
@@ -106,8 +108,9 @@ export default function TemplatePicker({ open, onClose, onSend, sending = false 
                   <span>{template.language || 'en_US'}</span>
                 </button>
               ))}
-              {cursor && <button type="button" className="template-picker-item" disabled={loading}
-                onClick={() => setRequest(cursor)}>{loading ? 'Loading...' : 'Load more templates'}</button>}
+              <PageControls label="Approved template pages" page={pages.length} busy={loading}
+                onPrevious={pages.length > 1 ? () => setPages((current) => current.slice(0, -1)) : undefined}
+                onNext={cursor ? () => setPages((current) => [...current, cursor]) : undefined} />
             </div>
             <div className="template-picker-detail">
               {!selected ? (

@@ -40,7 +40,9 @@ class ConversationController extends Controller
             $perPage = min(max($request->integer('per_page', 50), 1), 100);
             $filters = $request->validate([
                 'search' => ['sometimes', 'nullable', 'string', 'max:255'],
-                'status' => ['sometimes', 'in:all,waiting,unassigned,expiring,unread,open,pending,closed'],
+                'status' => ['sometimes', 'in:all,waiting,unassigned,expiring,unread,open,pending,closed,templates'],
+                'pagination' => ['sometimes', 'in:cursor'],
+                'cursor' => ['sometimes', 'nullable', 'string', 'max:512'],
                 'assigned' => ['sometimes', 'string', function ($attribute, $value, $fail) {
                     try {
                         if (! in_array($value, ['all', 'me', 'unassigned'], true) && ! ctype_digit((string) $value)) {
@@ -53,28 +55,39 @@ class ConversationController extends Controller
                 }],
             ]);
 
-            $query = Conversation::query()
-                ->with(['contact.tags', 'assignedAgent:id,name,avatar_url'])
-                ->withCount('notes');
+            $cursorPagination = ($filters['pagination'] ?? null) === 'cursor';
+            $query = Conversation::query();
+            if ($cursorPagination) {
+                $query->select([
+                    'id', 'owner_id', 'contact_id', 'assigned_agent_id', 'status', 'inbox_kind', 'unread_count',
+                    'last_message_text', 'last_message_at', 'last_inbound_at', 'last_reply_at', 'created_at',
+                    'updated_at', 'ai_autoreply_disabled', 'ai_reply_count', 'ai_handoff_summary',
+                ])->with('contact:id,owner_id,name,phone,phone_normalized,wa_user_id,wa_username,avatar_url,created_at');
+            }
+            $query->with(['contact.tags', 'assignedAgent:id,name,avatar_url'])->withCount('notes');
+            $status = $filters['status'] ?? 'all';
+            abort_if($status === 'templates' && ! $request->user()->isOwner(), 403);
+            $query->inboxKind($status === 'templates');
 
             if (! $request->user()->canViewWorkspaceInbox()) {
                 $query->where('assigned_agent_id', $request->user()->id);
             }
 
-            if ($search = $request->string('search')->toString()) {
+            $search = trim($request->string('search')->toString());
+            if ($search !== '') {
                 $query->whereHas('contact', function ($q) use ($search) {
-                    try {
-                        $q->where('name', 'like', "%{$search}%")
-                                ->orWhere('phone', 'like', "%{$search}%")
-                                ->orWhere('phone_normalized', 'like', "%{$search}%");
-                    } catch (\Throwable $unexpectedError) {
-                        \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-                        throw $unexpectedError;
+                    $pattern = '%'.strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+                    $digits = \App\Support\Phone::hasNumberFormat($search) ? \App\Support\Phone::normalize($search) : null;
+                    $q->whereRaw("name LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("phone LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("wa_username LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("wa_user_id LIKE ? ESCAPE '!'", [$pattern]);
+                    if ($digits) {
+                        $q->orWhere('phone_normalized', 'like', '%'.$digits.'%');
                     }
                 });
             }
 
-            $status = $filters['status'] ?? 'all';
             $waitingFirst = false;
 
             if ($status === 'unread') {
@@ -99,7 +112,7 @@ class ConversationController extends Controller
                 $waitingFirst = true;
             } elseif ($status === 'unassigned') {
                 $query->where('status', 'open')->whereNull('assigned_agent_id');
-            } elseif ($status !== 'all') {
+            } elseif (! in_array($status, ['all', 'templates'], true)) {
                 $query->where('status', $status);
             }
 
@@ -110,6 +123,21 @@ class ConversationController extends Controller
                 $query->whereNull('assigned_agent_id');
             } elseif (ctype_digit((string) $assigned)) {
                 $query->where('assigned_agent_id', (int) $assigned);
+            }
+
+            if ($cursorPagination) {
+                if ($waitingFirst) {
+                    $query->orderBy('last_inbound_at')->orderByDesc('updated_at');
+                } elseif ($status === 'templates') {
+                    $query->orderByDesc('last_message_at');
+                } else {
+                    $query->selectRaw("COALESCE(last_message_at, '1970-01-01 00:00:00') AS inbox_cursor_time")
+                        ->orderByDesc('inbox_cursor_time');
+                }
+                $total = $status === 'unread' && ! $request->filled('cursor') ? (clone $query)->count() : null;
+                $page = $query->orderByDesc('id')->cursorPaginate(min($perPage, 30));
+
+                return response()->json($total === null ? $page : $page->toArray() + ['total' => $total]);
             }
 
             $query = $waitingFirst
@@ -124,7 +152,7 @@ class ConversationController extends Controller
                 return response()->json($query->paginate($perPage));
             }
 
-            $payload = InboxResponseCache::remember($ownerId, 'owner-list', fn () => $query->paginate($perPage)->toArray());
+            $payload = InboxResponseCache::remember($ownerId, 'owner-normal-list', fn () => $query->paginate($perPage)->toArray());
 
             return response()->json($payload);
         } catch (\Throwable $unexpectedError) {
@@ -178,7 +206,7 @@ class ConversationController extends Controller
     public function unreadCount(Request $request): JsonResponse
     {
         try {
-            $query = Conversation::query()->where('unread_count', '>', 0);
+            $query = Conversation::query()->inboxKind()->where('unread_count', '>', 0);
             if (! $request->user()->canViewWorkspaceInbox()) {
                 $query->where('assigned_agent_id', $request->user()->id);
             }
@@ -334,6 +362,9 @@ class ConversationController extends Controller
                     'assigned_agent_id' => $user->isOwner() ? null : $user->id,
                 ],
             );
+
+            abort_if(! $user->isOwner() && ($conversation->isTemplateOnly()
+                || ($conversation->assigned_agent_id && (int) $conversation->assigned_agent_id !== (int) $user->id)), 404);
 
             if (! $conversation->wasRecentlyCreated && ! $conversation->assigned_agent_id && ! $user->isOwner()) {
                 $this->assignments->assign($conversation, (int) $user->id, $user);

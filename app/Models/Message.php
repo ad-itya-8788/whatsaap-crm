@@ -13,6 +13,23 @@ class Message extends Model
 {
     use BelongsToAccount;
 
+    protected static function booted(): void
+    {
+        static::created(function (Message $message): void {
+            $template = $message->sender_type !== 'customer' && $message->content_type === 'template';
+            // A normal conversation can never move back to the template-only list.
+            $conversation = Conversation::forOwner((int) $message->owner_id)->whereKey($message->conversation_id);
+            if ($template) {
+                $conversation->where('inbox_kind', Conversation::INBOX_EMPTY)->update(['inbox_kind' => Conversation::INBOX_TEMPLATE]);
+            } else {
+                $conversation->whereIn('inbox_kind', [Conversation::INBOX_EMPTY, Conversation::INBOX_TEMPLATE])->update([
+                    'inbox_kind' => Conversation::INBOX_NORMAL,
+                    'inbox_promoted_at' => now(),
+                ]);
+            }
+        });
+    }
+
     protected $hidden = ['idempotency_hash', 'queue_retry_data', 'queue_connection_id', 'queue_attempts', 'queue_processed_at'];
 
     protected $fillable = [

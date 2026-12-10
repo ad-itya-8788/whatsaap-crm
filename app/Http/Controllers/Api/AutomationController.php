@@ -332,6 +332,7 @@ class AutomationController extends Controller
             ->join('contacts as c', fn ($join) => $join->on('c.id', '=', 'conversations.contact_id')->on('c.owner_id', '=', 'conversations.owner_id'))
             ->when($search !== '', fn ($query) => $query->where(fn ($match) => $match
                 ->whereRaw("c.name LIKE ? ESCAPE '!'", [$pattern])->orWhereRaw("c.phone LIKE ? ESCAPE '!'", [$pattern])))
+            ->when(! $request->user()->isOwner(), fn ($query) => $query->inboxKind(false))
             ->select('conversations.id', 'c.name', 'c.phone')->orderByDesc('conversations.id')->limit(20)->get();
 
         return response()->json($conversations);

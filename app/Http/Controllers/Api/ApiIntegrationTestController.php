@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ApiKey;
 use App\Models\EnquiryApiLog;
+use App\Services\EnquiryMessagingService;
 use App\Support\AccountContext;
 use App\Support\BackendExceptionLog;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -98,9 +99,9 @@ class ApiIntegrationTestController extends Controller
     {
         $body = json_decode((string) $response->getContent(), true);
         $status = $response->getStatusCode();
-        $phone = $method === 'POST' && is_string($payload['phone'] ?? null) && preg_match('/\A\+[1-9][0-9]{6,14}\z/', $payload['phone'])
-            ? $payload['phone']
-            : '';
+        $digits = $method === 'POST' && is_string($payload['phone'] ?? null) && strlen($payload['phone']) <= 50
+            ? EnquiryMessagingService::phoneDigits($payload['phone'])
+            : null;
         try {
             $mapping = $method === 'POST' && is_string($payload['enquiry_type'] ?? null)
                 && strlen($payload['enquiry_type']) <= 100
@@ -113,7 +114,7 @@ class ApiIntegrationTestController extends Controller
                 'enquiry_id' => 'test:'.$requestId,
                 'source' => 'integration_test',
                 'enquiry_type' => $mapping?->enquiry_type ?? '',
-                'phone' => $phone,
+                'phone' => $digits === null ? '' : '+'.$digits,
                 'template_name' => $mapping?->template_name,
                 'status' => $response->isSuccessful() ? 'completed' : 'failed',
                 'status_at' => now(),

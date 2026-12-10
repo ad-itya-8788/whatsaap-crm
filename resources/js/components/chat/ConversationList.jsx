@@ -24,15 +24,16 @@ export default function ConversationList({
   listScrollTop = 0,
   onListScroll,
   loading = false,
-  loadingMore = false,
   hasMore = false,
   error = '',
   filters,
   onFilterChange,
   onSelect,
+  loadingMore = false,
   onLoadMore,
   onRetry,
   showAssignees = false,
+  showTemplates = false,
   canDeleteConversations = false,
   onDeleteConversation,
   onTransferConversation,
@@ -88,6 +89,7 @@ export default function ConversationList({
   const quickFilters = [
     { label: 'All', status: 'all', assigned: 'all' },
     { label: 'Unread', status: 'unread', assigned: 'all' },
+    ...(showTemplates ? [{ label: 'Templates', status: 'templates', assigned: 'all' }] : []),
     ...(showAssignees ? [{ label: 'Assigned', status: 'all', assigned: 'me' }] : []),
     { label: 'Closed', status: 'closed', assigned: 'all' },
   ]
@@ -161,7 +163,11 @@ export default function ConversationList({
       <div
         className="chat-list"
         ref={listRef}
-        onScroll={(event) => onListScroll?.(event.currentTarget.scrollTop)}
+        onScroll={(event) => {
+          const list = event.currentTarget
+          onListScroll?.(list.scrollTop)
+          if (hasMore && !loading && !loadingMore && list.scrollHeight - list.clientHeight - list.scrollTop < 100) onLoadMore?.()
+        }}
       >
         {loading && conversations.length === 0 && (
           <div className="loading-state loading-state--emerald inbox-list-loader" role="status" aria-label="Loading conversations">
@@ -271,12 +277,12 @@ export default function ConversationList({
         {!loading && !error && !conversations.length && (
           <div className="list-placeholder"><Icon name="chat" size={22} /><span>No conversations match these filters.</span></div>
         )}
-        {hasMore && (
-          <button type="button" className="button button-sm button-secondary chat-load-more" onClick={onLoadMore} disabled={loadingMore}>
-            {loadingMore ? 'Loading...' : 'Load more conversations'}
-          </button>
-        )}
       </div>
+      {hasMore && !loading && <div className="inbox-history-load">
+        <button type="button" className="button button-sm button-secondary" disabled={loadingMore} onClick={onLoadMore}>
+          {loadingMore ? 'Loading more...' : 'Load more conversations'}
+        </button>
+      </div>}
     </section>
   )
 }

@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\Cursor;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -93,21 +94,37 @@ class ApiKeyIntegrationController extends Controller
             ->header('Cache-Control', 'private, no-store');
     }
 
-    public function logs(ApiKey $apiKey): JsonResponse
+    public function logs(Request $request, ApiKey $apiKey): JsonResponse
     {
-        $logs = $apiKey->enquiryLogs()->latest('id')->limit(100)->get()->map(fn (EnquiryApiLog $log) => [
+        $encoded = $request->validate(['cursor' => ['nullable', 'string', 'max:256']])['cursor'] ?? null;
+        $cursor = null;
+        if ($encoded !== null) {
+            $decoded = base64_decode(strtr($encoded, '-_', '+/'), true);
+            $parameters = $decoded === false ? null : json_decode($decoded, true);
+            if (! is_int($parameters['id'] ?? null) || $parameters['id'] < 1
+                || ! is_bool($parameters['_pointsToNextItems'] ?? null)) {
+                throw ValidationException::withMessages(['cursor' => 'Invalid API logs page.']);
+            }
+            $cursor = new Cursor(['id' => $parameters['id']], $parameters['_pointsToNextItems']);
+        }
+        $page = $apiKey->enquiryLogs()->latest('id')->cursorPaginate(25, [
+            'id', 'application_name', 'enquiry_id', 'enquiry_type', 'phone', 'template_name', 'status',
+            'http_status', 'message_id', 'whatsapp_message_id', 'error_reason', 'error_code',
+            'request_method', 'request_endpoint', 'duration_ms', 'created_at', 'source', 'recipient_name',
+        ], 'cursor', $cursor);
+        $logs = $page->through(fn (EnquiryApiLog $log) => [
             'id' => $log->id,
             'application_name' => $log->application_name,
             'enquiry_id' => $log->enquiry_id,
             'enquiry_type' => $log->enquiry_type,
-            'phone' => $log->source === 'integration_test' ? $log->phone : null,
+            'phone' => $log->phone ?: null,
             'template_name' => $log->template_name,
             'status' => $log->status,
             'http_status' => $log->http_status,
             'message_id' => $log->message_id,
             'whatsapp_message_id' => $log->whatsapp_message_id,
             'error_reason' => $log->source === 'integration_test'
-                || ($log->source === 'enquiry' && ! $log->phone && ! $log->recipient_name) ? $log->error_reason : null,
+                || ($log->source === 'enquiry' && ! $log->message_id && ! $log->recipient_name) ? $log->error_reason : null,
             'error_code' => $log->error_code,
             'request_method' => $log->request_method,
             'request_endpoint' => $log->request_endpoint,
@@ -115,7 +132,11 @@ class ApiKeyIntegrationController extends Controller
             'created_at' => $log->created_at,
         ]);
 
-        return response()->json(['data' => $logs])->header('Cache-Control', 'private, no-store');
+        return response()->json([
+            'data' => $logs->items(),
+            'next_cursor' => $logs->nextCursor()?->encode(),
+            'previous_cursor' => $logs->previousCursor()?->encode(),
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     // Enquiry mapping ka data validate karta hai.

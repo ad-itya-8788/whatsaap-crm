@@ -3,6 +3,7 @@ import { hasPermission } from '../../lib/moduleAccess.js'
 import { useCallback, useEffect, useState } from 'react'
 import api, { csrf } from '../../api/client.js'
 import Icon from '../common/Icon.jsx'
+import PageControls from '../common/PageControls.jsx'
 import { useToast } from '../common/ToastProvider.jsx'
 import { errorMessage, relativeTime } from '../../lib/utils.js'
 
@@ -16,21 +17,36 @@ export default function AiKnowledgePanel() {
   const canReindex = hasPermission(user, 'ai_agents', 'manage')
   const toast = useToast()
   const [documents, setDocuments] = useState([])
+  const [page, setPage] = useState(1)
+  const [lastPage, setLastPage] = useState(1)
+  const [loading, setLoading] = useState(true)
   const [form, setForm] = useState(EMPTY)
   const [editing, setEditing] = useState(null)
   const [busy, setBusy] = useState(false)
   const [reindexing, setReindexing] = useState(false)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal) => {
+    setLoading(true)
     try {
-      const { data } = await api.get('/api/app/ai/knowledge')
-      setDocuments(Array.isArray(data) ? data : data.data || [])
+      const { data } = await api.get('/api/app/ai/knowledge', { params: { page }, signal, cache: false })
+      if (signal?.aborted) return
+      if (page > data.last_page) setPage(data.last_page)
+      else {
+        setDocuments(data.data)
+        setLastPage(data.last_page)
+      }
     } catch (error) {
-      toast.error(errorMessage(error, 'Unable to load knowledge documents.'))
+      if (!signal?.aborted) toast.error(errorMessage(error, 'Unable to load knowledge documents.'))
+    } finally {
+      if (!signal?.aborted) setLoading(false)
     }
-  }, [toast])
+  }, [page, toast])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    const controller = new AbortController()
+    load(controller.signal)
+    return () => controller.abort()
+  }, [load])
 
   const save = async (event) => {
     event.preventDefault()
@@ -86,7 +102,8 @@ export default function AiKnowledgePanel() {
           </div>
           {canReindex && <button type="button" className="button button-secondary button-sm" onClick={reindex} disabled={reindexing}><Icon name="refresh" size={14} /> {reindexing ? 'Indexing...' : 'Reindex all'}</button>}
         </div>
-        {!documents.length && <div className="list-placeholder">No knowledge documents yet.</div>}
+        {loading && <div className="list-placeholder" role="status">Loading knowledge documents…</div>}
+        {!loading && !documents.length && <div className="list-placeholder">No knowledge documents yet.</div>}
         <div className="agents-doc-list">
           {documents.map((document) => (
             <div className="agents-doc" key={document.id}>
@@ -104,6 +121,9 @@ export default function AiKnowledgePanel() {
             </div>
           ))}
         </div>
+        <PageControls label="Knowledge document pages" page={page} lastPage={lastPage} busy={loading || busy}
+          onPrevious={page > 1 ? () => setPage(page - 1) : undefined}
+          onNext={page < lastPage ? () => setPage(page + 1) : undefined} />
       </div>
 
       {(editing ? canUpdate : canCreate) && (

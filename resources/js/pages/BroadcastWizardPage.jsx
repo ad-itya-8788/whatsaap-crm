@@ -655,7 +655,7 @@ export default function BroadcastWizardPage() {
                     ))}
                   </ul>}
                   {preview.last_page > 1 && (
-                    <div className="bc-audience-pagination">
+                    <div className="bc-audience-pagination page-controls">
                       <button type="button" className="button button-secondary button-sm" disabled={busy || audiencePage <= 1} onClick={() => setAudiencePage((page) => page - 1)}>Previous</button>
                       <span>Page {audiencePage} of {preview.last_page}</span>
                       <button type="button" className="button button-secondary button-sm" disabled={busy || audiencePage >= preview.last_page} onClick={() => setAudiencePage((page) => page + 1)}>Next</button>

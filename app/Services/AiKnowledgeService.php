@@ -15,7 +15,7 @@ class AiKnowledgeService
     public function documents()
     {
         try {
-            return AiKnowledgeDocument::query()->latest()->get();
+            return AiKnowledgeDocument::query()->latest()->orderByDesc('id')->paginate(25);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

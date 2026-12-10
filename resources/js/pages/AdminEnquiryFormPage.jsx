@@ -1,3 +1,4 @@
+import PageControls from '../components/common/PageControls.jsx'
 import { Head, Link } from '@inertiajs/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api from '../api/client.js'
@@ -217,15 +218,9 @@ export default function AdminEnquiryFormPage() {
               </tbody>
             </table>
           </div>
-          <nav className="admin-enquiry-pagination" aria-label="Enquiry pages">
-            <span>Page {records.current_page} of {records.last_page}</span>
-            <div>
-              <button type="button" className="button button-sm button-secondary" disabled={page === 1}
-                onClick={() => setPage((current) => current - 1)}>Previous</button>
-              <button type="button" className="button button-sm button-secondary" disabled={page >= records.last_page}
-                onClick={() => setPage((current) => current + 1)}>Next</button>
-            </div>
-          </nav>
+          <PageControls label="Enquiry pages" page={page} lastPage={records.last_page}
+            onPrevious={page > 1 ? () => setPage((current) => current - 1) : undefined}
+            onNext={page < records.last_page ? () => setPage((current) => current + 1) : undefined} />
         </section>}
       </div>
     </div>

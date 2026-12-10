@@ -1,3 +1,4 @@
+import PageControls from '../common/PageControls.jsx'
 import { useCallback, useEffect, useState } from 'react'
 import api from '../../api/client.js'
 import { errorMessage, extractList, formatDate } from '../../lib/utils.js'
@@ -264,13 +265,9 @@ export default function TeamInvitations({ roles, showForm, onClose }) {
         </div>
       )}
       {lastPage > 1 && (
-        <div className="pagination">
-          <span className="muted">Page {page} of {lastPage}</span>
-          <div className="pagination-actions">
-            <button type="button" className="button button-sm button-secondary" disabled={loading || page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-            <button type="button" className="button button-sm button-secondary" disabled={loading || page >= lastPage} onClick={() => setPage(page + 1)}>Next</button>
-          </div>
-        </div>
+        <PageControls label="Invitation pages" page={page} lastPage={lastPage} busy={loading}
+          onPrevious={page > 1 ? () => setPage(page - 1) : undefined}
+          onNext={page < lastPage ? () => setPage(page + 1) : undefined} />
       )}
       <ConfirmDialog open={Boolean(revoking)} title="Revoke invitation?" message="Anyone with this link will lose access to it." confirmLabel="Revoke invitation" busy={busy} onConfirm={revoke} onCancel={() => setRevoking(null)} />
     </section>

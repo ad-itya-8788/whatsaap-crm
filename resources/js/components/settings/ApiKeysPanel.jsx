@@ -71,11 +71,34 @@ function KeySelector({ keys, value, onChange, disabled }) {
   )
 }
 
-function LogsTab({ logs, loading, error, onRefresh }) {
+function LogsTab({ keyId }) {
+  const [position, setPosition] = useState({ cursor: null, number: 1 })
+  const [reload, setReload] = useState(0)
+  const [result, setResult] = useState(null)
+  const current = result?.position === position && result?.reload === reload ? result : null
+  const { data: logs = [], next_cursor: next, previous_cursor: previous } = current?.data ?? {}
+  const loading = !current
+  const error = current?.error
+  const onRefresh = () => setReload((value) => value + 1)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api.get(`/api/app/api-keys/${keyId}/logs`, {
+      params: position.cursor ? { cursor: position.cursor } : undefined,
+      signal: controller.signal,
+      cache: false,
+    }).then(({ data }) => {
+      if (!controller.signal.aborted) setResult({ position, reload, data })
+    }).catch((err) => {
+      if (!controller.signal.aborted) setResult({ position, reload, error: apiError(err, 'Unable to load API logs.') })
+    })
+    return () => controller.abort()
+  }, [keyId, position, reload])
+
   return (
     <div className="settings-panel-stack">
       <div className="panel-header api-block-header">
-        <p className="muted">Latest 100 requests for this application. Delivery updates are applied when WhatsApp sends a status callback.</p>
+        <p className="muted">Requests for this application, newest first. Delivery updates come from WhatsApp status callbacks.</p>
         <button type="button" className="button button-sm button-secondary" onClick={onRefresh} disabled={loading}><Icon name="refresh" size={15} /> Refresh</button>
       </div>
       {loading && (
@@ -90,33 +113,34 @@ function LogsTab({ logs, loading, error, onRefresh }) {
           <button type="button" className="button button-sm button-secondary" onClick={onRefresh}>Try again</button>
         </div>
       )}
-      {!loading && !error && !logs.length && <p className="muted">No API requests yet.</p>}
+      {!loading && !error && !logs.length && <p className="muted">{position.number === 1 ? 'No API requests yet.' : 'No API requests on this page.'}</p>}
       {!loading && !error && logs.length > 0 && (
-        <div className="table-wrap">
+        <div className="table-wrap api-data-scroll api-log-table" role="region" aria-label="API log records" tabIndex={0}>
           <table className="data-table">
             <thead>
               <tr>
-                <th>Created</th><th>Method</th><th>Endpoint</th><th>HTTP</th><th>Duration</th><th>Request reference</th>
-                <th>Type</th><th>Phone</th><th>Template</th><th>Status</th>
-                <th>WhatsApp ID</th><th>Error</th>
+                <th scope="col">Created</th><th scope="col">Phone</th><th scope="col">Status</th>
+                <th scope="col">Method</th><th scope="col">Endpoint</th><th scope="col">HTTP</th><th scope="col">Duration</th>
+                <th scope="col">Request reference</th><th scope="col">Type</th><th scope="col">Template</th>
+                <th scope="col">WhatsApp ID</th><th scope="col">Error</th>
               </tr>
             </thead>
             <tbody>
               {logs.map((log) => (
                 <tr key={log.id}>
                   <td>{formatDate(log.created_at)}</td>
+                  <td>{log.phone || '—'}</td>
+                  <td>
+                    <span className={`api-status api-status-${String(log.status).toLowerCase()}`}>{log.status}</span>
+                    {statusHint(log.status) && <small className="api-table-secondary">{statusHint(log.status)}</small>}
+                  </td>
                   <td>{log.request_method || '—'}</td>
                   <td className="wrap-cell"><code>{log.request_endpoint || '—'}</code></td>
                   <td>{log.http_status ?? '—'}</td>
                   <td>{log.duration_ms == null ? '—' : `${log.duration_ms} ms`}</td>
                   <td><code>{log.enquiry_id}</code></td>
                   <td><code>{log.enquiry_type || '—'}</code></td>
-                  <td>{log.phone || '—'}</td>
                   <td>{log.template_name || '—'}</td>
-                  <td>
-                    <span className={`api-status api-status-${String(log.status).toLowerCase()}`}>{log.status}</span>
-                    {statusHint(log.status) && <small className="api-table-secondary">{statusHint(log.status)}</small>}
-                  </td>
                   <td>{log.whatsapp_message_id ? <span title={log.whatsapp_message_id}>{log.whatsapp_message_id.slice(0, 18)}…</span> : '—'}</td>
                   <td className="wrap-cell">
                     <span>{log.error_reason || '—'}</span>
@@ -128,6 +152,13 @@ function LogsTab({ logs, loading, error, onRefresh }) {
           </table>
         </div>
       )}
+      <nav className="api-pagination page-controls" aria-label="API log pages">
+        <button type="button" className="button button-sm button-secondary" disabled={loading || position.number === 1}
+          onClick={() => setPosition(previous ? { cursor: previous, number: position.number - 1 } : { cursor: null, number: 1 })}>Previous</button>
+        <span aria-live="polite">Page {position.number}{!loading && !error && ` · ${logs.length} records`}</span>
+        <button type="button" className="button button-sm button-secondary" disabled={loading || !next}
+          onClick={() => setPosition({ cursor: next, number: position.number + 1 })}>Next</button>
+      </nav>
     </div>
   )
 }
@@ -142,16 +173,13 @@ export default function ApiKeysPanel({ canManage, canTest, canEditMedia, canRota
   const [options, setOptions] = useState(() => cachedOptions?.data?.data ?? { templates: [], sender_available: false })
   const [mappingList, setMappingList] = useState(emptyList)
   const [mappingRevision, setMappingRevision] = useState(0)
-  const [logs, setLogs] = useState([])
   const [selectedKeyId, setSelectedKeyId] = useState(initialKeyId)
   const [issuedKey, setIssuedKey] = useState(null)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(() => canManage && !cachedKeys)
   const [optionsLoading, setOptionsLoading] = useState(false)
-  const [logsLoading, setLogsLoading] = useState(false)
   const [error, setError] = useState('')
   const [optionsError, setOptionsError] = useState('')
-  const [logsError, setLogsError] = useState('')
 
   const loadKeys = useCallback(async (signal) => {
     const cached = getCachedApiResponse('/api/app/api-keys')
@@ -205,26 +233,6 @@ export default function ApiKeysPanel({ canManage, canTest, canEditMedia, canRota
     }
   }, [])
 
-  const loadLogs = useCallback(async (keyId, signal) => {
-    if (!keyId) {
-      setLogs([])
-      setLogsError('')
-      return
-    }
-    const cached = getCachedApiResponse(`/api/app/api-keys/${keyId}/logs`)
-    setLogs(cached?.data?.data ?? [])
-    setLogsError('')
-    setLogsLoading(!cached)
-    try {
-      const { data } = await api.get(`/api/app/api-keys/${keyId}/logs`, { signal })
-      if (!signal?.aborted) setLogs(data.data)
-    } catch (err) {
-      if (!signal?.aborted) setLogsError(apiError(err, 'Unable to load API logs.'))
-    } finally {
-      if (!signal?.aborted) setLogsLoading(false)
-    }
-  }, [])
-
   useEffect(() => {
     if (!canManage) return
     const controller = new AbortController()
@@ -262,13 +270,6 @@ export default function ApiKeysPanel({ canManage, canTest, canEditMedia, canRota
     loadMappings(selectedKey.id, controller.signal)
     return () => controller.abort()
   }, [canManage, activeTab, selectedKey?.id, loadMappings, mappingRevision])
-
-  useEffect(() => {
-    if (!canManage || !selectedKey || activeTab !== 'logs') return
-    const controller = new AbortController()
-    loadLogs(selectedKey.id, controller.signal)
-    return () => controller.abort()
-  }, [canManage, activeTab, selectedKey?.id, loadLogs])
 
   const create = async (payload) => {
     setBusy(true)
@@ -403,7 +404,6 @@ export default function ApiKeysPanel({ canManage, canTest, canEditMedia, canRota
   const selectTab = (tabId) => {
     setActiveTab(tabId)
     setError('')
-    setLogsError('')
   }
 
   const handleTabKey = (event) => {
@@ -466,7 +466,7 @@ export default function ApiKeysPanel({ canManage, canTest, canEditMedia, canRota
               keys={keys}
               value={String(selectedKey?.id || '')}
               disabled={busy}
-              onChange={(value) => { setSelectedKeyId(value); setError(''); setLogsError('') }}
+              onChange={(value) => { setSelectedKeyId(value); setError('') }}
             />
           )}
           <div role={guideOnly ? undefined : 'tabpanel'} className="api-tab-panel" id="api-key-tab-panel" aria-labelledby={guideOnly ? undefined : `api-tab-${activeTab}`}>
@@ -520,12 +520,7 @@ export default function ApiKeysPanel({ canManage, canTest, canEditMedia, canRota
                 onRotateKey={canRotateKey ? rotateKey : undefined} />
             )}
             {!needsKey && activeTab === 'logs' && (
-              <LogsTab
-                logs={logs}
-                loading={logsLoading}
-                error={logsError}
-                onRefresh={() => loadLogs(selectedKey.id)}
-              />
+              <LogsTab key={selectedKey.id} keyId={selectedKey.id} />
             )}
             {activeTab === 'reports' && <ApiReportsTab />}
           </div>

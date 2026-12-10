@@ -255,6 +255,17 @@
 
 .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 10px var(--space-4); color: var(--muted); font-size: var(--fs-sm); }
 .pagination-actions { display: flex; align-items: center; gap: var(--space-2); }
+.page-controls.page-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.page-controls > button, .page-controls > a { white-space: nowrap; }
 
 .empty-state { display: flex; min-height: 160px; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-5) var(--space-4); color: var(--muted); text-align: center; }
 .empty-state > svg { width: 20px; height: 20px; color: var(--muted); }

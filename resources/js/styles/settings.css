@@ -335,6 +335,11 @@
 .api-report-metric strong { grid-column: 2; color: var(--ink); font-size: 20px; }
 .api-report-table { overflow-x: auto; border: 0; border-radius: 10px; }
 .api-report-table th, .api-report-table td { white-space: nowrap; }
+.api-data-scroll { max-width: 100%; overflow-x: auto; }
+.api-log-table th, .api-log-table td { white-space: nowrap; }
+.api-log-table .wrap-cell { min-width: 11rem; white-space: normal; overflow-wrap: anywhere; }
+.api-pagination { justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.api-pagination span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .api-report-dialog { width: min(580px, calc(100% - 32px)); max-height: 85dvh; padding: 20px; border: 0; border-radius: 12px; background: var(--surface); color: var(--ink); }
 .api-report-dialog::backdrop { background: rgb(0 0 0 / .48); }
 .api-report-dialog h3 { margin: 0 0 10px; }

@@ -204,7 +204,7 @@ export default function MessageQueuePage({ admin = false }) {
           {!loading && !rows.length && !error && <tr><td colSpan={canManage ? 10 : 9} className="mq-empty">No messages match these filters.</td></tr>}
         </tbody></table>
       </div>
-      {data && <footer className="mq-pagination">
+      {data && <footer className="mq-pagination page-controls">
         <button className="button button-secondary" type="button" disabled={loading || filters.page <= 1} onClick={() => updateFilter({ page: filters.page - 1 })}>Previous</button>
         <span>Page {filters.page}</span>
         <button className="button button-secondary" type="button" disabled={loading || !data.page.next_page_url} onClick={() => updateFilter({ page: filters.page + 1 })}>Next</button>

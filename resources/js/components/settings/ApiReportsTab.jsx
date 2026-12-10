@@ -21,13 +21,14 @@ const metrics = [
 const testMetrics = [['total', 'API Tests', 'chart'], ['completed', 'Completed Requests', 'check'], ['failed', 'Failed Requests', 'close']]
 const testStatuses = [['completed', 'Completed Requests'], ['failed', 'Failed Requests']]
 const selections = [['application_name', 'API Application'], ['enquiry_type', 'Enquiry Type'], ['template_name', 'Template Name']]
-const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const reportTimezone = 'Asia/Kolkata'
+const dateTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: reportTimezone })
 const formatDate = (value) => value ? dateTime.format(new Date(value)) : '—'
 
 function reportParams(filters) {
   return {
     ...Object.fromEntries(Object.entries(filters).filter(([key, value]) => value && (filters.period === 'custom' || !['from', 'to'].includes(key)))),
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timezone: reportTimezone,
   }
 }
 
@@ -62,6 +63,7 @@ export default function ApiReportsTab() {
   const [draft, setDraft] = useState(defaults)
   const [applied, setApplied] = useState(defaults)
   const [page, setPage] = useState(1)
+  const [revision, setRevision] = useState(0)
   const [result, setResult] = useState(null)
   const [options, setOptions] = useState({})
   const [loading, setLoading] = useState(true)
@@ -69,7 +71,8 @@ export default function ApiReportsTab() {
   const [error, setError] = useState('')
   const [optionsError, setOptionsError] = useState('')
   const [detailsId, setDetailsId] = useState(null)
-  const details = result?.report.data.find((row) => row.id === detailsId)
+  const visibleReport = result?.report.current_page === page ? result.report : null
+  const details = visibleReport?.data.find((row) => row.id === detailsId)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -81,35 +84,36 @@ export default function ApiReportsTab() {
 
   useEffect(() => {
     const controller = new AbortController()
-    let busy = false
-    const load = async (showLoading) => {
-      if (busy || controller.signal.aborted) return
-      busy = true
-      if (showLoading) { setLoading(true); setError('') }
+    const load = async () => {
+      setLoading(true)
+      setError('')
       try {
-        const { data } = await api.get(endpoint, { params: { ...reportParams(applied), page }, signal: controller.signal })
+        const { data } = await api.get(endpoint, { params: { ...reportParams(applied), page }, signal: controller.signal, cache: false })
         if (!controller.signal.aborted) {
           if (page > data.report.last_page) setPage(data.report.last_page)
           else setResult(data)
           setError('')
         }
       } catch (failure) {
-        if (!controller.signal.aborted && showLoading) setError(errorMessage(failure, 'Unable to load API message reports.'))
+        if (!controller.signal.aborted) setError(errorMessage(failure, 'Unable to load API message reports.'))
       } finally {
-        busy = false
-        if (!controller.signal.aborted && showLoading) setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       }
     }
-    load(true)
-    const timer = window.setInterval(() => { if (!document.hidden) load(false) }, 15000)
-    return () => { controller.abort(); window.clearInterval(timer) }
-  }, [applied, page])
+    load()
+    return () => controller.abort()
+  }, [applied, page, revision])
 
   const change = (event) => {
     const { name, value } = event.target
     setDraft((current) => ({ ...current, [name]: value, ...(name === 'records' && { status: '' }) }))
   }
-  const apply = (filters) => { setPage(1); setApplied({ ...filters }) }
+  const apply = (filters) => {
+    setResult(null)
+    setDetailsId(null)
+    setPage(1)
+    setApplied({ ...filters })
+  }
   const exportCsv = async () => {
     if (exporting) return
     setExporting(true)
@@ -133,9 +137,14 @@ export default function ApiReportsTab() {
     <div className="settings-panel-stack api-reports">
       <div className="settings-actions api-report-heading">
         <h3>API Message Reports</h3>
-        <button type="button" className="button button-secondary" onClick={exportCsv} disabled={loading || exporting}>
-          <Icon name="download" size={15} /> {exporting ? 'Exporting…' : 'Export Excel'}
-        </button>
+        <div className="settings-actions">
+          <button type="button" className="button button-secondary" disabled={loading} onClick={() => setRevision((value) => value + 1)}>
+            <Icon name="refresh" size={15} /> Refresh
+          </button>
+          <button type="button" className="button button-secondary" onClick={exportCsv} disabled={loading || exporting}>
+            <Icon name="download" size={15} /> {exporting ? 'Exporting…' : 'Export Excel'}
+          </button>
+        </div>
       </div>
       {(error || optionsError) && <p className="alert alert-error" role="alert">{error || optionsError}</p>}
       <form className="api-report-filters" onSubmit={(event) => { event.preventDefault(); apply(draft) }}>
@@ -171,13 +180,13 @@ export default function ApiReportsTab() {
           <span className="loading-state__message">Preparing your message analytics.</span>
         </div>
       )}
-      {!loading && result && result.report.data.length === 0 && <p className="muted">No records match these filters.</p>}
-      {result?.report.data.length > 0 && (
-        <div className="api-report-table" aria-busy={loading}>
+      {!loading && visibleReport?.data.length === 0 && <p className="muted">No records match these filters.</p>}
+      {visibleReport?.data.length > 0 && (
+        <div className="api-report-table api-data-scroll" role="region" aria-label="API report records" tabIndex={0} aria-busy={loading}>
           <table className="data-table">
             <thead><tr>{['Sr. No.', 'Parent Name', 'Phone Number', 'Enquiry Type', 'Template Name', 'Application', 'Status', 'Date & Time', 'Actions'].map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-            <tbody>{result.report.data.map((row, index) => <tr key={row.id}>
-              <td>{result.report.from + index}</td><td>{row.recipient_name || '—'}</td><td>{row.phone || '—'}</td>
+            <tbody>{visibleReport.data.map((row, index) => <tr key={row.id}>
+              <td>{visibleReport.from + index}</td><td>{row.recipient_name || '—'}</td><td>{row.phone || '—'}</td>
               <td>{row.enquiry_type || '—'}</td><td>{row.template_name || '—'}</td><td>{row.application_name}</td>
               <td><Status value={row.status} /></td><td>{formatDate(row.created_at)}</td>
               <td><button type="button" className="button button-sm button-secondary" onClick={() => setDetailsId(row.id)}>View Details</button></td>
@@ -185,11 +194,11 @@ export default function ApiReportsTab() {
           </table>
         </div>
       )}
-      {result?.report.last_page > 1 && <div className="settings-actions">
+      {result?.report.total > 0 && <nav className="api-pagination page-controls" aria-label="API report pages">
         <button type="button" className="button button-secondary" disabled={loading || page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-        <span>Page {result.report.current_page} of {result.report.last_page}</span>
+        <span aria-live="polite">Page {page} of {result.report.last_page} · {result.report.total} records</span>
         <button type="button" className="button button-secondary" disabled={loading || page >= result.report.last_page} onClick={() => setPage(page + 1)}>Next</button>
-      </div>}
+      </nav>}
       {details && <ReportDetails record={details} onClose={() => setDetailsId(null)} />}
     </div>
   )

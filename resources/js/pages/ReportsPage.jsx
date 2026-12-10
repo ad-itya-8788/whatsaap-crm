@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import TemplateSendDetails from '../components/chat/TemplateSendDetails.jsx'
+import { useAuth } from '../context/AuthContext.jsx'
 import { Link } from '@inertiajs/react'
 import {
   Bar,
@@ -234,6 +236,9 @@ function EmptyState({ icon, title, description }) {
 }
 
 export default function ReportsPage() {
+  const { user } = useAuth()
+  const isOwner = user?.is_owner ?? user?.role === 'owner'
+  const [section, setSection] = useState('overview')
   const initial = useMemo(() => presetRange('last30'), [])
   const [preset, setPreset] = useState('last30')
   const [from, setFrom] = useState(initial.from)
@@ -366,6 +371,10 @@ export default function ReportsPage() {
         }
       />
 
+      {isOwner && <nav className="rp-presets" aria-label="Report sections">
+        <button type="button" className="button button-secondary" aria-current={section === 'overview' ? 'page' : undefined} onClick={() => setSection('overview')}>Overview</button>
+        <button type="button" className="button button-secondary" aria-current={section === 'template-sends' ? 'page' : undefined} onClick={() => setSection('template-sends')}>Template Send Details</button>
+      </nav>}
       <section className="rp-filter-card">
         <div className="rp-presets" role="group" aria-label="Date range presets">
           {PRESETS.map((item) => (
@@ -408,6 +417,10 @@ export default function ReportsPage() {
           <span className="rp-range-note" role="status">{loading && !report ? 'Loading' : 'Date range'} {applied.from} to {applied.to}</span>
         </form>
       </section>
+      {section === 'template-sends' && isOwner
+        ? <TemplateSendDetails key={applied.from + applied.to} endpoint="/api/app/reports/template-sends" range={applied} />
+        : <>
+
 
       {error && <div className="alert alert-error" role="alert">{error}</div>}
       <div className="rp-summary-grid" aria-busy={loading && !report}>
@@ -637,6 +650,7 @@ export default function ReportsPage() {
           </div>
         </>
       )}
+      </>}
     </div>
   )
 }

@@ -576,7 +576,7 @@ export default function BroadcastDetailPage() {
                 ? `Showing ${(pagination.currentPage - 1) * perPage + 1}–${(pagination.currentPage - 1) * perPage + recipients.length} of ${pagination.total} recipients`
                 : `Showing 0 of ${pagination.total} recipients`}
             </span>
-            <nav className="bcd-pagination" aria-label="Recipient pages">
+            <nav className="bcd-pagination page-controls" aria-label="Recipient pages">
               <button type="button" className="button button-sm button-secondary" disabled={loading || Boolean(busy) || pagination.currentPage <= 1} onClick={() => load(pagination.currentPage - 1)}>Previous</button>
               <span>Page {pagination.currentPage} of {pagination.lastPage}</span>
               <button type="button" className="button button-sm button-secondary" disabled={loading || Boolean(busy) || pagination.currentPage >= pagination.lastPage} onClick={() => load(pagination.currentPage + 1)}>Next</button>

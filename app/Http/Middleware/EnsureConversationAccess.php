@@ -16,7 +16,7 @@ class EnsureConversationAccess
     {
         try {
             $user = $request->user();
-            if ($user?->isOwner() || ($request->isMethodSafe() && $user?->canViewWorkspaceInbox())) {
+            if ($user?->isOwner()) {
                 return $next($request);
             }
 
@@ -24,9 +24,12 @@ class EnsureConversationAccess
 
             $message = $request->route('message');
             $conversation = $request->route('conversation') ?? ($message instanceof Message ? $message->conversation : null);
-            $assignedAgentId = $conversation instanceof Conversation
-                ? $conversation->assigned_agent_id
-                : Conversation::query()->whereKey($conversation)->value('assigned_agent_id');
+            $conversation = $conversation instanceof Conversation ? $conversation : Conversation::query()->find($conversation);
+            abort_if(! $conversation || $conversation->isTemplateOnly(), 404);
+            if ($request->isMethodSafe() && $user->canViewWorkspaceInbox()) {
+                return $next($request);
+            }
+            $assignedAgentId = $conversation->assigned_agent_id;
 
             if (! $assignedAgentId || (int) $assignedAgentId !== (int) $user->id) {
                 abort(404);

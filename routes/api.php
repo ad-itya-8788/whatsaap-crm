@@ -215,6 +215,8 @@ Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
                     }
                 });
 
+                Route::get('/reports/template-sends', [\App\Http\Controllers\Api\TemplateSendReportController::class, 'index'])
+                    ->middleware(['module:reports', 'role:owner']);
                 Route::get('/reports/overview', [ReportController::class, 'overview'])->middleware('module:reports');
                 Route::get('/reports/agents', [ReportController::class, 'agents'])->middleware('module:reports');
                 Route::get('/reports/trend', [ReportController::class, 'trend'])->middleware('module:reports');

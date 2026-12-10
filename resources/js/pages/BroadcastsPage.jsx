@@ -1,3 +1,4 @@
+import PageControls from '../components/common/PageControls.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { hasPermission } from '../lib/moduleAccess.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -343,13 +344,9 @@ export default function BroadcastsPage() {
           </div>
         ) : null}
         {pagination.lastPage > 1 ? (
-          <div className="pagination">
-            <span>Page {pagination.currentPage} of {pagination.lastPage}</span>
-            <div className="pagination-actions">
-              <button type="button" className="button button-secondary" disabled={pagination.currentPage <= 1} onClick={() => load(pagination.currentPage - 1)}>Previous</button>
-              <button type="button" className="button button-secondary" disabled={pagination.currentPage >= pagination.lastPage} onClick={() => load(pagination.currentPage + 1)}>Next</button>
-            </div>
-          </div>
+          <PageControls label="Broadcast pages" page={pagination.currentPage} lastPage={pagination.lastPage} busy={loading}
+            onPrevious={pagination.currentPage > 1 ? () => load(pagination.currentPage - 1) : undefined}
+            onNext={pagination.currentPage < pagination.lastPage ? () => load(pagination.currentPage + 1) : undefined} />
         ) : null}
       </section>
     </div>

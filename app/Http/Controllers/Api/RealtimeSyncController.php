@@ -40,7 +40,11 @@ class RealtimeSyncController extends Controller
                 'conversation_cursor' => ['sometimes', 'integer', 'min:0'],
                 'skip_messages' => ['sometimes', 'boolean'],
                 'skip_conversations' => ['sometimes', 'boolean'],
+                'inbox_kind' => ['sometimes', 'in:normal,templates'],
             ]);
+            $owner = $request->user()->isOwner();
+            $templates = ($data['inbox_kind'] ?? 'normal') === 'templates';
+            abort_if($templates && ! $owner, 403);
 
             $serverTime = isset($data['through']) ? Carbon::parse($data['through']) : now();
             // Include the boundary second because the database timestamps have second precision.
@@ -52,13 +56,15 @@ class RealtimeSyncController extends Controller
             $messages = collect();
             $conversationAccessible = null;
             if (! empty($data['conversation_id']) && empty($data['skip_messages'])) {
-                $conversationAccessible = $workspaceInbox || Conversation::query()->whereKey($data['conversation_id'])
-                    ->where('assigned_agent_id', $userId)->exists();
+                $conversationAccessible = Conversation::query()->whereKey($data['conversation_id'])
+                    ->when(! $owner, fn ($query) => $query->inboxKind())
+                    ->when(! $workspaceInbox, fn ($query) => $query->where('assigned_agent_id', $userId))->exists();
             }
             if ($conversationAccessible) {
                 $messages = Message::query()
                     ->where('conversation_id', $data['conversation_id'])
-                    ->when(! $workspaceInbox, fn ($query) => $query->whereHas('conversation', fn ($conversation) => $conversation->where('assigned_agent_id', $userId)))
+                    ->when(! $owner, fn ($query) => $query->whereHas('conversation', fn ($conversation) => $conversation->inboxKind()
+                        ->when(! $workspaceInbox, fn ($query) => $query->where('assigned_agent_id', $userId))))
                     ->where('id', '>', $data['message_cursor'] ?? 0)
                     ->where('updated_at', '<=', $serverTime)
                     ->where(function ($query) use ($data, $messageSince) {
@@ -88,6 +94,12 @@ class RealtimeSyncController extends Controller
             $conversations = collect();
             if (empty($data['skip_conversations'])) {
                 $conversations = Conversation::query()
+                    ->where(function ($query) use ($templates, $since): void {
+                        $query->inboxKind($templates);
+                        if ($templates && $since) {
+                            $query->orWhere('inbox_promoted_at', '>=', $since);
+                        }
+                    })
                     ->when(! $workspaceInbox, fn ($query) => $query->where('assigned_agent_id', $userId))
                     ->with(['contact.tags', 'assignedAgent:id,name,avatar_url'])
                     ->withCount('notes')

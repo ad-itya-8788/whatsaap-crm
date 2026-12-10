@@ -30,6 +30,14 @@ Route::middleware(['auth', 'active', 'super_admin'])
                 ->middleware('throttle:send');
             Route::get('/system-health', [SystemHealthController::class, 'index'])->name('system-health');
             Route::get('/reports', [ReportsController::class, 'index'])->name('reports');
+            Route::prefix('/reports/{organization}')->whereNumber('organization')
+                ->controller(\App\Http\Controllers\Api\TemplateSendReportController::class)->group(function (): void {
+                    Route::get('/template-sends', 'organization')->name('reports.template-sends');
+                    Route::get('/inbox', 'conversations')->name('reports.inbox');
+                    Route::get('/inbox/{conversation}', 'history')->whereNumber('conversation')->name('reports.inbox.history');
+                    Route::get('/inbox/{conversation}/media/{message}', 'media')
+                        ->whereNumber(['conversation', 'message'])->name('reports.inbox.media');
+                });
             Route::get('/reports/organizations', [ReportsController::class, 'organizations'])->name('reports.organizations');
             Route::get('/reports/{organization}/data', [ReportsController::class, 'data'])->whereNumber('organization')->name('reports.data');
             Route::post('/reports/{organization}/exports', [ReportsController::class, 'createExport'])

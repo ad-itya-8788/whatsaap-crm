@@ -1,3 +1,4 @@
+import PageControls from '../components/common/PageControls.jsx'
 import { hasPermission } from '../lib/moduleAccess.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -153,6 +154,8 @@ export default function TemplatesPage() {
   const [editorSource, setEditorSource] = useState(null)
   const [facets, setFacets] = useState({})
   const [nextTemplateCursor, setNextTemplateCursor] = useState(null)
+  const [previousTemplateCursor, setPreviousTemplateCursor] = useState(null)
+  const [templatePage, setTemplatePage] = useState(1)
   const [loadingMoreTemplates, setLoadingMoreTemplates] = useState(false)
   const templateRequest = useRef(null)
   const [form, setForm] = useState(blankForm)
@@ -186,8 +189,8 @@ export default function TemplatesPage() {
   const [loadedEditorRoute, setLoadedEditorRoute] = useState('')
   const editorReady = isEditor && loadedEditorRoute === editorRoute
 
-  const load = useCallback(async ({ cursor = null, force = false } = {}) => {
-    if (isEditor || (cursor && templateRequest.current)) return
+  const load = useCallback(async ({ cursor = null, page = 1, force = false } = {}) => {
+    if (isEditor || (page > 1 && templateRequest.current)) return
     templateRequest.current?.abort()
     const controller = new AbortController()
     templateRequest.current = controller
@@ -199,6 +202,8 @@ export default function TemplatesPage() {
     if (cached) {
       setTemplates(extractList(cached.data))
       setNextTemplateCursor(cached.data.next_cursor)
+      setPreviousTemplateCursor(null)
+      setTemplatePage(1)
       setFacets(cached.data.facets || {})
     }
     setLoading(!cursor && !cached && !force)
@@ -208,8 +213,10 @@ export default function TemplatesPage() {
       const { data } = await api.get('/api/app/whatsapp/templates', { params, signal: controller.signal, cache: !force })
       if (controller.signal.aborted) return
       const rows = extractList(data)
-      setTemplates((existing) => cursor ? [...new Map([...existing, ...rows].map((row) => [row.id, row])).values()] : rows)
+      setTemplates(rows)
       setNextTemplateCursor(data.next_cursor)
+      setPreviousTemplateCursor(data.prev_cursor)
+      setTemplatePage(page)
       if (!cursor) setFacets(data.facets || {})
     } catch (requestError) {
       if (!controller.signal.aborted && requestError.code !== 'ERR_CANCELED') {
@@ -967,8 +974,9 @@ export default function TemplatesPage() {
             {!loading && templates.length > 0 && (
               <div className="template-list-footer">
                 Showing {filteredTemplates.length} of {(statusFilter ? tabCounts[statusFilter.toLowerCase()] : tabCounts.all) ?? summary.total} templates
-                {nextTemplateCursor && <button type="button" className="button button-sm button-secondary" disabled={loadingMoreTemplates}
-                  onClick={() => load({ cursor: nextTemplateCursor })}>{loadingMoreTemplates ? 'Loading...' : 'Load more'}</button>}
+                <PageControls label="Template pages" page={templatePage} busy={loadingMoreTemplates}
+                  onPrevious={templatePage > 1 ? () => load({ cursor: templatePage === 2 ? null : previousTemplateCursor, page: templatePage - 1 }) : undefined}
+                  onNext={nextTemplateCursor ? () => load({ cursor: nextTemplateCursor, page: templatePage + 1 }) : undefined} />
               </div>
             )}
           </section>

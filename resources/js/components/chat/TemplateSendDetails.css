@@ -1,0 +1,49 @@
+.template-send-details {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.template-send-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+  gap: 8px;
+}
+
+.template-send-filters :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface, var(--card-2));
+  color: var(--ink, inherit);
+}
+
+.template-send-table {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.template-send-table table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+}
+
+.template-send-table :is(th, td) {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.template-send-details ul {
+  padding-inline-start: 1.5rem;
+}
+
+.template-send-details li + li {
+  margin-top: 12px;
+}

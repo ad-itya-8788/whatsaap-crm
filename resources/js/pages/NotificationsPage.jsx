@@ -210,7 +210,7 @@ export default function NotificationsPage() {
           </div>
         )}
         {!error && pagination.lastPage > 1 && (
-          <div className="note-pagination">
+          <div className="note-pagination page-controls">
             <button type="button" className="button button-secondary" disabled={busy || loading || pagination.currentPage <= 1} onClick={() => load(pagination.currentPage - 1)}>Previous</button>
             <span>Page {pagination.currentPage} of {pagination.lastPage}</span>
             <button type="button" className="button button-secondary" disabled={busy || loading || pagination.currentPage >= pagination.lastPage} onClick={() => load(pagination.currentPage + 1)}>Next</button>

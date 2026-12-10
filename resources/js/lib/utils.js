@@ -106,6 +106,7 @@ export function extractPaginator(payload) {
     currentPage: Number.isFinite(current) && current > 0 ? current : 1,
     lastPage: Number.isFinite(last) && last > 0 ? last : 1,
     total: Number.isFinite(total) && total >= 0 ? total : 0,
+    ...(Object.hasOwn(source, 'next_cursor') && { nextCursor: source.next_cursor }),
   }
 }
 

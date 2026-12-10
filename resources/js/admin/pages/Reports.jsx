@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, BarChart3, Building2, CalendarDays, Check, CheckCheck, ChevronDown, Code2, FileSpreadsheet, FileText, House, Layers, Megaphone, MessageCircle, Percent, RefreshCw, Search, Send, Users, X } from 'lucide-react'
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import TemplateSendDetails from '../../components/chat/TemplateSendDetails.jsx'
 import api from '../../api/client.js'
 import './OrganizationReports.css'
 
@@ -8,6 +9,7 @@ const root = '/super-admin/reports'
 const tabs = [
   ['overview', 'Overview', House], ['messages', 'Messages', MessageCircle], ['broadcasts', 'Broadcasts', Megaphone],
   ['api', 'API Usage', Code2], ['templates', 'Templates', Layers], ['contacts', 'Contacts', Users],
+  ['template-sends', 'Template Send Details', Send],
   ['team', 'Team Activity', Users], ['errors', 'Errors', AlertTriangle],
 ]
 const cards = [
@@ -200,7 +202,7 @@ export default function Reports({ initialOrganization, organizationContext, filt
   const id = organization?.id
   const url = id && valid ? root + '/' + id + '/data?' + new URLSearchParams(range) : null
   const summary = useReport(url ? url + '&request=' + refresh + (refresh ? '&refresh=1' : '') : null)
-  const detail = useReport(url && tab !== 'overview' ? url + '&tab=' + tab + '&page=' + page + '&request=' + refresh + (refresh ? '&refresh=1' : '') : null)
+  const detail = useReport(url && !['overview', 'template-sends'].includes(tab) ? url + '&tab=' + tab + '&page=' + page + '&request=' + refresh + (refresh ? '&refresh=1' : '') : null)
   const pendingExport = ['starting', 'queued', 'processing'].includes(exportState?.status)
   const info = summary.data?.organization
   const changeTab = (next) => { setTab(next); setPage(1) }
@@ -252,7 +254,10 @@ export default function Reports({ initialOrganization, organizationContext, filt
       <nav className="or-tabs" aria-label="Report sections">{tabs.map(([key, title, Icon]) =>
         <button type="button" key={key} aria-current={key === tab ? 'page' : undefined} onClick={() => changeTab(key)}><Icon size={16}/>{title}</button>)}</nav>
       {tab === 'overview' ? (summary.data ? <Overview data={summary.data} onTab={changeTab}/> : !summary.error && <div className="or-kpis" aria-hidden="true">{cards.map(([key]) => <div key={key} className="or-skeleton"/>)}</div>)
-        : <Panel title={tabs.find(([key]) => key === tab)?.[1]}>
+        : tab === 'template-sends'
+          ? <TemplateSendDetails key={id + ':' + range.from + ':' + range.to} admin
+              endpoint={root + '/' + id + '/template-sends'} inboxEndpoint={root + '/' + id + '/inbox'} range={range} />
+          : <Panel title={tabs.find(([key]) => key === tab)?.[1]}>
           {detail.error ? <p role="alert" className="or-negative">{detail.error}</p> : detail.data ? <>
             <Table rows={detail.data.rows} columns={detail.data.columns.map((key) => [key, label(key)])}/>
             {detail.data.last_page > 1 && <div className="or-pagination"><span>Page {detail.data.page} of {detail.data.last_page} · {showNumber(detail.data.total)} records</span>

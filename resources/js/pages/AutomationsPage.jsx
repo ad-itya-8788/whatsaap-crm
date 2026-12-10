@@ -246,7 +246,7 @@ export default function AutomationsPage({ admin = false }) {
           </tbody>
         </table>
       </div>
-      {!loading && data?.page && <footer className="automation-pagination">
+      {!loading && data?.page && <footer className="automation-pagination page-controls">
         <button className={button} type="button" disabled={page <= 1} onClick={() => { setLoading(true); setPage(current => current - 1) }}><ChevronLeft size={15} /> Previous</button>
         <span>Page {page}</span>
         <button className={button} type="button" disabled={!data.page.next_page_url} onClick={() => { setLoading(true); setPage(current => current + 1) }}>Next <ChevronRight size={15} /></button>

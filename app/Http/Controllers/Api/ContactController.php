@@ -42,9 +42,12 @@ class ContactController extends Controller
             $this->applyFilters($query, $filters);
 
             $total = (clone $query)->count();
-            $paginator = $query->with('tags')->leftJoin('conversations as contact_conversation', function ($join): void {
+            $paginator = $query->with('tags')->leftJoin('conversations as contact_conversation', function ($join) use ($request): void {
                 $join->on('contact_conversation.owner_id', '=', 'contacts.owner_id')
                     ->on('contact_conversation.contact_id', '=', 'contacts.id');
+                if (! $request->user()->isOwner()) {
+                    $join->where('contact_conversation.inbox_kind', '<>', Conversation::INBOX_TEMPLATE);
+                }
             })->orderByDesc('contacts.updated_at')->orderByDesc('contacts.id')->paginate($perPage, [
                 'contacts.*', 'contact_conversation.id as conversation_id',
                 'contact_conversation.last_message_at as last_interaction_at',
@@ -202,7 +205,8 @@ class ContactController extends Controller
             DB::transaction(function () use ($contact, $user) {
                 $contact = Contact::lockForUpdate()->findOrFail($contact->id);
                 $conversation = $contact->conversations()->lockForUpdate()->first();
-                abort_if($conversation && ! $user->isOwner() && (int) $conversation->assigned_agent_id !== $user->id, 404);
+                abort_if($conversation && ! $user->isOwner() && ($conversation->isTemplateOnly()
+                    || (int) $conversation->assigned_agent_id !== (int) $user->id), 404);
                 $contact->delete();
             }, 3);
 

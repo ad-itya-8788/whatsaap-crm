@@ -238,4 +238,3 @@ php artisan schedule:run
 | API and Reverb | `app/Http/Controllers/Api/AutomationController.php`, `app/Events/AutomationChanged.php`, `routes/{api,web,super-admin,channels}.php` |
 | Existing integration points | `WhatsappWebhookController.php`, `MessagingService.php`, `SendInboxMessage.php`, `bootstrap/app.php`, the role catalog, and sidebar navigation |
 | Browser UI | `resources/js/pages/AutomationsPage.jsx`, `resources/js/admin/pages/Automations.jsx`, `resources/js/components/automation/`, `resources/js/styles/automations.css` |
-| Automated verification | `tests/automations-smoke.php` exercises signed webhooks, database queue jobs, published versions, replies, delays, handover, failure handling, and authorization with mocked Meta responses. |

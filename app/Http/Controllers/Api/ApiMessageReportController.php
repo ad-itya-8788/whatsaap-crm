@@ -15,6 +15,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ApiMessageReportController extends Controller
 {
+    private const REPORT_TIMEZONE = 'Asia/Kolkata';
+
     private const COLUMNS = [
         'id', 'recipient_name', 'phone', 'enquiry_id', 'enquiry_type', 'template_name', 'application_name',
         'api_key_id', 'source', 'status', 'created_at', 'status_at', 'message_id', 'whatsapp_message_id',
@@ -38,7 +40,8 @@ class ApiMessageReportController extends Controller
             ];
 
             return response()->json([
-                'report' => $query->orderByDesc('created_at')->orderByDesc('id')->paginate(25, self::COLUMNS),
+                'report' => $query->orderByDesc('created_at')->orderByDesc('id')
+                    ->paginate(25, self::COLUMNS, total: $summary['total']),
                 'summary' => $summary,
             ])->header('Cache-Control', 'private, no-store');
         } catch (\Throwable $unexpectedError) {
@@ -80,7 +83,8 @@ class ApiMessageReportController extends Controller
                     $write([
                         $row->id, $row->recipient_name, $row->phone, $row->enquiry_type, $row->template_name,
                         $row->application_name, $row->api_key_id, $row->source, $row->status === 'sending' ? 'pending' : $row->status,
-                        $row->created_at?->toIso8601String(), $row->status_at?->toIso8601String(),
+                        $row->created_at?->setTimezone(self::REPORT_TIMEZONE)->toIso8601String(),
+                        $row->status_at?->setTimezone(self::REPORT_TIMEZONE)->toIso8601String(),
                         $row->whatsapp_message_id, $row->error_code, $row->error_reason,
                         $row->request_method, $row->request_endpoint, $row->http_status, $row->duration_ms,
                     ]);
@@ -111,7 +115,7 @@ class ApiMessageReportController extends Controller
             ]);
             $query = EnquiryApiLog::query();
             $query->where('source', ($filters['records'] ?? '') === 'tests' ? '=' : '!=', 'integration_test');
-            $tz = $filters['timezone'] ?? config('app.timezone');
+            $tz = $filters['timezone'] ?? self::REPORT_TIMEZONE;
             $today = CarbonImmutable::today($tz);
             [$start, $end] = match ($filters['period'] ?? 'all') {
                 'today' => [$today, $today->addDay()],

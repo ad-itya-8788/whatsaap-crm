@@ -49,6 +49,7 @@ export function sortConversations(conversations, filter = 'all') {
       if (leftActivity !== rightActivity) return rightActivity - leftActivity
     }
 
+    if (!waiting) return numericId(right.id) - numericId(left.id)
     const leftUpdated = Date.parse(left.updated_at || '') || 0
     const rightUpdated = Date.parse(right.updated_at || '') || 0
     if (leftUpdated !== rightUpdated) return rightUpdated - leftUpdated
@@ -152,6 +153,7 @@ export function removeConversations(current, ids) {
 
 export function conversationMatchesFilters(conversation, status = 'all', assignee = 'all', search = '', currentUserId = null) {
   if (!conversation?.id) return false
+  if ((Number(conversation.inbox_kind) === 2) !== (status === 'templates')) return false
 
   const query = String(search || '').trim().toLowerCase()
   if (query) {
@@ -198,7 +200,9 @@ export function conversationVisibleToUser(conversation, user) {
   if (!conversation?.id || !user?.id) return false
   if (conversation.owner_id != null && user.account_owner_id != null
     && String(conversation.owner_id) !== String(user.account_owner_id)) return false
-  if ((user.is_owner ?? user.role === 'owner') || hasReadOnlyInbox(user)) return true
+  if (user.is_owner ?? user.role === 'owner') return true
+  if (Number(conversation.inbox_kind) === 2) return false
+  if (hasReadOnlyInbox(user)) return true
 
   const hasAssigneeId = Object.prototype.hasOwnProperty.call(conversation, 'assigned_agent_id')
   const assigneeId = hasAssigneeId ? conversation.assigned_agent_id : conversation.assignedAgent?.id ?? null
@@ -229,6 +233,7 @@ function limitObjectEntries(value) {
 function createInboxSnapshot() {
   return {
     conversationList: null,
+    conversationLists: new Map(),
     messages: new Map(),
     options: {},
     ui: {
@@ -266,6 +271,15 @@ export function getInboxSnapshot(scope) {
   return inboxSnapshot(scope)
 }
 
+export function getInboxConversationList(scope, key) {
+  return inboxSnapshot(scope)?.conversationLists.get(key)
+}
+
+export function setInboxListScroll(scope, key, scrollTop) {
+  const entry = getInboxConversationList(scope, key)
+  if (entry) entry.scrollTop = scrollTop
+}
+
 export function clearInboxCache() {
   inboxSnapshots.clear()
 }
@@ -299,13 +313,24 @@ export function setInboxOptions(scope, options, updatedAt = Date.now()) {
 export function setInboxConversationList(scope, { key, rows, pagination, filters, updatedAt = Date.now() }) {
   const snapshot = inboxSnapshot(scope, true)
   if (!snapshot) return
+  if (rows.length > MAX_CACHED_CONVERSATIONS) {
+    snapshot.conversationLists.delete(key)
+    if (snapshot.conversationList?.key === key) snapshot.conversationList = null
+    return
+  }
   snapshot.conversationList = {
     key,
+    scrollTop: snapshot.conversationLists.get(key)?.scrollTop || 0,
     rows: sortConversations(normalizeList(rows).slice(0, MAX_CACHED_CONVERSATIONS), filters?.status)
       .slice(0, MAX_CACHED_CONVERSATIONS),
     pagination,
     filters,
     updatedAt,
+  }
+  snapshot.conversationLists.delete(key)
+  snapshot.conversationLists.set(key, snapshot.conversationList)
+  while (snapshot.conversationLists.size > 8) {
+    snapshot.conversationLists.delete(snapshot.conversationLists.keys().next().value)
   }
 }
 
@@ -358,7 +383,6 @@ function updateInboxConversation(scope, row, user, deleted = false) {
   const merged = previous
     ? { ...previous, ...row, contact: row.contact ? { ...previous.contact, ...row.contact } : previous.contact }
     : row
-  let rows = list?.rows || []
   const hasAssignment = Object.prototype.hasOwnProperty.call(merged, 'assigned_agent_id')
     || merged.assignedAgent?.id != null
   if (!(user?.is_owner ?? user?.role === 'owner') && !hasReadOnlyInbox(user) && !hasAssignment && !previous) return
@@ -380,13 +404,27 @@ function updateInboxConversation(scope, row, user, deleted = false) {
       threadScrollTops,
     }
   }
-  if (list && (deleted || !visibleToUser
-    || !conversationMatchesFilters(merged, list.filters?.status, list.filters?.assignee, list.filters?.query, user?.id))) {
-    rows = removeConversations(rows, [row.id])
-  } else if (list) {
-    rows = mergeConversations(rows, [merged], list.filters?.status)
+  for (const [key, entry] of snapshot.conversationLists) {
+    const matches = !deleted && visibleToUser
+      && conversationMatchesFilters(merged, entry.filters?.status, entry.filters?.assignee, entry.filters?.query, user?.id)
+    const present = entry.rows.some(item => String(item.id) === String(row.id))
+    if (!present && !matches) continue
+    if (!present && Number(merged.inbox_kind) === 2) {
+      entry.updatedAt = 0
+      continue
+    }
+    const rows = matches
+      ? mergeConversations(entry.rows, [merged], entry.filters?.status)
+      : removeConversations(entry.rows, [row.id])
+    if (rows.length > MAX_CACHED_CONVERSATIONS) {
+      snapshot.conversationLists.delete(key)
+      if (list?.key === key) snapshot.conversationList = null
+      continue
+    }
+    const updated = { ...entry, rows }
+    snapshot.conversationLists.set(key, updated)
+    if (list?.key === key) snapshot.conversationList = updated
   }
-  if (list) snapshot.conversationList = { ...list, rows: rows.slice(0, MAX_CACHED_CONVERSATIONS), updatedAt: Date.now() }
 }
 
 export function applyInboxRealtimeEvent(scope, type, payload, user) {
