@@ -65,8 +65,7 @@ class TemplateSendBuilder
                     continue;
                 }
 
-                if ($template->category === 'AUTHENTICATION' && (($button['otp_type'] ?? null) === 'COPY_CODE'
-                    || str_starts_with((string) ($button['url'] ?? ''), 'https://www.whatsapp.com/otp/code/'))) {
+                if (self::usesBodyAuthenticationCode($template, $button)) {
                     $code = $body['parameters'][0]['text'] ?? null;
                     if (! is_string($code) || trim($code) === '') {
                         throw new RuntimeException('Enter the authentication code before sending.');
@@ -86,6 +85,13 @@ class TemplateSendBuilder
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    public static function usesBodyAuthenticationCode(MessageTemplate $template, array $button): bool
+    {
+        return $template->category === 'AUTHENTICATION'
+            && (($button['otp_type'] ?? null) === 'COPY_CODE'
+                || str_starts_with((string) ($button['url'] ?? ''), 'https://www.whatsapp.com/otp/code/'));
     }
 
     private function headerComponent(MessageTemplate $template, array $params, ?array $headerMedia): ?array

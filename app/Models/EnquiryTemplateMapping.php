@@ -37,6 +37,9 @@ class EnquiryTemplateMapping extends Model
         }
 
         foreach ($template->buttons ?? [] as $index => $button) {
+            if (! is_array($button) || TemplateSendBuilder::usesBodyAuthenticationCode($template, $button)) {
+                continue;
+            }
             $type = strtoupper((string) ($button['type'] ?? ''));
             $name = match ($type) {
                 'URL' => TemplateSendBuilder::placeholders($button['url'] ?? null)[0] ?? null,

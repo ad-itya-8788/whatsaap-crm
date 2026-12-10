@@ -307,7 +307,7 @@ export default function EnquiryTemplateMappingTab({
           {!!variables.length && (
             <fieldset className="api-variable-fields">
               <legend>API request fields</legend>
-              <p className="field-hint" id="mapping-variable-help">Map each text placeholder to an incoming request field, such as <code>name</code> or <code>variables.reference</code>. These values come from the API request; template media is uploaded separately and never sent by the external app.</p>
+              <p className="field-hint" id="mapping-variable-help">Enter a JSON field name such as <code>name</code> or <code>variables.otp</code>. Use letters, numbers, and underscores. Start the name with a letter or underscore.</p>
               <div className="api-variable-grid">
                 {variables.map((variable, index) => (
                   <label className="api-variable-row" key={variable.key} htmlFor={`mapping-variable-${index}`}>
@@ -323,9 +323,14 @@ export default function EnquiryTemplateMappingTab({
                       spellCheck={false}
                       maxLength={74}
                       pattern="(?:variables\.)?[a-zA-Z_][a-zA-Z0-9_]*"
+                      title="Enter a field name such as name or variables.otp, without quotes or braces."
                       placeholder="Request field name"
                       value={form.variable_map[variable.key] || ''}
                       onChange={(event) => setForm({ ...form, variable_map: { ...form.variable_map, [variable.key]: event.target.value } })}
+                      onBlur={(event) => {
+                        const field = event.target.value.trim()
+                        setForm((current) => ({ ...current, variable_map: { ...current.variable_map, [variable.key]: field } }))
+                      }}
                     />
                   </label>
                 ))}
