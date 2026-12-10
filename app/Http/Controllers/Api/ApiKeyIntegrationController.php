@@ -85,6 +85,14 @@ class ApiKeyIntegrationController extends Controller
     }
 
     // Integration requests ke logs fetch karta hai.
+    public function enquiryStatus(ApiKey $apiKey, int $message): JsonResponse
+    {
+        $log = $apiKey->enquiryLogs()->where('source', 'enquiry')->where('message_id', $message)->firstOrFail();
+
+        return response()->json(['data' => $log->only(['status', 'status_at', 'error_reason', 'whatsapp_message_id'])])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
     public function logs(ApiKey $apiKey): JsonResponse
     {
         $logs = $apiKey->enquiryLogs()->latest('id')->limit(100)->get()->map(fn (EnquiryApiLog $log) => [

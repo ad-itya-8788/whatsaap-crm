@@ -152,8 +152,7 @@ class ConversationController extends Controller
             $mediaMessageIds = DB::transaction(function () use ($conversation) {
                 $conversation = Conversation::query()->lockForUpdate()->findOrFail($conversation->id);
                 $mediaMessageIds = $conversation->messages()
-                    ->where('sender_type', 'customer')
-                    ->whereNotNull('media_url')
+                    ->where(fn ($query) => $query->whereNotNull('media_url')->orWhereNotNull('media_type'))
                     ->pluck('id')
                     ->all();
 

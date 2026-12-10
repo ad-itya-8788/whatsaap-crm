@@ -1,29 +1,34 @@
 .wa-island-layer {
   position: fixed;
-  top: calc(var(--topbar-h, 56px) + 10px);
-  left: 50%;
+  top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 10px);
+  inset-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px));
   z-index: 95;
   display: flex;
   justify-content: center;
-  max-width: calc(100vw - 24px);
+  container-type: inline-size;
   pointer-events: none;
-  transform: translateX(-50%);
 }
 
 .wa-island-slot {
-  max-width: calc(100vw - 24px);
+  max-width: 100%;
   pointer-events: auto;
   animation: wa-island-in .18s cubic-bezier(.2, .9, .3, 1) both;
 }
 
+.wa-island-slot.is-exiting { animation: wa-island-in .2s ease reverse both; }
+
 .wa-island {
-  --wa-island-bg: #0b1410;
-  --wa-island-border: rgb(37 211 102 / 24%);
-  --wa-island-ink: #f4fff8;
-  --wa-island-muted: #b7c9c0;
-  --wa-island-soft: #8fa69b;
-  --wa-island-green: #25d366;
+  --wa-island-bg: var(--popover);
+  --wa-island-border: color-mix(in srgb, var(--success) 35%, var(--line));
+  --wa-island-ink: var(--ink);
+  --wa-island-muted: var(--muted);
+  --wa-island-soft: var(--muted);
+  --wa-island-green: var(--success);
   position: relative;
+  width: min(336px, 100cqw);
+  height: 52px;
+  border-radius: 999px;
+  transition: width .24s ease, height .24s ease, border-radius .24s ease;
   overflow: hidden;
   border: 1px solid var(--wa-island-border);
   background:
@@ -34,6 +39,12 @@
     0 18px 44px rgb(0 0 0 / 42%),
     0 2px 8px rgb(0 0 0 / 28%),
     inset 0 1px 0 rgb(255 255 255 / 7%);
+}
+
+.wa-island.is-expanded {
+  width: min(436px, 100cqw);
+  height: 104px;
+  border-radius: 30px;
 }
 
 .wa-island-content {
@@ -105,7 +116,7 @@
   place-items: center;
   border: 2px solid var(--wa-island-bg);
   border-radius: 50%;
-  background: var(--wa-island-green);
+  background: #25d366;
   color: #07130d;
 }
 .wa-island-card.is-expanded .wa-island-channel { width: 19px; height: 19px; }
@@ -146,7 +157,6 @@
 }
 .wa-island-card.is-expanded .wa-island-preview {
   display: -webkit-box;
-  color: #d3e1da;
   font-size: 12px;
   white-space: normal;
   -webkit-box-orient: vertical;
@@ -197,8 +207,6 @@
 }
 
 @media (max-width: 480px) {
-  .wa-island-layer { top: calc(var(--topbar-h, 56px) + 8px); max-width: calc(100vw - 20px); }
-  .wa-island-slot { max-width: calc(100vw - 20px); }
   .wa-island-card.is-expanded { padding: 9px 8px 9px 11px; }
   .wa-island-card.is-expanded .wa-island-open { gap: 9px; }
   .wa-island-card.is-expanded .wa-island-avatar { width: 40px; height: 40px; flex-basis: 40px; font-size: 13px; }
@@ -208,4 +216,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .wa-island-slot { animation: none; }
+  .wa-island { transition: none; }
 }

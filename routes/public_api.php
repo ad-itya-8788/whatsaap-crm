@@ -23,6 +23,8 @@ Route::prefix('v1')->withoutMiddleware(StartStatefulApiSession::class)->group(fu
         Route::get('/template-mappings', 'templateMappings')->middleware(AuthenticateApiKey::class.':template-mappings:read');
         Route::get('/templates', 'templates')->middleware(AuthenticateApiKey::class.':templates:read');
         Route::get('/message-status', 'messageStatus')->middleware(AuthenticateApiKey::class.':messages:read');
+        Route::get('/enquiries/{enquiryId}', 'enquiryStatus')->where('enquiryId', '[A-Za-z0-9._-]{1,100}')
+            ->middleware(AuthenticateApiKey::class.':enquiries:send');
         Route::post('/enquiries', 'storeEnquiry')->middleware(AuthenticateApiKey::class.':enquiries:send');
         Route::post('/broadcasts', 'storeBroadcast')->middleware(AuthenticateApiKey::class.':broadcasts:send');
         Route::get('/broadcasts/{broadcast}', 'showBroadcast')->middleware(AuthenticateApiKey::class.':broadcasts:send');

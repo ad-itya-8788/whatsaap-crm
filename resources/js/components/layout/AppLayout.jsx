@@ -27,6 +27,8 @@ const mainNav = [
   { to: '/notifications', label: 'Notifications', icon: 'bell', notificationUnread: true },
   { to: '/contacts', label: 'Contacts', icon: 'contacts' },
   { to: '/broadcasts', label: 'Broadcasts', icon: 'radio' },
+  { to: '/automations', label: 'Automations', icon: 'bot' },
+  { to: '/message-queue', label: 'Message Queue', icon: 'reports' },
   { to: '/agents', label: 'AI Agents', icon: 'bot' },
 ]
 
@@ -59,7 +61,7 @@ function AccountAvatar({ user }) {
   )
 }
 
-function AccountMenu({ user, onClose, onLogout, loggingOut = false, showIdentity = true }) {
+function AccountMenu({ user, onClose, onLogout, loggingOut = false, showIdentity = true, mobileSettings }) {
   return (
     <div className="account-menu">
       {showIdentity && (
@@ -73,6 +75,7 @@ function AccountMenu({ user, onClose, onLogout, loggingOut = false, showIdentity
       )}
       {hasModuleAccess(user, 'settings') && <Link className="account-menu-item" href="/settings?tab=profile" onClick={onClose}><Icon name="user" size={16} /> Profile</Link>}
       {hasModuleAccess(user, 'settings') && <Link className="account-menu-item" href="/settings?tab=whatsapp" onClick={onClose}><Icon name="settings" size={16} /> Settings</Link>}
+      {mobileSettings}
       <div className="account-menu-divider" />
       <button type="button" className="account-menu-action" onClick={onLogout} disabled={loggingOut} aria-busy={loggingOut}>
         <Icon name={loggingOut ? 'refresh' : 'logout'} size={16} className={loggingOut ? 'is-spinning' : ''} />
@@ -98,6 +101,8 @@ export default function AppLayout({ children }) {
   const [unread, setUnread] = useState(0)
   const [notificationUnread, setNotificationUnread] = useState(null)
   const mode = useColorMode()
+  const switchMode = () => changeAppearance({ mode: mode === 'dark' ? 'light' : 'dark' })
+  const canSetBrowserAlerts = allowed('notifications') && allowed('inbox')
   const loadUnread = useCallback(async (signal) => {
     const { data } = await api.get('/api/app/inbox/unread-count', { signal, timeout: 10000 })
     setUnread(Number(data?.count || 0))
@@ -173,7 +178,7 @@ export default function AppLayout({ children }) {
   }
 
   const toggleNavigation = () => {
-    if (window.matchMedia('(max-width: 767px)').matches) {
+    if (window.matchMedia('(width < 768px)').matches) {
       setDrawerOpen((open) => !open)
       return
     }
@@ -325,7 +330,7 @@ export default function AppLayout({ children }) {
               <span className="topbar-whatsapp-dot" aria-hidden="true" />
               <span className="text-truncate">{whatsapp?.configured || whatsapp ? accountLabel : 'WhatsApp status'}</span>
             </Link>}
-            {allowed('notifications') && allowed('inbox') && <BrowserNotificationToggle />}
+            {canSetBrowserAlerts && <BrowserNotificationToggle />}
             {allowed('notifications') && <Link className="topbar-control topbar-notifications" href="/notifications" title="Notifications" aria-current={location.pathname === '/notifications' ? 'page' : undefined} aria-label={`Notifications${notificationUnread ? `, ${notificationUnread} unread` : ''}`}>
               <Icon name="bell" size={17} />
               <span className="topbar-control-label">Notifications</span>
@@ -334,7 +339,7 @@ export default function AppLayout({ children }) {
             <button
               type="button"
               className="topbar-control topbar-theme-toggle"
-              onClick={() => changeAppearance({ mode: mode === 'dark' ? 'light' : 'dark' })}
+              onClick={switchMode}
               aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
               title={mode === 'dark' ? 'Light mode' : 'Dark mode'}
             >
@@ -355,7 +360,15 @@ export default function AppLayout({ children }) {
                 <Icon name="more" size={14} className="account-caret" />
               </button>
               {headerMenuOpen ? (
-                <AccountMenu user={user} onClose={() => setHeaderMenuOpen(false)} onLogout={onLogout} loggingOut={loggingOut} />
+                <AccountMenu user={user} onClose={() => setHeaderMenuOpen(false)} onLogout={onLogout} loggingOut={loggingOut} mobileSettings={
+                  <div className="account-menu-mobile-settings">
+                    <button type="button" className="account-menu-item" onClick={switchMode}>
+                      <Icon name={mode === 'dark' ? 'sun' : 'moon'} size={16} />
+                      {mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                    </button>
+                    {canSetBrowserAlerts && <BrowserNotificationToggle inAccountMenu />}
+                  </div>
+                } />
               ) : null}
             </div>
           </div>

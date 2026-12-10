@@ -12,6 +12,10 @@ class StartStatefulApiSession extends EnsureFrontendRequestsAreStateful
     public static function fromFrontend($request)
     {
         try {
+            if ($request->bearerToken() || $request->is('api/mobile/login')) {
+                return false;
+            }
+
             if ($request->headers->get('referer') || $request->headers->get('origin')) {
                 return parent::fromFrontend($request);
             }

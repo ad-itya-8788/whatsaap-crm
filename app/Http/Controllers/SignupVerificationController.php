@@ -30,7 +30,7 @@ class SignupVerificationController extends Controller
             event(new Verified($user));
         }
 
-        return redirect($request->user() ? '/' : '/login');
+        return redirect($request->user() ? route('whatsapp.onboarding') : '/login');
     }
 
     // Signup verification email dobara bhejta hai.

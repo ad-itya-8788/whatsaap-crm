@@ -82,8 +82,8 @@ export function RegisterPage() {
     setError('')
     setErrors({})
     try {
-      await register(values)
-      window.location.replace('/onboarding/whatsapp')
+      const registration = await register(values)
+      window.location.replace(registration.verification_sent ? '/email/verify' : '/email/verify?delivery=failed')
     } catch (failure) {
       const validation = failure.response?.data?.errors || {}
       if (validation.name || validation.email || validation.password || validation.password_confirmation) go(1)

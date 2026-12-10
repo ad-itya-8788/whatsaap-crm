@@ -7,7 +7,7 @@ import { hasPermission } from '../lib/moduleAccess.js'
 import { errorMessage } from '../lib/utils.js'
 
 const endpoint = '/api/app/admin-enquiry-form'
-const statuses = ['sending', 'pending', 'accepted', 'sent', 'delivered', 'read', 'failed']
+const statuses = ['queued', 'processing', 'pending', 'accepted', 'sent', 'delivered', 'read', 'failed', 'cancelled']
 const label = (value) => String(value || '').replace(/[-_]/g, ' ')
   .replace(/\b\w/g, (char) => char.toUpperCase())
 

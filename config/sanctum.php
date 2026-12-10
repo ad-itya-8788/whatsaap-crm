@@ -71,7 +71,8 @@ return [
     |
     */
 
-    'expiration' => env('SANCTUM_EXPIRATION', 60),
+    'expiration' => null,
+    'default_token_expiration' => env('SANCTUM_EXPIRATION', 60),
 
     /*
     |--------------------------------------------------------------------------

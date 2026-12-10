@@ -31,7 +31,7 @@ class MessagingService
         private TemplateHeaderMediaService $templateMedia,
     ) {}
 
-    public function send(Conversation $conversation, array $data, ?int $senderId, ?MessageTemplate $template = null, ?WhatsappConfig $config = null, ?\Closure $recordStage = null, bool $queued = false): Message
+    public function send(Conversation $conversation, array $data, ?int $senderId, ?MessageTemplate $template = null, ?WhatsappConfig $config = null, ?\Closure $recordStage = null, bool $queued = false, ?\Closure $submit = null, bool $manualReply = false): Message
     {
         $stagedPath = null;
         try {
@@ -55,7 +55,7 @@ class MessagingService
                 'file_size' => $file->getSize(),
             ] : [];
             $fileHash = $file instanceof UploadedFile ? hash_file('sha256', $file->getRealPath()) : null;
-            $idempotencyKey = ($data['idempotency_key'] ?? null) ?: ($queued ? (string) Str::uuid() : null);
+            $idempotencyKey = ($data['idempotency_key'] ?? null) ?: (($queued || $manualReply) ? (string) Str::uuid() : null);
             $replyTo = null;
             if (! empty($data['reply_to_message_id'])) {
                 $replyTo = Message::query()
@@ -165,7 +165,11 @@ class MessagingService
 
             $recordStage?->__invoke('prepare');
             try {
-                $message = DB::transaction(function () use ($conversation, $senderId, $senderType, $type, $data, $idempotencyKey, $idempotencyHash, $replyTo, $config, $fileMetadata, $queued, $stagedPath, $template, $phone) {
+                $message = DB::transaction(function () use ($conversation, $senderId, $senderType, $type, $data, $idempotencyKey, $idempotencyHash, $replyTo, $config, $fileMetadata, $queued, $stagedPath, $template, $phone, $manualReply) {
+                    if (($queued || $manualReply) && $senderId && $senderType === 'agent') {
+                        app(\App\Services\Automation\AutomationEngine::class)->humanReply($conversation, (int) $config->id);
+                    }
+
                     $message = Message::create([
                         'owner_id' => $conversation->owner_id,
                         'conversation_id' => $conversation->id,
@@ -182,6 +186,7 @@ class MessagingService
                         'interactive_payload' => $data['interactive_payload'] ?? null,
                         'meta' => array_merge($data['meta'] ?? [], [
                             'phone_number_id' => (string) $config->phone_number_id,
+                            ...$queued ? ['queue_managed' => true] : [],
                             ...isset($fileMetadata['file_size']) ? ['file_size' => $fileMetadata['file_size']] : [],
                         ]),
                         'filename' => $fileMetadata['filename'] ?? $data['filename'] ?? null,
@@ -198,6 +203,13 @@ class MessagingService
 
                     if ($queued) {
                         unset($data['file'], $data['header_file'], $data['header_media_file']);
+                        $message->forceFill([
+                            'queue_connection_id' => $config->id,
+                            'queue_retry_data' => $stagedPath || ! empty($data['meta']['automation_session_id']) ? null : [
+                                'phone' => $phone, 'template_id' => $template?->id, 'data' => $data,
+                            ],
+                        ])->saveQuietly();
+                        MessageQueueJobs::changed((int) $message->owner_id);
                         app(\Illuminate\Contracts\Bus\Dispatcher::class)->dispatch(
                             (new SendInboxMessage($message->id, $message->owner_id, $config->id, $template?->id,
                                 $phone, $data, $stagedPath))->onConnection('database')->beforeCommit()
@@ -229,7 +241,7 @@ class MessagingService
             $this->realtime->messageCreated($message, conversation: $conversation);
             $recordStage?->__invoke('broadcast_created');
 
-            return $this->deliver($message, $config, $phone, $data, $file, $template, $headerMedia, $replyTo, $recordStage);
+            return $this->deliver($message, $config, $phone, $data, $file, $template, $headerMedia, $replyTo, $recordStage, $submit);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -259,7 +271,11 @@ class MessagingService
 
         $this->realtime->messageCreated($message, conversation: $conversation);
         try {
-            $headerMedia = $template ? $this->resolveTemplateHeader($template, $config, $file, $data) : null;
+            $headerMedia = $template
+                ? (($data['meta']['source'] ?? null) === 'api_enquiry'
+                    ? $this->templateMedia->resolveStored($template, $config)
+                    : $this->resolveTemplateHeader($template, $config, $file, $data))
+                : null;
         } catch (\Throwable $failure) {
             \App\Support\BackendExceptionLog::write($failure, __METHOD__);
             $this->finishInterruptedSend($message, 'failed', $failure instanceof MessagingException
@@ -268,7 +284,25 @@ class MessagingService
         }
 
         try {
-            $this->deliver($message, $config, $phone, $data, $file, $template, $headerMedia, $message->replyTo);
+            $deliver = fn () => $this->deliver($message, $config, $phone, $data, $file, $template, $headerMedia, $message->replyTo,
+                submit: ! empty($message->meta['automation_session_id'])
+                    ? fn (\Closure $send) => app(\App\Services\Automation\AutomationEngine::class)->submit($message, $send)
+                    : null);
+            if (! empty($message->meta['automation_session_id'])) {
+                DB::transaction(function () use ($message, $deliver): void {
+                    Conversation::lockForUpdate()->findOrFail($message->conversation_id);
+                    $message->refresh();
+                    if ($message->status === 'sending') {
+                        try {
+                            $deliver();
+                        } catch (MessagingException) {
+                            // Provider ka failure status transaction ke saath commit hota hai.
+                        }
+                    }
+                });
+            } else {
+                $deliver();
+            }
         } catch (MessagingException) {
             // Delivery has already recorded the failure or the uncertain provider outcome.
         }
@@ -289,7 +323,7 @@ class MessagingService
     }
 
     private function deliver(Message $message, WhatsappConfig $config, string $phone, array $data, ?UploadedFile $file,
-        ?MessageTemplate $template, ?array $headerMedia, ?Message $replyTo, ?\Closure $recordStage = null): Message
+        ?MessageTemplate $template, ?array $headerMedia, ?Message $replyTo, ?\Closure $recordStage = null, ?\Closure $submit = null): Message
     {
         $type = $message->content_type;
         $enquiry = ($data['meta']['source'] ?? null) === 'api_enquiry';
@@ -297,6 +331,7 @@ class MessagingService
         try {
             $mediaId = null;
             if ($file instanceof UploadedFile) {
+                app(InboundMediaMirror::class)->storeOutgoing($message, $file);
                 $mediaId = $this->meta->uploadMessageMedia($config, $file);
                 $recordStage?->__invoke('meta_upload');
                 $message->update(['media_url' => $mediaId]);
@@ -359,9 +394,12 @@ class MessagingService
 
             $payload['biz_opaque_callback_data'] = $this->statuses->callbackReference($message);
             $recordStage?->__invoke('build_payload');
-            $submitted = true;
+            $send = function () use ($config, $phone, &$payload, &$submitted): array {
+                $submitted = true;
+                return $this->meta->sendMessage($config, $phone, $payload);
+            };
             try {
-                $result = $this->meta->sendMessage($config, $phone, $payload);
+                $result = $submit ? $submit($send) : $send();
             } catch (MetaApiException $rejection) {
                 if (! $enquiry || empty($headerMedia['id']) || $rejection->acceptanceUnknown
                     || $rejection->httpStatus < 400 || $rejection->httpStatus >= 500
@@ -372,8 +410,7 @@ class MessagingService
                 $submitted = false;
                 $headerMedia = $this->templateMedia->refreshStored($template, $config, $headerMedia['id']);
                 $payload['template']['components'] = $this->templateBuilder->components($template, $templateParams, $headerMedia);
-                $submitted = true;
-                $result = $this->meta->sendMessage($config, $phone, $payload);
+                $result = $submit ? $submit($send) : $send();
             }
             $recordStage?->__invoke('meta_send');
             $timestamp = $result['timestamp'] ?? null;
@@ -433,6 +470,7 @@ class MessagingService
             }
             $providerCode = $e->providerCode;
             $errorCode = match (true) {
+                $providerCode === 190 => 'sender_auth_failed',
                 $providerCode === 131049 => 'delivery_restriction',
                 $e->acceptanceUnknown || $e->httpStatus >= 500 => 'temporary_unavailable',
                 default => 'meta_error',
@@ -457,7 +495,7 @@ class MessagingService
             );
         } catch (MessagingException $e) {
             if (! $this->updateBeforeReceipt($message, [
-                'status' => $submitted ? 'pending' : 'failed',
+                'status' => $e->errorCode === 'automation_cancelled' ? 'cancelled' : ($submitted ? 'pending' : 'failed'),
                 'error_title' => $submitted ? 'Delivery unconfirmed' : 'Send failed',
                 'error_details' => $e->getMessage(),
             ])) {

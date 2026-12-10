@@ -245,10 +245,7 @@ class DirectoryController extends Controller
 
                 if ($directory === 'broadcasts') {
                     $broadcast = Broadcast::query()->lockForUpdate()->findOrFail($record);
-                    if ($broadcast->status !== 'draft' || $broadcast->recipients()->exists()) {
-                        throw ValidationException::withMessages(['record' => 'Only drafts without delivery history can be deleted here.']);
-                    }
-                    $broadcast->delete();
+                    $this->broadcasts->cancel($broadcast, delete: true);
 
                     return;
                 }

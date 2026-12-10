@@ -152,7 +152,7 @@ export default function BroadcastsPage() {
   }, [polling, pagination.currentPage, load])
 
   const remove = async (item) => {
-    if (!window.confirm(`Delete broadcast "${item.name}"? Recipient history will be removed.`)) return
+    if (!window.confirm(`Delete broadcast "${item.name}"? Pending messages will be cancelled. Delivery history stays available in Message Queue.`)) return
     try {
       await api.delete(`/api/app/broadcasts/${item.id}`)
       toast.success('Broadcast deleted.')
@@ -327,7 +327,7 @@ export default function BroadcastsPage() {
                     <td className="bc-col-large"><RateCell value={item.read} total={item.total} read /></td>
                     <td><span className={`badge badge-${statusBadge(item.status)}`}>{statusLabel(item.status)}</span></td>
                     <td className="bc-col-small">{item.created_at ? new Date(item.created_at).toLocaleDateString() : '—'}</td>
-                    <td>{canDelete && <button type="button" className="icon-button is-danger" disabled={['queued', 'sending', 'paused', 'stalled'].includes(item.status)} onClick={() => remove(item)} aria-label={`Delete ${item.name}`} title={`Delete ${item.name}`}><Icon name="trash" size={15} /></button>}</td>
+                    <td>{canDelete && <button type="button" className="icon-button is-danger" onClick={() => remove(item)} aria-label={`Delete ${item.name}`} title={`Delete ${item.name}`}><Icon name="trash" size={15} /></button>}</td>
                   </tr>
                 ))}
               </tbody>

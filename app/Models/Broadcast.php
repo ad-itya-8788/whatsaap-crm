@@ -12,10 +12,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Broadcast extends Model
 {
     use BelongsToAccount;
+    use \Illuminate\Database\Eloquent\SoftDeletes;
 
     protected $fillable = [
         'owner_id',
         'user_id',
+        'submission_id',
         'template_id',
         'name',
         'status',
@@ -32,6 +34,8 @@ class Broadcast extends Model
         'completed_at',
         'last_error',
     ];
+
+    protected $hidden = ['submission_id'];
 
     protected $casts = [
         'scheduled_at' => 'datetime',

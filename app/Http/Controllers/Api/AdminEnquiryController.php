@@ -15,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 class AdminEnquiryController extends Controller
 {
     private const STATUS = 'COALESCE(enquiry_log.status, test_enquiries.status)';
-    private const STATUSES = ['sending', 'pending', 'accepted', 'sent', 'delivered', 'read', 'failed'];
+    private const STATUSES = ['queued', 'processing', 'sending', 'pending', 'accepted', 'sent', 'delivered', 'read', 'failed', 'cancelled'];
 
     public function __construct(private AdminEnquiryForm $forms) {}
 

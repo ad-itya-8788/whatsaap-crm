@@ -19,6 +19,8 @@ return [
 
     'template_media_disk' => env('TEMPLATE_MEDIA_DISK', env('APP_ENV') === 'production' ? 's3' : 'local'),
 
+    'outgoing_attachment_quota_bytes' => max(1, (int) env('CRM_OUTGOING_ATTACHMENT_QUOTA_MB', 10240)) * 1024 * 1024,
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks

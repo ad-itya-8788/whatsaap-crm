@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 
 class ApiMessageTracking
 {
-    private const RANK = ['pending' => 0, 'accepted' => 1, 'sent' => 2, 'failed' => 3, 'delivered' => 4, 'read' => 5];
+    private const RANK = ['queued' => -2, 'processing' => -1, 'cancelled' => 0, 'pending' => 0, 'accepted' => 1, 'sent' => 2, 'failed' => 3, 'delivered' => 4, 'read' => 5];
 
     public const DELIVERY_FAILURE = 'WhatsApp reported a delivery failure.';
 
@@ -54,7 +54,7 @@ class ApiMessageTracking
 
                 $status = $message?->meta['api_report_initial_status'] ?? $message?->status
                     ?? ($message?->message_id ? 'accepted' : ($error ? 'failed' : 'pending'));
-                $status = $status === 'sending' ? 'pending' : $status;
+                $status = $status === 'sending' ? 'processing' : $status;
                 $rank = self::RANK[$status] ?? 0;
                 $currentRank = self::RANK[$log->status] ?? 0;
                 $at = $message?->provider_timestamp;
@@ -64,7 +64,12 @@ class ApiMessageTracking
                 ];
                 if ($rank >= $currentRank && ! ($rank === $currentRank && $at && $log->status_at && $at->lt($log->status_at))) {
                     $errorReason = $log->source === 'enquiry'
-                        ? ($error ?? ($status === 'failed' ? self::DELIVERY_FAILURE : null))
+                        ? ($error ?? match (true) {
+                            $status === 'failed' && (string) $message?->error_code === '190' => 'WhatsApp rejected the sender access token. Update the token in WhatsApp Settings before retrying.',
+                            $status === 'failed' => self::DELIVERY_FAILURE,
+                            $status === 'pending' => 'WhatsApp has not confirmed whether the message was submitted.',
+                            default => null,
+                        })
                         : ($message?->error_details ?? $error);
                     $updates += [
                         'status' => $status,

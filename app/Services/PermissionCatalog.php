@@ -23,6 +23,10 @@ class PermissionCatalog
         'export' => 'Export',
         'manage' => 'Manage',
         'assign' => 'Assign',
+        'publish' => 'Publish',
+        'activate' => 'Activate or deactivate',
+        'sessions' => 'View sessions',
+        'logs' => 'View execution logs',
     ];
 
     // Actions supported by actual existing CRM modules/routes.
@@ -31,6 +35,8 @@ class PermissionCatalog
         'inbox' => ['view', 'create', 'edit', 'delete', 'send', 'assign', 'manage'],
         'notifications' => ['view', 'edit', 'delete'],
         'contacts' => ['view', 'create', 'edit', 'delete', 'export', 'manage'],
+        'automations' => ['view', 'create', 'edit', 'delete', 'publish', 'activate', 'sessions', 'logs', 'manage'],
+        'message_queue' => ['view', 'manage'],
         'broadcasts' => ['view', 'create', 'edit', 'delete', 'send', 'export', 'manage'],
         'ai_agents' => ['view', 'create', 'edit', 'delete', 'manage'],
         'workspace' => ['view', 'create', 'edit', 'delete', 'manage'],

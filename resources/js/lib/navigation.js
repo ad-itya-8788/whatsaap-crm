@@ -7,6 +7,8 @@ const workspaceRoutes = {
   '/inbox': 'ChatsPage',
   '/notifications': 'NotificationsPage',
   '/broadcasts': 'BroadcastsPage',
+  '/automations': 'AutomationsPage',
+  '/message-queue': 'MessageQueuePage',
   '/broadcasts/new': 'BroadcastWizardPage',
   '/agents': 'AgentsPage',
   '/contacts': 'ContactsPage',
@@ -45,6 +47,13 @@ export function navigateWorkspaceRoute(href, options = {}) {
   if (!route) return false
 
   const url = new URL(href, window.location.origin)
+  // Inertia's encrypted history requires Web Crypto, which is unavailable on HTTP LAN addresses.
+  if (!window.crypto?.subtle) {
+    if (options.replace) window.location.replace(url.href)
+    else window.location.assign(url.href)
+    return true
+  }
+
   const visit = {
     url: `${url.pathname}${url.search}${url.hash}`,
     component: route.component,

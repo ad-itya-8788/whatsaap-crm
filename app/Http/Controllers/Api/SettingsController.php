@@ -100,7 +100,7 @@ class SettingsController extends Controller
     public function sessions(Request $request): JsonResponse
     {
         try {
-            $currentId = $request->session()->getId();
+            $currentId = $request->hasSession() ? $request->session()->getId() : null;
 
             return response()->json([
                 'sessions' => DB::table('sessions')
@@ -173,10 +173,16 @@ class SettingsController extends Controller
     private function destroyOtherSessions(Request $request): int
     {
         try {
+            $user = $request->user();
+            $token = $user->currentAccessToken();
+
             return DB::table('sessions')
-                ->where('user_id', $request->user()->id)
-                ->where('id', '!=', $request->session()->getId())
-                ->delete();
+                ->where('user_id', $user->id)
+                ->when($request->hasSession(), fn ($query) => $query->where('id', '!=', $request->session()->getId()))
+                ->delete()
+                + $user->tokens()->where('name', 'mobile-session')
+                    ->when($token instanceof \Laravel\Sanctum\PersonalAccessToken, fn ($query) => $query->whereKeyNot($token->getKey()))
+                    ->delete();
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;

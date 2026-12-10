@@ -12,3 +12,11 @@ Broadcast::channel('inbox-activity.{ownerId}.{userId}', function ($user, $ownerI
         throw $unexpectedError;
     }
 });
+
+Broadcast::channel('message-queue.{ownerId}', fn ($user, $ownerId) =>
+    \App\Support\AccountContext::ownerIdFor($user) === (int) $ownerId && $user->hasModuleAccess('message_queue'));
+Broadcast::channel('platform-message-queue', fn ($user) => $user->is_active && $user->isSuperAdmin());
+
+Broadcast::channel('automations.{ownerId}', fn ($user, $ownerId) =>
+    \App\Support\AccountContext::ownerIdFor($user) === (int) $ownerId && $user->hasModuleAccess('automations'));
+Broadcast::channel('platform-automations', fn ($user) => $user->is_active && $user->isSuperAdmin());

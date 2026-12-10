@@ -5,6 +5,8 @@ const platformItems = [
   { href: '/super-admin', label: 'Dashboard', icon: LayoutDashboard, exact: true },
   { href: '/super-admin/organizations', label: 'Organizations', icon: UsersRound },
   { href: '/super-admin/reports', label: 'Reports', icon: Activity },
+  { href: '/super-admin/automations', label: 'Automations', icon: Activity },
+  { href: '/super-admin/message-queue', label: 'Message Queue', icon: Activity },
   { href: '/super-admin/system-health', label: 'System Health', icon: ShieldCheck },
   { href: '/super-admin/settings', label: 'Settings', icon: Settings },
 ]

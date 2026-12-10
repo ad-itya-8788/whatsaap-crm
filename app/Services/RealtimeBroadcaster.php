@@ -70,6 +70,9 @@ class RealtimeBroadcaster
 
     public function messageStatusChanged(Message $message): void
     {
+        if ($message->queue_connection_id !== null || ($message->meta['queue_managed'] ?? false)) {
+            MessageQueueJobs::changed((int) $message->owner_id, 'message', (int) $message->id, $message->status);
+        }
         try {
             if ($this->pollingOnly((int) $message->owner_id)) {
                 return;

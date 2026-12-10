@@ -11,6 +11,7 @@ use App\Http\Middleware\EnsureSuperAdmin;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\StartStatefulApiSession;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -37,11 +38,12 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         try {
-            if (filter_var(env('RENDER', false), FILTER_VALIDATE_BOOL)) {
+            $render = filter_var(env('RENDER', false), FILTER_VALIDATE_BOOL);
+            $trustedProxies = array_values(array_filter(array_map('trim', explode(',', (string) env('CRM_TRUSTED_PROXIES', '')))));
+            if ($trustedProxies !== [] || $render) {
                 $middleware->trustProxies(
-                    at: '*',
+                    at: $trustedProxies === [] ? '*' : $trustedProxies,
                     headers: Request::HEADER_X_FORWARDED_FOR
-                        | Request::HEADER_X_FORWARDED_HOST
                         | Request::HEADER_X_FORWARDED_PROTO
                         | Request::HEADER_X_FORWARDED_PORT,
                 );
@@ -82,6 +84,8 @@ return Application::configure(basePath: dirname(__DIR__))
         }
     })
     ->withSchedule(function (Schedule $schedule) {
+        $schedule->call(fn () => app(\App\Services\Automation\AutomationEngine::class)->expireDue())
+            ->name('automation-expire-sessions')->everyMinute()->withoutOverlapping();
         $schedule->call(fn () => app(\App\Services\SuperAdmin\OrganizationReportFiles::class)->cleanup())
             ->name('organization-report-cleanup')->hourly()->withoutOverlapping();
         try {
@@ -101,6 +105,13 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions) {
         try {
             $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
+            $exceptions->report(function (Throwable $error) {
+                if ($error instanceof QueryException || app()->isProduction()) {
+                    \App\Support\BackendExceptionLog::write($error, 'Laravel::report');
+
+                    return false;
+                }
+            });
             $exceptions->render(function (ValidationException $error, Request $request) {
                 try {
                     if ($request->is('api/v1/*')) {

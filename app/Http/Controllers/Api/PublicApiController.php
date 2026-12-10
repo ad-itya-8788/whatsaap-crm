@@ -392,6 +392,17 @@ class PublicApiController extends Controller
         return $this->data($message->only(['message_id', 'whatsapp_message_id', 'status', 'status_at', 'error_code']));
     }
 
+    public function enquiryStatus(Request $request, string $enquiryId): JsonResponse
+    {
+        $log = $this->key($request)->enquiryLogs()->where('source', 'enquiry')
+            ->where('enquiry_id', $enquiryId)->whereNotNull('message_id')->first();
+        if (! $log) {
+            return response()->json(['error' => ['code' => 'enquiry_not_found', 'message' => 'Enquiry not found for this API application.']], 404);
+        }
+
+        return $this->data($log->only(['enquiry_id', 'message_id', 'whatsapp_message_id', 'status', 'status_at', 'error_code', 'error_reason']));
+    }
+
     // Incoming enquiry ko configured template se process karta hai.
     public function storeEnquiry(Request $request, EnquiryMessagingService $enquiries): JsonResponse
     {
@@ -412,7 +423,7 @@ class PublicApiController extends Controller
                 $result = $enquiries->send(
                     $this->key($request),
                     $data,
-                    $request->attributes->get('crm.internal_public_api') === true,
+                    $request->attributes->get('crm.internal_public_api') !== null,
                 );
             } catch (EnquiryApiException $error) {
                 return response()->json(['error' => $error->responseError()], $error->status);

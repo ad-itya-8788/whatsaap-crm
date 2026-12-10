@@ -21,10 +21,40 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class AuthController extends Controller
 {
+    public function mobileLogin(Request $request)
+    {
+        $credentials = $request->validate([
+            'email' => ['required', 'string', 'email'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $guard = Auth::guard('web');
+        if (! $guard->once($credentials)) {
+            throw ValidationException::withMessages([
+                'email' => ['The provided credentials are incorrect.'],
+            ]);
+        }
+
+        $user = $guard->user();
+        abort_unless($user->is_active, 403, 'This account has been deactivated.');
+        AccountContext::resolve($user);
+
+        $payload = SessionUser::payload($user);
+        abort_if($payload['is_super_admin'] || ! $payload['account_owner_id']
+            || ! collect($payload['permissions'])->contains(fn ($actions) => in_array('view', $actions, true)),
+            403, 'This app requires an Owner or workspace member with module access.');
+
+        $token = $user->createToken('mobile-session', expiresAt: now()->addDays(60));
+
+        return response()->json(['user' => $payload, 'token' => $token->plainTextToken])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
     // Credentials verify karke user ko sign in karta hai.
     public function login(Request $request)
     {
@@ -108,11 +138,7 @@ class AuthController extends Controller
                         'owner_id' => null,
                         'is_active' => true,
                     ]);
-                    $fill = ['email_verified_at' => now()];
-                    if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'signup_terms_accepted_at')) {
-                        $fill['signup_terms_accepted_at'] = now();
-                    }
-                    $user->forceFill($fill)->save();
+                    $user->forceFill(['signup_terms_accepted_at' => now()])->save();
 
                     $organization = \App\Models\Organization::create([
                         'owner_user_id' => $user->id,
@@ -130,6 +156,14 @@ class AuthController extends Controller
                         DB::table('organization_module_entitlements')->insert($grants);
                     }
 
+                    DB::afterCommit(static function () use ($user): void {
+                        try {
+                            \App\Jobs\SendSignupWelcomeEmail::dispatch((int) $user->id);
+                        } catch (\Throwable $exception) {
+                            BackendExceptionLog::write($exception, 'signup.welcome.enqueue');
+                        }
+                    });
+
                     return $user;
                 });
             } catch (UniqueConstraintViolationException) {
@@ -142,9 +176,17 @@ class AuthController extends Controller
             AccountContext::resolve($user);
             $request->session()->regenerate();
 
+            $verificationSent = false;
+            try {
+                $user->sendEmailVerificationNotification();
+                $verificationSent = true;
+            } catch (\Throwable $exception) {
+                BackendExceptionLog::write($exception, __METHOD__);
+            }
+
             return response()->json([
                 'user' => SessionUser::payload($user),
-                'verification_sent' => false,
+                'verification_sent' => $verificationSent,
             ], 201);
         } catch (\Throwable $unexpectedError) {
             BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -156,6 +198,13 @@ class AuthController extends Controller
     public function logout(Request $request)
     {
         try {
+            $token = $request->user()?->currentAccessToken();
+            if ($token instanceof PersonalAccessToken) {
+                $token->delete();
+
+                return response()->noContent();
+            }
+
             abort_unless($request->hasSession(), 419, 'Open the CRM to sign out.');
             Auth::guard('web')->logout();
             $request->session()->invalidate();
@@ -218,6 +267,7 @@ class AuthController extends Controller
                         ])->setRememberToken(Str::random(60));
                         $user->getConnection()->transaction(function () use ($user) {
                             $user->save();
+                            $user->tokens()->delete();
                             if (config('session.driver') === 'database') {
                                 DB::connection(config('session.connection'))->table(config('session.table'))
                                     ->where('user_id', $user->id)->delete();

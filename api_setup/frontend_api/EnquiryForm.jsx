@@ -41,8 +41,10 @@ export function resultForResponse(response, body) {
   const status = response?.status
   const retryAfter = response?.headers?.get?.('Retry-After')
 
-  if (response?.ok && data?.message_id && ['accepted', 'sent', 'delivered', 'read'].includes(data.status)) {
+  if (response?.ok && data?.message_id && ['queued', 'processing', 'accepted', 'sent', 'delivered', 'read'].includes(data.status)) {
     const messages = {
+      queued: 'Your message has been queued for delivery.',
+      processing: 'The message is being processed.',
       accepted: 'WhatsApp has accepted the message request.',
       sent: 'The WhatsApp message has been sent.',
       delivered: 'The WhatsApp message has been delivered.',
@@ -729,7 +731,7 @@ export default function EnquiryForm({
   const mappedFields = !form.enquiry_type ? [] : Array.isArray(configuredFields)
     ? configuredFields.filter((field) => /^(?:name|branch|course|variables\.[a-zA-Z_][a-zA-Z0-9_]*)$/.test(field))
     : ['name']
-  const requiredFields = [...new Set(publicForm ? ['name', ...mappedFields] : mappedFields)]
+  const requiredFields = [...new Set(mappedFields)]
   const fieldValue = (field) => {
     if (typeof form[field] === 'string') return form[field]
     const name = field.replace(/^variables\./, '')

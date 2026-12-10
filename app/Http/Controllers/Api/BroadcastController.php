@@ -103,7 +103,7 @@ class BroadcastController extends Controller
                     ->approved()
                     ->get(['id', 'name', 'category', 'status', 'language', 'header_type', 'header_content', 'body_text', 'footer_text', 'buttons', 'sample_values', 'header_media_url', 'header_media_type', 'header_media_filename'])
                     ->makeHidden(['header_media_url', 'header_media_filename']),
-                'tags' => Tag::query()->orderBy('name')->get(['id', 'name']),
+                'tags' => Tag::query()->select(['id', 'name'])->withCount('contacts')->orderBy('name')->get(),
             ]);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -116,15 +116,15 @@ class BroadcastController extends Controller
     {
         try {
             $data = $request->validate([
-                'audience' => ['required', 'array'],
-                'audience.type' => ['required', 'in:all,tags,csv'],
-                'audience.tag_ids' => ['nullable', 'array'],
-                'audience.exclude_tag_ids' => ['nullable', 'array'],
-                'audience.phones' => ['nullable', 'string'],
-                'audience.csv_file' => ['nullable', 'file', 'mimes:txt,csv', 'max:10240'],
+                ...StoreBroadcastRequest::audienceRules(),
+                'page' => ['sometimes', 'integer', 'min:1', 'max:1000000'],
             ]);
 
-            return response()->json($this->broadcasts->preview($this->audience($request, $data['audience'])));
+            return response()->json($this->broadcasts->preview(
+                $this->audience($request, $data['audience']),
+                limit: 10,
+                page: (int) ($data['page'] ?? 1),
+            ));
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -163,6 +163,7 @@ class BroadcastController extends Controller
             try {
                 $broadcast = $this->broadcasts->create([
                     'name' => $request->validated('name'),
+                    'submission_id' => $request->validated('submission_id'),
                     'template_id' => $request->validated('template_id'),
                     'scheduled_at' => $request->validated('scheduled_at'),
                     'audience' => $this->audience($request, $request->validated('audience')),
@@ -445,13 +446,7 @@ class BroadcastController extends Controller
     public function destroy(Broadcast $broadcast): JsonResponse
     {
         try {
-            $deleted = Broadcast::query()
-                ->whereKey($broadcast->id)
-                ->whereNotIn('status', ['queued', 'sending', 'paused', 'stalled'])
-                ->delete();
-            if (! $deleted) {
-                return response()->json(['message' => 'Pause or cancel an active broadcast before deleting it.'], 409);
-            }
+            $this->broadcasts->cancel($broadcast, delete: true);
 
             return response()->json(['ok' => true]);
         } catch (\Throwable $unexpectedError) {

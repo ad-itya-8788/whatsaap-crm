@@ -11,11 +11,14 @@ use PhpOffice\PhpSpreadsheet\Reader\IReadFilter;
 use PhpOffice\PhpSpreadsheet\Reader\Xls;
 use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
 use PhpOffice\PhpSpreadsheet\RichText\RichText;
+use RuntimeException;
 use SplFileObject;
+use ZipArchive;
 
 class ContactImportRows
 {
     private const ROWS_PER_CHUNK = 2000;
+    private const MAX_DATA_ROWS = 10000;
 
     public static function read(UploadedFile $file): Generator
     {
@@ -30,7 +33,12 @@ class ContactImportRows
     public static function readPath(string $path, string $extension): Generator
     {
         try {
-            yield from match (strtolower($extension)) {
+            $extension = strtolower($extension);
+            if ($extension === 'xlsx') {
+                self::validateWorkbookArchive($path);
+            }
+
+            yield from match ($extension) {
                 'xls' => self::spreadsheetRows($path, new Xls),
                 'xlsx' => self::spreadsheetRows($path, new Xlsx),
                 default => self::csvRows($path),
@@ -57,6 +65,16 @@ class ContactImportRows
                     continue;
                 }
 
+                $dataStart = $csv->ftell();
+                $rows = 0;
+                while (! $csv->eof()) {
+                    $row = $csv->fgetcsv($delimiter, '"', '');
+                    if (is_array($row) && $row !== [null] && ++$rows > self::MAX_DATA_ROWS) {
+                        throw new RuntimeException('Contact imports support up to 10,000 data rows.');
+                    }
+                }
+                $csv->fseek($dataStart);
+
                 yield 1 => $header;
 
                 $rowNumber = 1;
@@ -81,6 +99,9 @@ class ContactImportRows
             $sheetInfo = $reader->listWorksheetInfo($path)[0] ?? null;
             if ($sheetInfo === null) {
                 return;
+            }
+            if ($sheetInfo['totalRows'] > self::MAX_DATA_ROWS + 1) {
+                throw new RuntimeException('Contact imports support up to 10,000 data rows.');
             }
 
             $reader->setLoadSheetsOnly($sheetInfo['worksheetName']);
@@ -136,6 +157,30 @@ class ContactImportRows
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
+        }
+    }
+
+    private static function validateWorkbookArchive(string $path): void
+    {
+        $archive = new ZipArchive();
+        if ($archive->open($path, ZipArchive::RDONLY) !== true) {
+            throw new RuntimeException('Unable to open the Excel workbook.');
+        }
+
+        try {
+            $remaining = 32 * 1024 * 1024;
+            if ($archive->numFiles > 1024) {
+                throw new RuntimeException('The Excel workbook contains too many files.');
+            }
+
+            for ($index = 0; $index < $archive->numFiles; $index++) {
+                $entry = $archive->statIndex($index);
+                if ($entry === false || ($remaining -= $entry['size']) < 0) {
+                    throw new RuntimeException('The Excel workbook is too large after decompression.');
+                }
+            }
+        } finally {
+            $archive->close();
         }
     }
 }

@@ -423,14 +423,17 @@ class WhatsappWebhookController extends Controller
         }
 
         [$type, $text, $media] = $this->parseContent($data);
-        $replyId = data_get($data, 'interactive.button_reply.id') ?: data_get($data, 'interactive.list_reply.id');
+        $replyId = data_get($data, 'interactive.button_reply.id') ?: data_get($data, 'interactive.list_reply.id')
+            ?: data_get($data, 'button.payload');
+        $replyId = is_string($replyId) && strlen($replyId) <= 255 ? $replyId : null;
+        $automationQueued = false;
         $providerAt = ! empty($data['timestamp']) && is_numeric($data['timestamp'])
             ? Carbon::createFromTimestamp((int) $data['timestamp'])
             : null;
         $inboundAt = $providerAt ?? now();
 
         try {
-            $message = DB::transaction(function () use ($wamid, $from, $normalized, $name, $data, $type, $text, $media, $replyId, $config, $inboundAt): ?Message {
+            $message = DB::transaction(function () use ($wamid, $from, $normalized, $name, $data, $type, $text, $media, $replyId, $config, $inboundAt, &$automationQueued): ?Message {
                 $contact = $this->findInboundContact($from, $normalized, lock: true)
                     ?? Contact::query()->lockForUpdate()->createOrFirst(
                         $normalized ? ['owner_id' => $config->owner_id, 'phone_normalized' => $normalized] : ['owner_id' => $config->owner_id, 'wa_user_id' => $from],
@@ -488,6 +491,14 @@ class WhatsappWebhookController extends Controller
 
                 $conversation->update($updates);
 
+                $automationQueued = \App\Services\Automation\AutomationEngine::receives($conversation->id, $config->id);
+                if ($automationQueued) {
+                    \App\Services\Automation\AutomationEngine::enqueue(new \App\Jobs\RunAutomation(
+                        (int) $config->owner_id, (int) $conversation->id, (int) $config->id,
+                        inbound: (int) $message->id, allowAi: (bool) $text,
+                    ));
+                }
+
                 return $message;
             }, 3);
         } catch (QueryException $e) {
@@ -498,13 +509,13 @@ class WhatsappWebhookController extends Controller
             return 'duplicate';
         }
 
-        DB::afterCommit(function () use ($message, $config, $text, $media, $providerAt, $receivedAt, $resolvedAt): void {
+        DB::afterCommit(function () use ($message, $config, $text, $media, $providerAt, $receivedAt, $resolvedAt, $automationQueued): void {
             $committedAt = microtime(true);
             // Persist first, answer Meta immediately, then broadcast and
             // run follow-up jobs after the response is flushed. This keeps
             // the webhook inside Meta's timeout even when the database or
             // Reverb is momentarily slow.
-            defer(fn () => AccountContext::runFor((int) $config->owner_id, function () use ($message, $config, $text, $media, $providerAt, $receivedAt, $resolvedAt, $committedAt): void {
+            defer(fn () => AccountContext::runFor((int) $config->owner_id, function () use ($message, $config, $text, $media, $providerAt, $receivedAt, $resolvedAt, $committedAt, $automationQueued): void {
                 try {
                     $published = $this->realtime->messageCreated($message, $receivedAt, $message->getRelation('conversation'));
                 } catch (\Throwable $error) {
@@ -526,8 +537,9 @@ class WhatsappWebhookController extends Controller
                     'publish_succeeded' => $published,
                 ]);
 
+                $autoReply = (bool) $text && ! $automationQueued;
                 $mirror = (bool) $media && $config->mirror_inbound_media !== false;
-                if (! $text && ! $mirror && $published) {
+                if (! $autoReply && ! $mirror && $published) {
                     return;
                 }
 
@@ -538,10 +550,10 @@ class WhatsappWebhookController extends Controller
                     );
 
                     if (config('queue.default') === 'sync') {
-                        dispatch_sync($newJob((bool) $text, $mirror, ! $published));
+                        dispatch_sync($newJob($autoReply, $mirror, ! $published));
                     } else {
-                        if ($text || ! $published) {
-                            dispatch($newJob((bool) $text, false, ! $published)->onQueue(config('queue.inbound_queue')));
+                        if ($autoReply || ! $published) {
+                            dispatch($newJob($autoReply, false, ! $published)->onQueue(config('queue.inbound_queue')));
                         }
                         if ($mirror) {
                             dispatch($newJob(false, true, false));

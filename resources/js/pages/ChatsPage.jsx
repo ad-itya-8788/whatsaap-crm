@@ -1,3 +1,4 @@
+import AutomationChatStatus from '../components/automation/AutomationChatStatus.jsx'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '@inertiajs/react'
 import { ArrowDown, UserRoundPlus } from 'lucide-react'
@@ -1811,6 +1812,7 @@ export default function ChatsPage() {
                 <div className="thread-title">{selectedName}</div>
                 <div className="thread-subtitle">
                   {selected.contact?.phone || 'No phone number'}
+                  <AutomationChatStatus key={selected.id} conversationId={selected.id} />
                   {showAssignees && selected.assignedAgent && presence[selected.assignedAgent.id] && <span className="inbox-presence" title={selected.assignedAgent.name}><PresenceDot member={presence[selected.assignedAgent.id]} />Agent {presenceStatus(presence[selected.assignedAgent.id])}</span>}
                 </div>
               </div>

@@ -11,21 +11,30 @@ use App\Models\ApiKey;
 use App\Models\Broadcast;
 use App\Models\BroadcastRecipient;
 use App\Models\Contact;
+use App\Models\EnquiryApiLog;
 use App\Models\MessageTemplate;
+use App\Models\Tag;
 use App\Models\User;
 use App\Models\WhatsappConfig;
 use App\Support\AccountContext;
 use App\Support\Phone;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Validation\ValidationException;
 
 class BroadcastService
 {
     private const RECIPIENT_BATCH_SIZE = 500;
+
+    private const CONTACT_COLUMNS = [
+        'contacts.id', 'contacts.owner_id', 'contacts.name', 'contacts.phone', 'contacts.phone_normalized',
+        'contacts.email', 'contacts.company',
+    ];
 
     public function __construct(private TemplateHeaderMediaService $templateMedia) {}
 
@@ -66,7 +75,15 @@ class BroadcastService
                 $apiKey,
                 $ownerId,
             ): Broadcast {
-                $sourceAudience = $data['audience'] ?? ['type' => 'all'];
+                $submissionId = $data['submission_id'] ?? null;
+                $submission = $submissionId && $userId
+                    ? ['owner_id' => $ownerId, 'user_id' => $userId, 'submission_id' => strtolower($submissionId)]
+                    : [];
+                if ($submission && ($existing = Broadcast::withTrashed()->where($submission)->first())) {
+                    return $existing;
+                }
+
+                $sourceAudience = $this->validatedAudience($data['audience'] ?? ['type' => 'all']);
                 $personalization = $data['personalization'] ?? [];
                 $template = MessageTemplate::query()->where('owner_id', $ownerId)->find($data['template_id']);
                 if (! $template) {
@@ -96,8 +113,14 @@ class BroadcastService
                     $recipientNames,
                     $apiKey,
                     $start,
+                    $submission,
                 ): array {
-                    $broadcast = Broadcast::create($attributes);
+                    $broadcast = $submission
+                        ? Broadcast::withTrashed()->createOrFirst($submission, $attributes)
+                        : Broadcast::create($attributes);
+                    if (! $broadcast->wasRecentlyCreated) {
+                        return [$broadcast, false];
+                    }
                     $this->persistRecipients(
                         $broadcast,
                         $sourceAudience,
@@ -113,10 +136,7 @@ class BroadcastService
                         return [$broadcast->refresh(), false];
                     }
 
-                    $this->assertAudienceMatched($broadcast);
-                    $this->assertPhoneAudienceOptIn($broadcast->audience ?: []);
-
-                    return $this->prepare($broadcast->setRelation('template', $template));
+                    return $this->prepare($broadcast->setRelation('template', $template), revalidate: false);
                 });
 
                 if ($prepared && $broadcast->status === 'queued') {
@@ -264,21 +284,23 @@ class BroadcastService
         }
     }
 
-    public function preview(array $audience, int $limit = 5): array
+    public function preview(array $audience, int $limit = 5, int $page = 1): array
     {
         try {
+            $audience = $this->validatedAudience($audience);
             $import = ($audience['type'] ?? null) === 'csv'
                 ? $this->parsePhoneImport($audience)
                 : null;
-            $resolved = $this->resolveAudience($audience, $import, $limit);
+            $resolved = $import === null
+                ? DB::transaction(fn () => $this->resolveAudience($audience, null, $limit, $page))
+                : $this->resolveAudience($audience, $import, $limit, $page);
 
             return [
-                'count' => $resolved['count'],
-                'existing_contacts' => $resolved['existing_contacts'],
-                'new_contacts' => $resolved['new_contacts'],
-                'excluded_contacts' => $resolved['excluded_contacts'],
+                ...$resolved,
                 'import_summary' => $import['summary'] ?? null,
-                'sample' => $resolved['sample'],
+                'page' => $page,
+                'per_page' => $limit,
+                'last_page' => max(1, (int) ceil($resolved['count'] / $limit)),
             ];
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -332,12 +354,13 @@ class BroadcastService
 
             Broadcast::query()
                 ->withoutGlobalScope('account')
+                ->with('owner.assignedRole')
                 ->where('status', 'scheduled')
                 ->whereNotNull('scheduled_at')
                 ->where('scheduled_at', '<=', now())
-                ->each(function (Broadcast $broadcast) use (&$count) {
+                ->eachById(function (Broadcast $broadcast) use (&$count) {
                     try {
-                        $owner = User::find($broadcast->owner_id);
+                        $owner = $broadcast->owner;
                         if (! $owner?->is_active || ! $owner->isOwner()) {
                             return;
                         }
@@ -402,24 +425,28 @@ class BroadcastService
         }
     }
 
-    public function retry(Broadcast $broadcast, string $status = 'failed'): int
+    public function retry(Broadcast $broadcast, string $status = 'failed', ?int $recipientId = null): int
     {
         try {
+            if ($broadcast->trashed() || in_array($broadcast->status, ['draft', 'scheduled', 'cancelled', 'paused'], true)) {
+                return 0;
+            }
             $this->assertReady($broadcast->template);
-            $queued = DB::transaction(function () use ($broadcast, $status): int {
+            $queued = DB::transaction(function () use ($broadcast, $status, $recipientId): int {
                 $current = Broadcast::query()->whereKey($broadcast->id)->lockForUpdate()->firstOrFail();
-                if (in_array($current->status, ['draft', 'scheduled', 'cancelled'], true)) {
+                if (in_array($current->status, ['draft', 'scheduled', 'cancelled', 'paused'], true)) {
                     return 0;
                 }
 
-                $recipientQuery = $current->recipients()->where('status', $status);
+                $recipientQuery = $current->recipients()->where('status', $status)
+                    ->when($recipientId !== null, fn ($query) => $query->whereKey($recipientId));
                 if ($status === 'pending') {
                     $recipientQuery->whereNull('message_id');
                 }
                 if ($status === 'failed') {
                     $recipientQuery->where(function ($query): void {
                         $query->whereNull('message_id')
-                            ->orWhereHas('message', fn ($messageQuery) => $messageQuery->where('status', 'failed'));
+                            ->orWhereHas('message', fn ($messageQuery) => $messageQuery->where('status', 'failed')->whereNull('message_id'));
                     });
                 }
                 $count = (clone $recipientQuery)->count();
@@ -427,6 +454,11 @@ class BroadcastService
                     return 0;
                 }
                 if ($status === 'failed') {
+                    EnquiryApiLog::whereIn('broadcast_recipient_id', (clone $recipientQuery)->select('broadcast_recipients.id'))
+                        ->whereNull('whatsapp_message_id')->update([
+                            'status' => 'queued', 'status_at' => now(), 'message_id' => null,
+                            'error_code' => null, 'error_reason' => null,
+                        ]);
                     $recipientQuery->update([
                         'status' => 'pending', 'error' => null, 'provider_error' => null, 'message_id' => null,
                         'attempt_version' => DB::raw('attempt_version + 1'),
@@ -521,26 +553,37 @@ class BroadcastService
         }
     }
 
-    public function cancel(Broadcast $broadcast): bool
+    public function cancel(Broadcast $broadcast, bool $delete = false): bool
     {
         try {
-            return DB::transaction(function () use ($broadcast): bool {
+            return DB::transaction(function () use ($broadcast, $delete): bool {
                 $current = Broadcast::query()
                     ->where('owner_id', $broadcast->owner_id)
                     ->whereKey($broadcast->id)
                     ->lockForUpdate()
                     ->firstOrFail();
-                if (! in_array($current->status, ['queued', 'sending', 'paused', 'stalled'], true)) {
+                $active = in_array($current->status, ['draft', 'scheduled', 'queued', 'sending', 'paused', 'stalled'], true);
+                if (! $active && ! $delete) {
                     return false;
                 }
 
-                $current->recipients()->whereIn('status', ['pending', 'queued'])->update([
-                    'status' => 'skipped',
-                    'error' => 'Cancelled before processing.',
-                    'updated_at' => now(),
-                ]);
-                $current->update(['status' => 'cancelled', 'completed_at' => now()]);
-                $this->refreshCounters($current);
+                if ($active) {
+                    $current->recipients()->whereIn('status', ['pending', 'queued'])->update([
+                        'status' => 'skipped',
+                        'error' => 'Cancelled before processing.',
+                        'updated_at' => now(),
+                    ]);
+                    $current->update(['status' => 'cancelled', 'completed_at' => now()]);
+                    $this->refreshCounters($current);
+                }
+                EnquiryApiLog::whereIn('broadcast_recipient_id', $current->recipients()
+                    ->where('status', 'skipped')->select('id'))->whereNull('whatsapp_message_id')
+                    ->update(['status' => 'cancelled', 'status_at' => now()]);
+                MessageQueueJobs::changed((int) $current->owner_id);
+                MessageQueueJobs::removeBroadcast((int) $current->owner_id, (int) $current->id);
+                if ($delete) {
+                    $current->delete();
+                }
 
                 return true;
             });
@@ -548,6 +591,12 @@ class BroadcastService
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    public function settleQueue(Broadcast $broadcast): void
+    {
+        $this->refreshCounters($broadcast);
+        $this->completeIfFinished((int) $broadcast->id, (int) $broadcast->owner_id);
     }
 
     public function refreshCounters(Broadcast $broadcast): void
@@ -593,19 +642,33 @@ class BroadcastService
     ): ?BroadcastRecipient {
         try {
             return DB::transaction(function () use ($recipient, $newStatus, $attributes): ?BroadcastRecipient {
+                $broadcast = Broadcast::withTrashed()->where('owner_id', $recipient->owner_id)
+                    ->lockForUpdate()->find($recipient->broadcast_id);
+                if ($newStatus === 'queued' && (! $broadcast || $broadcast->trashed() || $broadcast->status === 'cancelled')) {
+                    $newStatus = 'skipped';
+                    $attributes['error'] = 'Cancelled before processing.';
+                }
                 $current = BroadcastRecipient::query()
                     ->where('owner_id', $recipient->owner_id)
                     ->where('broadcast_id', $recipient->broadcast_id)
                     ->whereKey($recipient->id)
                     ->lockForUpdate()
                     ->first();
-                if (! $current) {
+                if (! $current || ($recipient->status === 'processing'
+                    && ($current->status !== 'processing' || (int) $current->attempt_count !== (int) $recipient->attempt_count))) {
                     return null;
                 }
 
                 $oldCounts = self::statusCounters((string) $current->status);
                 $newCounts = self::statusCounters($newStatus);
                 $current->update(array_merge($attributes, ['status' => $newStatus]));
+                if (in_array($newStatus, ['queued', 'skipped'], true)) {
+                    EnquiryApiLog::where('broadcast_recipient_id', $current->id)->whereNull('whatsapp_message_id')
+                        ->update([
+                            'status' => $newStatus === 'skipped' ? 'cancelled' : 'queued',
+                            'status_at' => now(), 'error_code' => null, 'error_reason' => null,
+                        ]);
+                }
 
                 $changes = [];
                 foreach ($newCounts as $column => $value) {
@@ -615,7 +678,7 @@ class BroadcastService
                     }
                 }
                 if ($changes !== []) {
-                    $broadcastQuery = Broadcast::query()
+                    $broadcastQuery = Broadcast::withTrashed()
                         ->where('owner_id', $recipient->owner_id)
                         ->whereKey($recipient->broadcast_id);
                     foreach ($changes as $column => $delta) {
@@ -628,6 +691,8 @@ class BroadcastService
                 if (in_array($newStatus, ['sent', 'delivered', 'read', 'replied', 'failed', 'skipped'], true)) {
                     $this->completeIfFinished((int) $recipient->broadcast_id, (int) $recipient->owner_id);
                 }
+
+                MessageQueueJobs::changed((int) $recipient->owner_id, 'broadcast', (int) $current->id, $newStatus);
 
                 return $current->refresh();
             });
@@ -666,6 +731,7 @@ class BroadcastService
                     'processing_at' => now(),
                     'attempt_count' => DB::raw('attempt_count + 1'),
                 ]);
+                MessageQueueJobs::changed((int) $recipient->owner_id, 'broadcast', (int) $current->id, 'processing');
                 if ($broadcast->status === 'queued') {
                     $broadcast->update([
                         'status' => 'sending',
@@ -766,10 +832,10 @@ class BroadcastService
         }
     }
 
-    private function prepare(Broadcast $broadcast, bool $scheduledDue = false, bool $optInConfirmed = false): array
+    private function prepare(Broadcast $broadcast, bool $scheduledDue = false, bool $optInConfirmed = false, bool $revalidate = true): array
     {
         try {
-            return DB::transaction(function () use ($broadcast, $scheduledDue, $optInConfirmed): array {
+            return DB::transaction(function () use ($broadcast, $scheduledDue, $optInConfirmed, $revalidate): array {
                 $current = Broadcast::query()->whereKey($broadcast->id)->lockForUpdate()->firstOrFail();
                 if ($current->status !== ($scheduledDue ? 'scheduled' : 'draft')) {
                     return [$current, false];
@@ -781,10 +847,19 @@ class BroadcastService
                     $current->audience = $audience;
                 }
                 $this->assertPhoneAudienceOptIn($audience);
+                if ($revalidate) {
+                    $eligible = $this->audienceContactQuery($audience)->select('contacts.id');
+                    $current->recipients()->where('status', 'pending')->whereNotIn('contact_id', $eligible)
+                        ->update(['status' => 'skipped', 'error' => 'Contact no longer matches the broadcast audience.', 'updated_at' => now()]);
+                }
                 $this->assertAudienceMatched($current);
 
                 if (! $scheduledDue && $current->scheduled_at && $current->scheduled_at->isFuture()) {
                     $current->update(['status' => 'scheduled', 'audience' => $audience]);
+                    MessageQueueJobs::changed((int) $current->owner_id);
+                    if ($revalidate) {
+                        $this->refreshCounters($current);
+                    }
 
                     return [$current->refresh(), true];
                 }
@@ -811,7 +886,13 @@ class BroadcastService
     private function dispatchJobs(Broadcast $broadcast): void
     {
         try {
-            Queue::push(new DispatchBroadcastRecipients((int) $broadcast->id, (int) $broadcast->owner_id));
+            DB::transaction(function () use ($broadcast): void {
+                $current = Broadcast::forOwner((int) $broadcast->owner_id)->lockForUpdate()->find($broadcast->id);
+                if ($current && in_array($current->status, ['queued', 'sending'], true)) {
+                    Queue::push(new DispatchBroadcastRecipients((int) $broadcast->id, (int) $broadcast->owner_id));
+                    MessageQueueJobs::changed((int) $broadcast->owner_id);
+                }
+            });
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             Broadcast::query()
@@ -837,62 +918,80 @@ class BroadcastService
 
             $lastId = 0;
             do {
-                $fresh = Broadcast::query()->where('owner_id', $broadcast->owner_id)->find($broadcast->id);
-                if (! $fresh || ! in_array($fresh->status, ['queued', 'sending'], true)) {
-                    break;
-                }
+                $hasMore = DB::transaction(function () use ($broadcast, $config, &$lastId): bool {
+                    $fresh = Broadcast::forOwner((int) $broadcast->owner_id)->lockForUpdate()->find($broadcast->id);
+                    if (! $fresh || ! in_array($fresh->status, ['queued', 'sending'], true)) {
+                        return false;
+                    }
 
-                $recipients = $broadcast->recipients()
-                    ->whereIn('status', ['queued', 'pending'])
-                    ->whereNull('message_id')
-                    ->where('id', '>', $lastId)
-                    ->orderBy('id')
-                    ->limit($this->recipientBatchSize())
-                    ->get(['id', 'owner_id', 'broadcast_id']);
-                if ($recipients->isEmpty()) {
-                    break;
-                }
+                    $recipients = $broadcast->recipients()
+                        ->whereIn('status', ['queued', 'pending'])
+                        ->whereNull('message_id')
+                        ->where('id', '>', $lastId)
+                        ->orderBy('id')
+                        ->limit($this->recipientBatchSize())
+                        ->get(['id', 'owner_id', 'broadcast_id']);
+                    if ($recipients->isEmpty()) {
+                        return false;
+                    }
 
-                $lastId = (int) $recipients->last()->id;
-                $jobs = $recipients->map(fn (BroadcastRecipient $recipient) => new SendBroadcastRecipient(
-                    $recipient->id,
-                    (int) $broadcast->owner_id,
-                    $config?->id,
-                    $config?->phone_number_id,
-                ))->all();
-                Queue::bulk($jobs);
-            } while (true);
+                    $lastId = (int) $recipients->last()->id;
+                    $broadcast->recipients()->whereIn('id', $recipients->modelKeys())->update(['queue_connection_id' => $config?->id]);
+                    $jobs = $recipients->map(fn (BroadcastRecipient $recipient) => new SendBroadcastRecipient(
+                        $recipient->id,
+                        (int) $broadcast->owner_id,
+                        $config?->id,
+                        $config?->phone_number_id,
+                        (int) $broadcast->id,
+                    ))->all();
+                    Queue::bulk($jobs);
+                    return true;
+                });
+            } while ($hasMore);
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
     }
 
-    private function resolveAudience(array $audience, ?array $import = null, int $limit = 5): array
+    private function resolveAudience(array $audience, ?array $import, int $limit, int $page): array
     {
         try {
+            $offset = ($page - 1) * $limit;
             if (($audience['type'] ?? 'all') !== 'csv') {
-                $query = $this->audienceContactQuery($audience);
-                $count = (clone $query)->count('contacts.id');
-                $sample = $query->limit($limit)->get([
-                    'contacts.id', 'contacts.name', 'contacts.phone', 'contacts.phone_normalized',
-                ])->map(fn (Contact $contact) => [
-                    'id' => $contact->id,
-                    'name' => $contact->name,
-                    'phone' => $contact->phone,
-                ])->values()->all();
+                $afterExclusions = $this->audienceContactQuery($audience, requirePhone: false)
+                    ->selectRaw('COUNT(*) as retained, COUNT(DISTINCT CASE WHEN '.$this->hasPhoneNumber()
+                        .' THEN '.$this->contactPhoneNumber().' END) as eligible')
+                    ->first();
+                $count = (int) $afterExclusions->eligible;
+                $retained = (int) $afterExclusions->retained;
+                $hasIncludes = (bool) $audience['tag_ids'];
+                $hasExcludes = (bool) $audience['exclude_tag_ids'];
+                $totalContacts = $hasIncludes || $hasExcludes ? Contact::query()->count() : $retained;
+                $matched = match (true) {
+                    ! $hasExcludes => $retained,
+                    ! $hasIncludes => $totalContacts,
+                    default => $this->audienceContactQuery($audience, applyExclusions: false, requirePhone: false)->count(),
+                };
+                $sample = $count > $offset
+                    ? $this->audienceContactQuery($audience)->orderBy('contacts.id')->forPage($page, $limit)
+                        ->get(self::CONTACT_COLUMNS)->map(fn (Contact $contact) => $this->previewContact($contact))->all()
+                    : [];
 
                 return [
                     'count' => $count,
+                    'total_contacts' => $totalContacts,
+                    'matched_contacts' => $matched,
                     'existing_contacts' => $count,
                     'new_contacts' => 0,
-                    'excluded_contacts' => 0,
+                    'excluded_contacts' => $matched - $retained,
+                    'ineligible_contacts' => $retained - $count,
                     'sample' => $sample,
                 ];
             }
 
             $phones = $import['phones'] ?? $this->parsePhones($audience);
-            $excludeTagIds = array_values(array_filter($audience['exclude_tag_ids'] ?? []));
+            $excludeTagIds = $audience['exclude_tag_ids'] ?? [];
             $count = $existingCount = $newCount = $excludedCount = 0;
             $sample = [];
             foreach (array_chunk($phones, $this->recipientBatchSize()) as $phoneBatch) {
@@ -909,22 +1008,21 @@ class BroadcastService
                     } else {
                         $newCount++;
                     }
-                    $count++;
-                    if (count($sample) < $limit) {
-                        $sample[] = [
-                            'id' => $contact?->id,
-                            'name' => $contact?->name,
-                            'phone' => $contact?->phone ?: '+'.$phone,
-                        ];
+                    if ($count >= $offset && count($sample) < $limit) {
+                        $sample[] = $this->previewContact($contact, '+'.$phone);
                     }
+                    $count++;
                 }
             }
 
             return [
                 'count' => $count,
+                'total_contacts' => count($phones),
+                'matched_contacts' => count($phones),
                 'existing_contacts' => $existingCount,
                 'new_contacts' => $newCount,
                 'excluded_contacts' => $excludedCount,
+                'ineligible_contacts' => 0,
                 'sample' => $sample,
             ];
         } catch (\Throwable $unexpectedError) {
@@ -933,28 +1031,118 @@ class BroadcastService
         }
     }
 
-    private function audienceContactQuery(array $audience): Builder
+    private function previewContact(?Contact $contact, ?string $fallbackPhone = null): array
     {
-        try {
-            $query = Contact::query()->select([
-                'contacts.id', 'contacts.owner_id', 'contacts.name', 'contacts.phone', 'contacts.phone_normalized',
-            ]);
+        return [
+            'id' => $contact?->id,
+            'name' => $contact?->name,
+            'phone' => $contact?->phone ?: ($contact?->phone_normalized ?: $fallbackPhone),
+            'email' => $contact?->email,
+            'company' => $contact?->company,
+        ];
+    }
 
-            if (($audience['type'] ?? 'all') === 'tags') {
-                $tagIds = array_values(array_filter($audience['tag_ids'] ?? []));
-                $query->whereHas('tags', fn ($tags) => $tags->whereIn('tags.id', $tagIds));
-            }
-
-            $excludeTagIds = array_values(array_filter($audience['exclude_tag_ids'] ?? []));
-            if ($excludeTagIds) {
-                $query->whereDoesntHave('tags', fn ($tags) => $tags->whereIn('tags.id', $excludeTagIds));
-            }
-
-            return $query->orderBy('contacts.id');
-        } catch (\Throwable $unexpectedError) {
-            \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
-            throw $unexpectedError;
+    private function validatedAudience(array $audience): array
+    {
+        $include = array_values(array_unique(array_map('intval', $audience['tag_ids'] ?? [])));
+        $exclude = array_values(array_unique(array_map('intval', $audience['exclude_tag_ids'] ?? [])));
+        $ids = array_values(array_unique([...$include, ...$exclude]));
+        if ($ids && Tag::query()->whereKey($ids)->count() !== count($ids)) {
+            throw ValidationException::withMessages(['audience' => 'Select tags that belong to this workspace.']);
         }
+
+        $audience['tag_ids'] = ($audience['type'] ?? 'all') === 'csv' ? [] : $include;
+        $audience['exclude_tag_ids'] = $exclude;
+
+        return $audience;
+    }
+
+    private function contactsWithTags(array $ids, string $table = 'contacts'): QueryBuilder
+    {
+        return DB::table('contact_tag')
+            ->selectRaw('1')
+            ->join('tags', 'tags.id', '=', 'contact_tag.tag_id')
+            ->whereColumn('contact_tag.contact_id', "$table.id")
+            ->whereColumn('tags.owner_id', "$table.owner_id")
+            ->whereIn('contact_tag.tag_id', $ids);
+    }
+
+    private function legacyPhoneNumber(string $table = 'contacts'): string
+    {
+        $phone = "TRIM($table.phone)";
+        foreach (['+', ' ', '-', '(', ')', '.'] as $character) {
+            $phone = "REPLACE($phone, '$character', '')";
+        }
+
+        return "(CASE WHEN LENGTH($phone) BETWEEN 10 AND 17 AND SUBSTR($phone, 1, 2) = '00' THEN SUBSTR($phone, 3) ELSE $phone END)";
+    }
+
+    private function contactPhoneNumber(): string
+    {
+        return 'COALESCE(NULLIF(contacts.phone_normalized, \'\'), '.$this->legacyPhoneNumber().')';
+    }
+
+    private function hasPhoneNumber(): string
+    {
+        // Contact writes store normalized digits. Check legacy addresses with the same format limits.
+        $phone = $this->contactPhoneNumber();
+        $digitsRemoved = $phone;
+        foreach (range(0, 9) as $digit) {
+            $digitsRemoved = "REPLACE($digitsRemoved, '$digit', '')";
+        }
+
+        return "($digitsRemoved = '' AND LENGTH($phone) BETWEEN 7 AND 15 AND SUBSTR($phone, 1, 1) BETWEEN '1' AND '9')";
+    }
+
+    private function audienceContactQuery(array $audience, bool $applyExclusions = true, bool $requirePhone = true): Builder
+    {
+        $query = Contact::query();
+        $this->applyAudienceTags($query, $audience, 'contacts', $applyExclusions);
+        if ($requirePhone) {
+            $query->whereRaw($this->hasPhoneNumber());
+            if (($audience['type'] ?? 'all') !== 'csv') {
+                $this->deduplicateLegacyContacts($query, $audience);
+            }
+        }
+
+        return $query;
+    }
+
+    private function applyAudienceTags(Builder|QueryBuilder $query, array $audience, string $table, bool $applyExclusions = true): void
+    {
+        $include = $audience['tag_ids'] ?? [];
+        if (($audience['type'] ?? 'all') !== 'csv' && $include) {
+            $query->whereExists($this->contactsWithTags($include, $table));
+        }
+        if ($applyExclusions && ($exclude = $audience['exclude_tag_ids'] ?? [])) {
+            $query->whereNotExists($this->contactsWithTags($exclude, $table));
+        }
+    }
+
+    private function deduplicateLegacyContacts(Builder $query, array $audience): void
+    {
+        // Canonical numbers are unique per workspace. A legacy row can share the same destination.
+        $phone = $this->legacyPhoneNumber();
+        $preferred = DB::table('contacts as peer')->whereColumn('peer.owner_id', 'contacts.owner_id')
+            ->where(function (QueryBuilder $matches) use ($phone): void {
+                $matches->whereRaw("peer.phone_normalized = $phone")
+                    ->orWhere(function (QueryBuilder $older) use ($phone): void {
+                        $older->whereRaw("NULLIF(peer.phone_normalized, '') IS NULL")
+                            ->whereColumn('peer.id', '<', 'contacts.id')
+                            ->whereRaw($this->legacyPhoneNumber('peer')." = $phone");
+                    });
+            });
+        $this->applyAudienceTags($preferred, $audience, 'peer');
+        $query->where(fn (Builder $contacts) => $contacts->whereRaw("NULLIF(contacts.phone_normalized, '') IS NOT NULL")
+            ->orWhereNotExists($preferred));
+    }
+
+    public function recipientStillEligible(Broadcast $broadcast, int $contactId): bool
+    {
+        $audience = $broadcast->audience ?: [];
+        $this->assertPhoneAudienceOptIn($audience);
+
+        return $this->audienceContactQuery($audience)->whereKey($contactId)->exists();
     }
 
     private function lookupPhoneContacts(int $ownerId, array $phones, array $excludeTagIds = []): array
@@ -964,32 +1152,35 @@ class BroadcastService
                 return ['all' => [], 'eligible' => []];
             }
 
-            $lookupPhones = array_map(fn ($phone) => '+'.$phone, $phones);
-            $query = Contact::query()
+            $query = Contact::query()->select(self::CONTACT_COLUMNS)
                 ->where('contacts.owner_id', $ownerId)
-                ->where(function ($matches) use ($phones, $lookupPhones): void {
+                ->where(function (Builder $matches) use ($phones): void {
                     $matches->whereIn('contacts.phone_normalized', $phones)
-                        ->orWhereIn('contacts.phone', $lookupPhones);
+                        ->orWhere(function (Builder $legacy) use ($phones): void {
+                            $legacy->where(fn (Builder $missing) => $missing->whereNull('contacts.phone_normalized')
+                                ->orWhere('contacts.phone_normalized', ''))
+                                ->whereIn(DB::raw($this->legacyPhoneNumber()), $phones);
+                        });
                 });
             if ($excludeTagIds) {
-                $query->with(['tags' => fn ($tags) => $tags->whereIn('tags.id', $excludeTagIds)->select('tags.id')]);
+                $query->addSelect(['audience_excluded' => $this->contactsWithTags($excludeTagIds)->limit(1)]);
             }
 
-            $all = $eligible = [];
-            foreach ($query->get([
-                'contacts.id', 'contacts.owner_id', 'contacts.name', 'contacts.phone', 'contacts.phone_normalized',
-            ]) as $contact) {
+            $all = $eligible = $excluded = [];
+            foreach ($query->orderBy('contacts.id')->get() as $contact) {
                 $phone = Phone::normalize($contact->phone_normalized ?: $contact->phone);
                 if (! $phone) {
                     continue;
                 }
                 $all[$phone] ??= $contact;
-                if (! $excludeTagIds || $contact->tags->isEmpty()) {
+                if ($excludeTagIds && $contact->audience_excluded) {
+                    $excluded[$phone] = true;
+                } else {
                     $eligible[$phone] ??= $contact;
                 }
             }
 
-            return ['all' => $all, 'eligible' => $eligible];
+            return ['all' => $all, 'eligible' => array_diff_key($eligible, $excluded)];
         } catch (\Throwable $unexpectedError) {
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
@@ -1009,8 +1200,10 @@ class BroadcastService
         try {
             if (($sourceAudience['type'] ?? 'all') === 'csv') {
                 $phones = $this->parsePhones($sourceAudience);
-                $excludeTagIds = array_values(array_filter($sourceAudience['exclude_tag_ids'] ?? []));
+                $excludeTagIds = $sourceAudience['exclude_tag_ids'] ?? [];
                 foreach (array_chunk($phones, $this->recipientBatchSize()) as $phoneBatch) {
+                    $found = $this->lookupPhoneContacts((int) $broadcast->owner_id, $phoneBatch, $excludeTagIds);
+                    $missing = array_diff_key(array_combine($phoneBatch, $phoneBatch), $found['all']);
                     $timestamp = now();
                     $rows = array_map(fn ($phone) => [
                         'owner_id' => $broadcast->owner_id,
@@ -1019,13 +1212,16 @@ class BroadcastService
                         'name' => Contact::providedName($recipientNames[$phone] ?? null, $phone),
                         'created_at' => $timestamp,
                         'updated_at' => $timestamp,
-                    ], $phoneBatch);
-                    DB::table('contacts')->insertOrIgnore($rows);
+                    ], array_values($missing));
+                    $eligible = $found['eligible'];
+                    if ($rows) {
+                        DB::table('contacts')->insertOrIgnore($rows);
+                        $eligible += $this->lookupPhoneContacts((int) $broadcast->owner_id, array_values($missing), $excludeTagIds)['eligible'];
+                    }
 
-                    $found = $this->lookupPhoneContacts((int) $broadcast->owner_id, $phoneBatch, $excludeTagIds);
                     $this->insertRecipientRows(
                         $broadcast,
-                        collect($found['eligible'])->unique('id')->values(),
+                        collect($eligible)->unique('id')->values(),
                         $template,
                         $personalization,
                         $recipientValues,
@@ -1034,7 +1230,7 @@ class BroadcastService
                     );
                 }
             } else {
-                $this->audienceContactQuery($sourceAudience)->chunkById(
+                $this->audienceContactQuery($sourceAudience)->select(self::CONTACT_COLUMNS)->chunkById(
                     $this->recipientBatchSize(),
                     fn (Collection $contacts) => $this->insertRecipientRows(
                         $broadcast,
@@ -1046,6 +1242,7 @@ class BroadcastService
                         $newRecipientStatus,
                     ),
                     'contacts.id',
+                    'id',
                 );
             }
 
@@ -1133,7 +1330,7 @@ class BroadcastService
     private function assertAudienceMatched(Broadcast $broadcast): void
     {
         try {
-            if (! $broadcast->recipients()->exists()) {
+            if (! $broadcast->recipients()->where('status', 'pending')->exists()) {
                 throw new MessagingException('No eligible recipients were selected for this broadcast.', 422);
             }
         } catch (\Throwable $unexpectedError) {
@@ -1313,7 +1510,7 @@ class BroadcastService
                 : 'all';
             $normalized = ['type' => $type];
 
-            if ($type === 'tags') {
+            if ($type !== 'csv' && ! empty($audience['tag_ids'])) {
                 $normalized['tag_ids'] = array_values(array_unique(array_map('intval', $audience['tag_ids'] ?? [])));
             }
             $excludeTagIds = array_values(array_unique(array_map('intval', $audience['exclude_tag_ids'] ?? [])));

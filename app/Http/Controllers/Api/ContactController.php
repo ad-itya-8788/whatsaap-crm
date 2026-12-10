@@ -287,7 +287,7 @@ class ContactController extends Controller
     {
         try {
             $validated = $request->validate([
-                'file' => ['required', 'file', 'max:102400', 'extensions:csv,txt,xls,xlsx'],
+                'file' => ['required', 'file', 'max:2048', 'mimes:csv,txt,xls,xlsx', 'extensions:csv,txt,xls,xlsx'],
                 'dry_run' => ['sometimes', 'boolean'],
             ]);
 

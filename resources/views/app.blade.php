@@ -14,7 +14,7 @@
       $organizationId = $developer['url'].'/#organization';
     @endphp
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="{{ $seo['description'] }}" />
     <meta name="author" content="{{ $developer['name'] }}" />
     <meta name="application-name" content="{{ config('branding.name') }}" />

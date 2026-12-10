@@ -1,6 +1,6 @@
 export const endpoints = [
   { id: 'mappings', name: 'Template Mappings', method: 'GET', path: '/api/v1/template-mappings', scope: 'template-mappings:read', description: 'List workspace mapping names, WhatsApp template names, and message content.', success: { data: [{ id: 1, name: 'general_enquiry', template_name: 'enquiry_confirmation', template_content: 'Hello {{name}}', template_language: 'en_US', is_active: true }] } },
-  { id: 'enquiry', name: 'Send Enquiry', method: 'POST', path: '/api/v1/enquiries', scope: 'enquiries:send', description: 'Send the approved WhatsApp template configured for this application and enquiry type.', success: { data: { message_id: 123, whatsapp_message_id: 'wamid.example', conversation_id: 45, contact_id: 67, enquiry_id: 'ENQ-123', enquiry_type: 'general_enquiry', template_name: 'enquiry_confirmation', status: 'accepted' } } },
+  { id: 'enquiry', name: 'Send Enquiry', method: 'POST', path: '/api/v1/enquiries', scope: 'enquiries:send', description: 'Send the approved WhatsApp template configured for this application and enquiry type.', success: { data: { message_id: 123, whatsapp_message_id: null, conversation_id: 45, contact_id: 67, enquiry_id: 'ENQ-123', enquiry_type: 'general_enquiry', template_name: 'enquiry_confirmation', status: 'queued' } } },
   { id: 'types', name: 'Enquiry Types', method: 'GET', path: '/api/v1/enquiry-types', scope: 'enquiries:send', description: 'List this application’s active enquiry types and the request fields mapped to each template.', success: { data: ['general_enquiry'], fields: { general_enquiry: ['name'] } } },
   { id: 'templates', name: 'Templates', method: 'GET', path: '/api/v1/templates', scope: 'templates:read', description: 'List all approved templates in this workspace with their content and parameters.', success: { data: [], meta: { page: 1, last_page: 1, total: 0 } } },
   { id: 'me', name: 'Verify API Key', method: 'GET', path: '/api/v1/me', description: 'Verify the bearer key and read its application ID, name, and permissions.', success: { data: { account: { id: 'default', name: 'CRM' }, key: { id: 1, name: 'Example application', scopes: [] } } } },
@@ -46,6 +46,7 @@ export function buildEnquiryPayload(mapping, requestId, phone, values) {
     if (field.startsWith('variables.')) variables.push([field.slice('variables.'.length), values[field] ?? ''])
     else payload[field] = values[field] ?? ''
   }
+  if (values.name) payload.name = values.name
   if (variables.length) payload.variables = Object.fromEntries(variables)
   return payload
 }
@@ -57,9 +58,10 @@ export function endpointParameters(endpoint, mapping) {
 
   return [
     ['enquiry_id', 'JSON · required', 'Unique request ID. Keep the same ID if you retry the same enquiry.'],
+    ['name', 'JSON · conditional', 'Required when a template variable is mapped to name.'],
     ['enquiry_type', 'JSON · required', 'Name of an active mapping on the selected API application.'],
     ['phone', 'JSON · required', 'Recipient WhatsApp number, including the international country code.'],
-    ...(mapping?.api_fields ?? []).filter((field) => !['enquiry_id', 'enquiry_type', 'phone'].includes(field))
+    ...(mapping?.api_fields ?? []).filter((field) => !['enquiry_id', 'enquiry_type', 'phone', 'name'].includes(field))
       .map((field) => [field, 'JSON · required', 'Value configured in the selected template mapping.']),
   ]
 }

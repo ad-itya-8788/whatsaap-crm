@@ -51,7 +51,7 @@ return [
                         $origin = trim($origin);
 
                         return str_contains($origin, '://') ? (parse_url($origin, PHP_URL_HOST) ?: '') : rtrim($origin, '/');
-                    }, explode(',', (string) env('REVERB_ALLOWED_ORIGINS', '*'))),
+                    }, explode(',', (string) env('REVERB_ALLOWED_ORIGINS', env('APP_ENV') === 'production' ? env('APP_URL', '') : '*'))),
                     'strlen',
                 )),
                 'ping_interval' => env('REVERB_APP_PING_INTERVAL', 60),

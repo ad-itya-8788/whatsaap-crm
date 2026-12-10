@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Http;
 
 class AiProviderService
 {
+    public function __construct(private OutboundWebhookTarget $targets) {}
+
     public function generate(array $settings, array $messages, array $options = []): array
     {
         try {
@@ -34,7 +36,7 @@ class AiProviderService
                         ])
                         ->all();
 
-                    $response = Http::withHeaders([
+                    $response = Http::withOptions($this->requestOptions($url))->withHeaders([
                         'x-api-key' => $settings['api_key'],
                         'anthropic-version' => '2023-06-01',
                         'Content-Type' => 'application/json',
@@ -59,7 +61,7 @@ class AiProviderService
                 }
 
                 $url = $this->endpoint($settings, 'openai', '/v1/chat/completions');
-                $response = Http::withToken($settings['api_key'])
+                $response = Http::withOptions($this->requestOptions($url))->withToken($settings['api_key'])
                     ->timeout($timeout)
                     ->post($url, [
                         'model' => $settings['model'],
@@ -103,7 +105,7 @@ class AiProviderService
             $url = $this->endpoint($settings, 'openai', '/v1/embeddings');
 
             try {
-                $response = Http::withToken($settings['embeddings_api_key'])
+                $response = Http::withOptions($this->requestOptions($url))->withToken($settings['embeddings_api_key'])
                     ->timeout($timeout)
                     ->post($url, [
                         'model' => 'text-embedding-3-small',
@@ -140,16 +142,9 @@ class AiProviderService
             $base = $base ?: ($defaults[$provider] ?? '');
             $parts = parse_url($base);
 
-            if (! $parts || ! in_array($parts['scheme'] ?? null, ['http', 'https'], true) || empty($parts['host'])) {
-                throw new AiException('The AI base URL is invalid.', 422);
-            }
-
-            if (isset($parts['user']) || isset($parts['pass'])) {
-                throw new AiException('The AI base URL must not include credentials.', 422);
-            }
-
-            if (($parts['scheme'] === 'http') && ! in_array($parts['host'], config('ai.allowed_private_hosts', []), true)) {
-                throw new AiException('Plain HTTP is only allowed for configured local AI providers.', 422);
+            if (! $parts || ($parts['scheme'] ?? '') !== 'https' || empty($parts['host'])
+                || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+                throw new AiException('Enter a public HTTPS AI base URL without credentials, a query, or a fragment.', 422);
             }
 
             $version = '/v1';
@@ -162,5 +157,19 @@ class AiProviderService
             \App\Support\BackendExceptionLog::write($unexpectedError, __METHOD__);
             throw $unexpectedError;
         }
+    }
+
+    private function requestOptions(string $url): array
+    {
+        if (! extension_loaded('curl')) {
+            throw new AiException('The server HTTP client is unavailable.', 503);
+        }
+
+        $curl = $this->targets->resolve($url);
+        if ($curl === null) {
+            throw new AiException('The AI provider must resolve to a public HTTPS address on port 443.', 422);
+        }
+
+        return ['allow_redirects' => false, 'proxy' => '', 'curl' => $curl];
     }
 }

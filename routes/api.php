@@ -38,6 +38,7 @@ Route::get('/whatsapp/webhook', [WhatsappWebhookController::class, 'verify'])->n
 Route::post('/whatsapp/webhook', [WhatsappWebhookController::class, 'handle'])->middleware('throttle:webhook');
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::post('/mobile/login', [AuthController::class, 'mobileLogin'])->middleware('throttle:login');
 Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
 Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:password-reset');
 Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:password-reset');
@@ -47,15 +48,37 @@ Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth:sanc
 Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
     try {
         Route::get('/user', [AuthController::class, 'user']);
+        Route::post('/mobile/broadcasting/auth', [\Illuminate\Broadcasting\BroadcastController::class, 'authenticate']);
 
         Route::prefix('app')->group(function () {
             try {
+                Route::prefix('automations')->middleware('module:automations')
+                    ->controller(\App\Http\Controllers\Api\AutomationController::class)->group(function () {
+                        Route::get('/', 'overview');
+                        Route::get('/options', 'options');
+                        Route::get('/conversations', 'contacts')->middleware('module:automations.manage');
+                        Route::post('/test', 'testFlow')->middleware(['module:automations.edit,automations.create', 'throttle:automation']);
+                        Route::post('/flows', 'store')->middleware(['module:automations.create', 'throttle:automation']);
+                        Route::get('/flows/{automation}', 'show')->whereNumber('automation');
+                        Route::get('/flows/{automation}/executions', 'executions')->whereNumber('automation')->middleware(['module:automations.sessions', 'module:automations.logs']);
+                        Route::get('/flows/{automation}/executions/{session}', 'execution')->whereNumber(['automation', 'session'])->middleware(['module:automations.sessions', 'module:automations.logs']);
+                        Route::patch('/flows/{automation}', 'update')->whereNumber('automation')->middleware(['module:automations.edit', 'throttle:automation']);
+                        Route::delete('/flows/{automation}', 'destroy')->whereNumber('automation')->middleware(['module:automations.delete', 'throttle:automation']);
+                        Route::post('/flows/{automation}/duplicate', 'duplicate')->whereNumber('automation')->middleware(['module:automations.create', 'throttle:automation']);
+                        Route::post('/flows/{automation}/publish', 'publish')->whereNumber('automation')->middleware(['module:automations.publish', 'throttle:automation']);
+                        Route::post('/flows/{automation}/activation', 'activation')->whereNumber('automation')->middleware(['module:automations.activate', 'throttle:automation']);
+                        Route::post('/flows/{automation}/start', 'start')->whereNumber('automation')->middleware(['module:automations.manage', 'throttle:automation']);
+                        Route::post('/sessions/{session}', 'session')->whereNumber('session')->middleware(['module:automations.manage', 'throttle:automation']);
+                    });
+                Route::get('/message-queue', [\App\Http\Controllers\Api\MessageQueueController::class, 'index'])->middleware('module:message_queue');
+                Route::post('/message-queue', [\App\Http\Controllers\Api\MessageQueueController::class, 'update'])
+                    ->middleware(['module:message_queue', 'module:message_queue.manage', 'throttle:send']);
                 Route::get('/realtime/sync', [RealtimeSyncController::class, 'index'])->middleware('module:inbox');
                 Route::get('/presence', [MemberPresenceController::class, 'index'])->middleware('module:inbox,team');
                 Route::put('/presence', [MemberPresenceController::class, 'update'])->middleware('throttle:15,1')->middleware('module:inbox.edit,team.edit');
                 Route::get('/contacts/export', [ContactController::class, 'export'])->middleware('module:contacts.export');
                 Route::get('/contacts/import-template', [ContactController::class, 'importTemplate'])->middleware('module:contacts.create');
-                Route::post('/contacts/import', [ContactController::class, 'import'])->middleware('module:contacts.create');
+                Route::post('/contacts/import', [ContactController::class, 'import'])->middleware(['module:contacts.create', 'throttle:contact-import']);
                 Route::get('/contacts/import/{importId}', [ContactController::class, 'importStatus'])->middleware('module:contacts.create');
                 Route::get('/member-avatars/{member}', [SettingsController::class, 'avatar'])->whereNumber('member');
                 Route::post('/profile', [SettingsController::class, 'updateProfile'])->middleware('module:settings.edit');
@@ -100,7 +123,9 @@ Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
                         Route::get('/conversations/{conversation}/notes', [ConversationNoteController::class, 'index'])->middleware('module:inbox');
                         Route::post('/conversations/{conversation}/notes', [ConversationNoteController::class, 'store'])->middleware('module:inbox.create');
                         Route::delete('/conversations/{conversation}/notes/{note}', [ConversationNoteController::class, 'destroy'])->middleware('module:inbox.delete');
-                        Route::get('/conversations/{conversation}/messages', [MessageController::class, 'index'])->middleware('module:inbox')->middleware('conversation.access');
+                        Route::get('/conversations/{conversation}/automation', [\App\Http\Controllers\Api\AutomationController::class, 'inboxStatus'])
+                    ->middleware(['module:inbox', 'conversation.access']);
+                Route::get('/conversations/{conversation}/messages', [MessageController::class, 'index'])->middleware('module:inbox')->middleware('conversation.access');
                         Route::post('/conversations/{conversation}/messages', [MessageController::class, 'store'])->middleware('throttle:send')->middleware('module:inbox.send')->middleware('conversation.access');
                     } catch (Throwable $unexpectedError) {
                         BackendExceptionLog::write($unexpectedError, __METHOD__);
@@ -148,6 +173,8 @@ Route::middleware(['auth:sanctum', 'active', 'account'])->group(function () {
                 Route::post('/api-keys/{apiKey}/mappings', [ApiKeyIntegrationController::class, 'storeMapping'])->middleware('module:settings.create')->middleware('role:owner');
                 Route::patch('/api-keys/{apiKey}/mappings/{mapping}', [ApiKeyIntegrationController::class, 'updateMapping'])->middleware('module:settings.edit')->middleware('role:owner');
                 Route::delete('/api-keys/{apiKey}/mappings/{mapping}', [ApiKeyIntegrationController::class, 'destroyMapping'])->middleware('module:settings.delete')->middleware('role:owner');
+                Route::get('/api-keys/{apiKey}/enquiries/{message}', [ApiKeyIntegrationController::class, 'enquiryStatus'])
+                    ->whereNumber('message')->middleware(['module:settings', 'role:owner']);
                 Route::get('/api-keys/{apiKey}/logs', [ApiKeyIntegrationController::class, 'logs'])->middleware('module:settings')->middleware('role:owner');
                 Route::post('/api-keys/{apiKey}/test', ApiIntegrationTestController::class)->middleware(['throttle:send', 'module:settings.manage', 'role:owner']);
                 Route::patch('/api-keys/{apiKey}', [ApiKeyController::class, 'update'])->middleware('module:settings.edit')->middleware('role:owner');

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ExternalLink } from 'lucide-react'
+import { Code2, ExternalLink } from 'lucide-react'
 import { Link } from '@inertiajs/react'
 import api, { getCachedApiResponse, invalidateApiCache } from '../../api/client.js'
-import ConfirmDialog from '../common/ConfirmDialog.jsx'
+import ApplicationKeys from './ApplicationKeys.jsx'
 import Icon from '../common/Icon.jsx'
-import ApiEnquiryGuide, { CopyButton } from './ApiEnquiryGuide.jsx'
+import ApiEnquiryGuide from './ApiEnquiryGuide.jsx'
 import ApiReportsTab from './ApiReportsTab.jsx'
 import EnquiryTemplateMappingTab from './EnquiryTemplateMappingTab.jsx'
 import { useToast } from '../common/ToastProvider.jsx'
@@ -39,6 +39,9 @@ function apiError(error, fallback) {
 
 function statusHint(status) {
   if (status === 'accepted') return 'WhatsApp accepted the request; delivery is not confirmed.'
+  if (status === 'queued') return 'Waiting for a queue worker.'
+  if (status === 'processing') return 'The worker is processing this send.'
+  if (status === 'cancelled') return 'Cancelled before processing.'
   if (status === 'pending') return 'Waiting for WhatsApp to confirm the send.'
   if (status === 'sent') return 'Sent to WhatsApp; waiting for delivery confirmation.'
   return null
@@ -55,13 +58,6 @@ function isUsable(key) {
   return keyState(key) === 'Active'
 }
 
-function localDateTime(value) {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
-}
-
 function KeySelector({ keys, value, onChange, disabled }) {
   return (
     <div className="field api-key-selector">
@@ -71,191 +67,6 @@ function KeySelector({ keys, value, onChange, disabled }) {
           <option key={key.id} value={key.id}>{key.name} — {keyState(key)}</option>
         ))}
       </select>
-    </div>
-  )
-}
-
-function ScopeFields({ availableScopes, selected, onToggle, disabled }) {
-  return (
-    <fieldset className="api-scope-fields" disabled={disabled}>
-      <legend className="field-label">Scopes</legend>
-      <div className="api-scope-options">
-        {availableScopes.map((scope) => (
-          <label className="checkbox-label" key={scope}>
-            <input type="checkbox" checked={selected.includes(scope)} onChange={(event) => onToggle(scope, event.target.checked)} />
-            {scopeLabels[scope] || scope}
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  )
-}
-
-function toggleScope(scopes, scope, checked) {
-  return checked ? [...scopes, scope] : scopes.filter((item) => item !== scope)
-}
-
-function KeysTab({ keys, availableScopes, token, loading, busy, error, onCreate, onRevoke, onUpdate, onDismissToken, toast }) {
-  const [name, setName] = useState('')
-  const [scopes, setScopes] = useState([])
-  const [expiresAt, setExpiresAt] = useState('')
-  const [editingId, setEditingId] = useState(null)
-  const [editForm, setEditForm] = useState({ name: '', scopes: [], is_active: true, expires_at: '' })
-  const [removing, setRemoving] = useState(null)
-
-  const submitCreate = async (event) => {
-    event.preventDefault()
-    const created = await onCreate({
-      name: name.trim(),
-      scopes,
-      expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
-    })
-    if (created) {
-      setName('')
-      setScopes([])
-      setExpiresAt('')
-    }
-  }
-
-  const startEdit = (key) => {
-    setEditingId(key.id)
-    setEditForm({
-      name: key.name,
-      scopes: key.scopes ?? [],
-      is_active: key.is_active !== false,
-      expires_at: localDateTime(key.expires_at),
-    })
-  }
-
-  const submitEdit = async (event) => {
-    event.preventDefault()
-    const key = keys.find((item) => item.id === editingId)
-    if (busy || !key) return
-    const updated = await onUpdate(key, {
-      name: editForm.name.trim(),
-      scopes: editForm.scopes,
-      is_active: editForm.is_active,
-      ...(editForm.expires_at !== localDateTime(key.expires_at) && {
-        expires_at: editForm.expires_at ? new Date(editForm.expires_at).toISOString() : null,
-      }),
-    })
-    if (updated) setEditingId(null)
-  }
-
-  return (
-    <div className="settings-panel-stack">
-      {error && <div className="alert alert-error" role="alert">{error}</div>}
-      {token && (
-        <div className="api-config-card api-token-card">
-          <div className="api-subheading"><h3><Icon name="shield" size={18} /> New API key</h3></div>
-          <p>Copy this key now. It will only be shown once.</p>
-          <input aria-label="New API key" className="input" readOnly value={token} onFocus={(event) => event.target.select()} />
-          <div className="settings-actions api-row-actions">
-            <CopyButton value={token} label="Key" toast={toast} />
-            <button type="button" className="button button-sm button-ghost" onClick={onDismissToken}>Done</button>
-          </div>
-        </div>
-      )}
-      {!token && (
-        <form onSubmit={submitCreate} className="api-config-card" aria-labelledby="key-create-heading">
-          <div className="api-subheading"><h3 id="key-create-heading">New API key</h3></div>
-          <div className="api-key-grid">
-            <div className="field">
-              <label className="field-label" htmlFor="key-name">Application name</label>
-              <input className="input" id="key-name" value={name} maxLength={100} required onChange={(event) => setName(event.target.value)} />
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="key-expiry">Expires on <span className="muted">(optional)</span></label>
-              <input className="input" id="key-expiry" type="datetime-local" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} />
-            </div>
-          </div>
-          <ScopeFields availableScopes={availableScopes} selected={scopes} disabled={busy} onToggle={(scope, checked) => setScopes((items) => toggleScope(items, scope, checked))} />
-          <div className="api-config-footer">
-            <button type="submit" className="button button-primary" disabled={busy || loading || !name.trim()}><Icon name="plus" size={16} /> Create API key</button>
-          </div>
-        </form>
-      )}
-      {loading && (
-        <div className="loading-state loading-state--cyan loading-state--compact" role="status" aria-label="Loading API keys">
-          <span className="loading-state__ring"><Icon name="key" /></span>
-          <span className="loading-state__title">Loading API Keys</span>
-          <span className="loading-state__message">Checking your saved credentials.</span>
-        </div>
-      )}
-      {!loading && !error && keys.length === 0 && <p className="api-list-empty muted">No API keys yet.</p>}
-      {keys.length > 0 && (
-        <div className="table-wrap api-records" role="region" aria-label="API keys" tabIndex={0}>
-          <table className="data-table">
-            <thead><tr><th>Application</th><th>Scopes</th><th>Last used</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>
-              {keys.map((key) => (
-                <tr key={key.id} className={editingId === key.id ? 'is-selected' : undefined}>
-                  <td className="wrap-cell"><strong>{key.name}</strong>{key.key_prefix && <code className="api-table-secondary">{key.key_prefix}…</code>}</td>
-                  <td className="wrap-cell">{key.scopes?.length ? key.scopes.map((scope) => scopeLabels[scope] || scope).join(', ') : '—'}</td>
-                  <td>{key.last_used_at ? formatDate(key.last_used_at) : 'Never'}</td>
-                  <td><span className={`api-status api-status-${keyState(key).toLowerCase()}`}>{keyState(key)}</span></td>
-                  <td>
-                    {key.revoked_at ? '—' : (
-                      <div className="settings-actions api-row-actions">
-                        <button type="button" className="button button-sm button-secondary" disabled={busy} onClick={() => startEdit(key)}><Icon name="edit" size={14} /> Edit</button>
-                        {editingId !== key.id && (
-                          <button
-                            type="button"
-                            className="button button-sm button-ghost"
-                            disabled={busy}
-                            onClick={() => onUpdate(key, { is_active: key.is_active === false })}
-                          >
-                            {key.is_active === false ? 'Enable' : 'Disable'}
-                          </button>
-                        )}
-                        <button type="button" className="button button-sm button-ghost" disabled={busy} onClick={() => setRemoving(key)}>Revoke</button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {editingId && (
-        <form onSubmit={submitEdit} className="api-config-card" aria-labelledby="key-edit-heading">
-          <div className="api-subheading"><h3 id="key-edit-heading">Edit API key</h3></div>
-          <div className="api-key-grid">
-            <div className="field">
-              <label className="field-label" htmlFor="edit-key-name">Application name</label>
-              <input className="input" id="edit-key-name" value={editForm.name} maxLength={100} required autoFocus onChange={(event) => setEditForm({ ...editForm, name: event.target.value })} />
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="edit-key-expiry">Expires on</label>
-              <input className="input" id="edit-key-expiry" type="datetime-local" value={editForm.expires_at} onChange={(event) => setEditForm({ ...editForm, expires_at: event.target.value })} />
-            </div>
-          </div>
-          <ScopeFields availableScopes={availableScopes} selected={editForm.scopes} disabled={busy} onToggle={(scope, checked) => setEditForm((current) => ({
-            ...current, scopes: toggleScope(current.scopes, scope, checked),
-          }))} />
-          <label className="checkbox-label">
-            <input type="checkbox" checked={editForm.is_active} onChange={(event) => setEditForm({ ...editForm, is_active: event.target.checked })} />
-            Active
-          </label>
-          <div className="settings-actions api-config-footer">
-            <button type="button" className="button button-ghost" onClick={() => setEditingId(null)}>Cancel</button>
-            <button type="submit" className="button button-primary" disabled={busy}><Icon name="check" size={16} /> Save changes</button>
-          </div>
-        </form>
-      )}
-      <ConfirmDialog
-        open={Boolean(removing)}
-        title="Revoke API key?"
-        message={removing?.name}
-        confirmLabel="Revoke key"
-        busy={busy}
-        onCancel={() => { if (!busy) setRemoving(null) }}
-        onConfirm={async () => {
-          await onRevoke(removing)
-          setRemoving(null)
-        }}
-      />
     </div>
   )
 }
@@ -612,7 +423,7 @@ export default function ApiKeysPanel({ canManage, canTest, canEditMedia, canRota
   return (
     <section className="card settings-panel api-keys-panel">
       <header className="panel-header api-panel-header">
-        <h2><span className="api-control-icon"><Icon name="shield" size={20} /></span> {guideOnly ? 'API Integration Guide' : 'API keys & integrations'}</h2>
+        <h2><span className="api-control-icon"><Code2 size={24} aria-hidden="true" /></span> {guideOnly ? 'API Integration Guide' : 'API & Integrations'}</h2>
         {canManage && !guideOnly && (
           <Link className="button button-sm button-secondary api-enquiry-shortcut" href="/settings/admin-enquiry-form">
             <Icon name="inbox" size={15} /> Test Enquiry Form
@@ -629,6 +440,7 @@ export default function ApiKeysPanel({ canManage, canTest, canEditMedia, canRota
           </button>
         )}
       </header>
+      {!guideOnly && <p className="ak-panel-intro">Manage API keys, template mapping, and integrations for your workspace.</p>}
       {!canManage ? <p className="muted">Only workspace owners can manage API keys.</p> : (
         <div className="settings-panel-stack">
           {!guideOnly && <div className="tabs api-tabs" role="tablist" aria-label="API key sections" onKeyDown={handleTabKey}>
@@ -659,13 +471,16 @@ export default function ApiKeysPanel({ canManage, canTest, canEditMedia, canRota
           )}
           <div role={guideOnly ? undefined : 'tabpanel'} className="api-tab-panel" id="api-key-tab-panel" aria-labelledby={guideOnly ? undefined : `api-tab-${activeTab}`}>
             {activeTab === 'keys' && (
-              <KeysTab
+              <ApplicationKeys
                 keys={keys}
                 availableScopes={availableScopes}
                 token={issuedKey?.token}
                 loading={loading}
                 busy={busy}
                 error={error}
+                labels={scopeLabels}
+                keyState={keyState}
+                onRetry={() => loadKeys()}
                 onCreate={create}
                 onRevoke={revoke}
                 onUpdate={updateKey}

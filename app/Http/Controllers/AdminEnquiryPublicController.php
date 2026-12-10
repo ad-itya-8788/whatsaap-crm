@@ -49,7 +49,6 @@ class AdminEnquiryPublicController extends Controller
         $rules = EnquiryMessagingService::rules();
         $input = $request->validate(array_replace($rules, [
             'enquiry_id' => ['required', 'uuid'],
-            'name' => ['required', 'string', 'max:255'],
             'phone' => ['required', 'string', 'regex:/\A\+[1-9][0-9]{7,14}\z/'],
             'consent' => ['required', 'accepted'],
             'website' => ['prohibited'],
@@ -96,7 +95,7 @@ class AdminEnquiryPublicController extends Controller
             }
 
             $record = TestEnquiry::firstOrCreate(['enquiry_id' => $reference], [
-                'api_key_id' => $settings['key'], 'name' => $payload['name'], 'phone' => $payload['phone'],
+                'api_key_id' => $settings['key'], 'name' => $payload['name'] ?? '', 'phone' => $payload['phone'],
                 'email' => data_get($payload, 'variables.email'), 'enquiry_type' => $payload['enquiry_type'],
                 'branch' => $payload['branch'] ?? null, 'course' => $payload['course'] ?? null,
                 'form_data' => ['fields' => $fields, 'payload' => $payload], 'template_name' => $mapping->template->name,
@@ -109,7 +108,7 @@ class AdminEnquiryPublicController extends Controller
             [$http, $body, $retry] = $this->forms->forward($request, $owner, $settings['key'], 'POST', $payload);
             $log = $this->log($record);
             $status = $log?->status ?? data_get($body, 'data.status');
-            if (! in_array($status, ['pending', 'accepted', 'sent', 'delivered', 'read', 'failed'], true)) {
+            if (! in_array($status, ['queued', 'processing', 'pending', 'accepted', 'sent', 'delivered', 'read', 'failed', 'cancelled'], true)) {
                 $status = data_get($body, 'error.code') === 'pending' ? 'pending' : 'failed';
             }
             $record->update([
@@ -128,8 +127,11 @@ class AdminEnquiryPublicController extends Controller
     {
         $payload = [
             'enquiry_id' => $reference, 'enquiry_type' => $input['enquiry_type'],
-            'name' => trim($input['name']), 'phone' => $input['phone'],
+            'phone' => $input['phone'],
         ];
+        if (filled($input['name'] ?? null)) {
+            $payload['name'] = trim($input['name']);
+        }
         $missing = [];
         sort($fields);
         foreach ($fields as $field) {
@@ -163,7 +165,7 @@ class AdminEnquiryPublicController extends Controller
             'enquiry_id' => $record->enquiry_id,
             'message_id' => $log?->message_id ?? $record->message_id,
             'status' => $status === 'sending' ? 'pending' : $status,
-        ]], 200);
+        ]], $status === 'queued' || $status === 'processing' ? 202 : 200);
     }
 
     private function log(TestEnquiry $record): ?EnquiryApiLog

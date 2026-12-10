@@ -8,6 +8,7 @@ use App\Exceptions\AiException;
 use App\Exceptions\EnquiryApiException;
 use App\Exceptions\MessagingException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -38,7 +39,9 @@ final class BackendExceptionLog
             Log::error('Backend operation failed', [
                 'operation' => $operation,
                 'exception_type' => $error::class,
+                'file' => basename($error->getFile()),
                 'line' => $error->getLine(),
+                ...($error instanceof QueryException ? ['sqlstate' => $error->errorInfo[0] ?? null] : []),
             ]);
         } catch (Throwable $loggingError) {
             error_log('Backend exception could not be logged: '.$loggingError::class);

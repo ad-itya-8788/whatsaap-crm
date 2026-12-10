@@ -14,6 +14,8 @@ class Role extends Model
         'inbox' => ['label' => 'Inbox', 'path' => '/inbox'],
         'notifications' => ['label' => 'Notifications', 'path' => '/notifications'],
         'contacts' => ['label' => 'Contacts', 'path' => '/contacts'],
+        'automations' => ['label' => 'Automations', 'path' => '/automations'],
+        'message_queue' => ['label' => 'Message Queue', 'path' => '/message-queue'],
         'broadcasts' => ['label' => 'Broadcasts', 'path' => '/broadcasts'],
         'ai_agents' => ['label' => 'AI Agents', 'path' => '/agents'],
         'workspace' => ['label' => 'Tags & fields', 'path' => '/workspace'],

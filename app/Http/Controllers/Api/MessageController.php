@@ -91,7 +91,7 @@ class MessageController extends Controller
                 $startedAt = $finishedAt;
             };
             try {
-                $message = $this->messaging->send($conversation, $request->validated(), $request->user()->id, recordStage: $record, queued: true);
+                $message = $this->messaging->send($conversation, $request->validated(), $request->user()->id, recordStage: $record, manualReply: true);
             } catch (MessagingException $e) {
                 \App\Support\BackendExceptionLog::write($e, __METHOD__);
                 return response()->json([
@@ -122,7 +122,7 @@ class MessageController extends Controller
                     ->lockForUpdate()
                     ->firstOrFail();
 
-                $mediaMessageId = $message->sender_type === 'customer' && $message->media_url
+                $mediaMessageId = ($message->media_url || $message->media_type)
                     ? $message->id
                     : null;
                 $message->delete();
@@ -222,10 +222,6 @@ class MessageController extends Controller
     {
         try {
             $mediaId = (string) $message->media_url;
-            if ($mediaId === '' || ! ctype_digit($mediaId)) {
-                return response()->json(['message' => 'Attachment not found.'], 404);
-            }
-
             $type = match (true) {
                 str_starts_with((string) $message->media_type, 'image/') => 'image',
                 str_starts_with((string) $message->media_type, 'video/') => 'video',
@@ -236,6 +232,10 @@ class MessageController extends Controller
 
             $asset = $mediaMirror->read($message);
             if ($asset === null) {
+                if (! ctype_digit($mediaId)) {
+                    return response()->json(['message' => 'Attachment not found.'], 404);
+                }
+
                 $config = WhatsappConfig::query()->where('owner_id', AccountContext::currentOwnerId())->latest('id')->first();
                 $phoneNumberId = data_get($message->meta, 'phone_number_id');
                 if (! $config || ($phoneNumberId && (string) $config->phone_number_id !== (string) $phoneNumberId)) {
@@ -246,6 +246,10 @@ class MessageController extends Controller
                     $asset = $this->meta->downloadMessageMedia($config, $mediaId, $type);
                 } catch (MetaApiException $e) {
                     \App\Support\BackendExceptionLog::write($e, __METHOD__);
+                    if (in_array($e->httpStatus, [401, 403], true)) {
+                        return response()->json(['message' => 'WhatsApp could not authorize this attachment download.'], 502);
+                    }
+
                     return response()->json(['message' => $e->getMessage()], min(max($e->httpStatus, 400), 599));
                 } catch (\RuntimeException $e) {
                     \App\Support\BackendExceptionLog::write($e, __METHOD__);
@@ -255,11 +259,16 @@ class MessageController extends Controller
 
             $filename = basename($message->filename ?: 'whatsapp-attachment');
             $filename = preg_replace('/[\r\n"\\\\]/', '_', $filename);
-            $mimeType = $asset['mime_type'] ?: 'application/octet-stream';
-            $previewable = in_array($type, ['image', 'video', 'audio'], true)
-                || $mimeType === 'application/pdf'
-                || str_starts_with($mimeType, 'text/');
+            $mimeType = strtolower(trim(explode(';', (string) ($asset['mime_type'] ?? ''), 2)[0]));
+            $previewable = in_array($mimeType, [
+                'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif',
+                'application/pdf', 'text/plain', 'text/csv',
+            ], true) || str_starts_with($mimeType, 'audio/') || str_starts_with($mimeType, 'video/');
             $disposition = $previewable ? 'inline' : 'attachment';
+            if (! $previewable) {
+                // Provider and stored MIME metadata can originate from an uploaded file.
+                $mimeType = 'application/octet-stream';
+            }
 
             $body = $asset['body'];
 

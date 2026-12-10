@@ -11,7 +11,7 @@ FROM php:8.3-apache-bookworm AS php-base
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tini util-linux libpng-dev libzip-dev \
     && docker-php-ext-install -j2 pdo_mysql pcntl gd zip \
-    && a2enmod rewrite headers proxy proxy_http proxy_wstunnel \
+    && a2enmod rewrite headers proxy proxy_http proxy_wstunnel setenvif \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /var/www/html
 

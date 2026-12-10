@@ -6,15 +6,18 @@ namespace App\Providers;
 
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Models\User;
 use App\Services\OutboundWebhookEvents;
 use App\Support\BackendExceptionLog;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -37,7 +40,21 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \Laravel\Sanctum\Sanctum::authenticateAccessTokensUsing(function ($token, bool $valid): bool {
+            if ($token->name === 'mobile-session') {
+                return $valid && $token->expires_at !== null;
+            }
+
+            $minutes = config('sanctum.default_token_expiration');
+
+            return $valid && (! $minutes || $token->created_at->gt(now()->subMinutes((int) $minutes)));
+        });
+
         try {
+            \Illuminate\Queue\Queue::createPayloadUsing(\App\Services\MessageQueueJobs::payload(...));
+            Queue::before(function ($event): void {
+                \App\Services\MessageQueueJobs::recordActivity($event->connectionName, $event->job->getQueue());
+            });
             Queue::looping(function ($event): void {
                 try {
                     $queueNames = array_filter(array_map('trim', explode(',', (string) $event->queue)));
@@ -70,6 +87,13 @@ class AppServiceProvider extends ServiceProvider
                 }
             });
 
+            VerifyEmail::createUrlUsing(fn (User $user): string => rtrim(config('app.url'), '/').URL::temporarySignedRoute(
+                'verification.verify',
+                now()->addMinutes((int) config('auth.verification.expire', 60)),
+                ['id' => $user->getKey(), 'hash' => sha1($user->getEmailForVerification())],
+                absolute: false,
+            ));
+
             RateLimiter::for('login', function (Request $request) {
                 try {
                     return Limit::perMinute(5)->by(
@@ -98,6 +122,12 @@ class AppServiceProvider extends ServiceProvider
                     throw $unexpectedError;
                 }
             });
+
+            RateLimiter::for('contact-import', fn (Request $request) =>
+                Limit::perMinute(3)->by((string) \App\Support\AccountContext::ownerIdFor($request->user())));
+
+            RateLimiter::for('automation', fn (Request $request) =>
+                Limit::perMinute(60)->by((string) $request->user()?->id));
 
             RateLimiter::for('send', function (Request $request) {
                 try {

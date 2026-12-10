@@ -3,6 +3,7 @@ import Pusher from 'pusher-js'
 
 let echoClient = null
 const channelSubscriptions = new Map()
+let queueSubscriptions = 0
 
 function cookieValue(name) {
   const prefix = `${name}=`
@@ -151,8 +152,27 @@ export function subscribeToRealtime(handlers = {}) {
     window.removeEventListener('online', record.resume)
     record.echo.leave(channelName)
     channelSubscriptions.delete(channelName)
-    if (!channelSubscriptions.size) {
+    if (!channelSubscriptions.size && !queueSubscriptions) {
       record.echo.disconnect()
+      echoClient = null
+    }
+  }
+}
+
+export function subscribeToMessageQueue(channelName, refresh, event = '.queue.changed') {
+  const settings = config()
+  if (!settings || !channelName) return () => {}
+  const echo = getEcho(settings)
+  const channel = echo.private(channelName)
+  channel.listen(event, refresh)
+  channel.subscribed(refresh)
+  queueSubscriptions++
+  return () => {
+    queueSubscriptions--
+    channel.stopListening(event, refresh)
+    echo.leave(channelName)
+    if (!queueSubscriptions && !channelSubscriptions.size) {
+      echo.disconnect()
       echoClient = null
     }
   }

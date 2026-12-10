@@ -32,6 +32,10 @@ Route::get('/', function (Request $request) {
             return redirect('/super-admin');
         }
 
+        if ($user?->is_active && $user->requiresSignupVerification()) {
+            return redirect()->route('verification.notice');
+        }
+
         $module = $user?->allowedModules()[0] ?? null;
 
         if (! $user) {
@@ -84,7 +88,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/email/verification-notification', [SignupVerificationController::class, 'resend'])->middleware('throttle:3,1');
 });
 Route::get('/email/verify/{id}/{hash}', [SignupVerificationController::class, 'verify'])
-    ->whereNumber('id')->middleware(['signed', 'throttle:10,1'])->name('verification.verify');
+    ->whereNumber('id')->middleware(['signed:relative', 'throttle:10,1'])->name('verification.verify');
 
 Route::middleware(['auth', 'active', 'account', 'role:owner', 'module:settings.edit'])
     ->prefix('/onboarding/whatsapp')->controller(WhatsAppOnboardingController::class)->group(function () {
@@ -132,6 +136,8 @@ Route::middleware(['auth', 'active', 'account'])->group(function () {
             }
         })->middleware('module:inbox');
         Route::inertia('/notifications', 'NotificationsPage')->middleware('module:notifications');
+        Route::inertia('/automations', 'AutomationsPage')->middleware('module:automations');
+        Route::inertia('/message-queue', 'MessageQueuePage')->middleware('module:message_queue');
         Route::inertia('/broadcasts', 'BroadcastsPage')->middleware('module:broadcasts');
         Route::inertia('/broadcasts/new', 'BroadcastWizardPage')->middleware('module:broadcasts.create');
         Route::get('/broadcasts/{id}', fn (string $id) => Inertia::render('BroadcastDetailPage', ['id' => $id]))->middleware('module:broadcasts');

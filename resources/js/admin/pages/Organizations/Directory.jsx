@@ -81,7 +81,7 @@ export default function Directory({ organization, directory, records }) {
       {templates && <button type="button" className="sa-button sa-button--ghost" onClick={() => setPreview(record)}>Preview</button>}
       {broadcasts && <Link className="sa-button sa-button--ghost" href={`${organizationUrl}/broadcasts/${record.id}/recipients`}>Recipients</Link>}
       {editable && <button type="button" className="sa-button sa-button--ghost" onClick={() => setEditing(record)}>Edit</button>}
-      {editable && <button type="button" className="sa-button sa-button--ghost" onClick={() => setRemoving(record)}>Delete</button>}
+      {(editable || broadcasts) && <button type="button" className="sa-button sa-button--ghost" onClick={() => setRemoving(record)}>Delete</button>}
     </div> } },
   ]
 
@@ -109,7 +109,7 @@ export default function Directory({ organization, directory, records }) {
       <Pagination paginator={records} onPage={(page) => apply({ page })} />
     </section>
     <ConfirmDialog open={Boolean(removing)} title={'Delete ' + recordLabel + '?'}
-      message={campaign ? 'This permanently removes the local draft.' : knowledge ? 'This permanently removes the document and its search index.' : contacts ? 'This permanently removes the contact.' : quickReplies ? 'This permanently removes the workspace quick reply.' : 'This removes the tag and its assignments from contacts.'}
+      message={campaign ? 'Pending messages will be cancelled. Delivery history stays available in Message Queue.' : knowledge ? 'This permanently removes the document and its search index.' : contacts ? 'This permanently removes the contact.' : quickReplies ? 'This permanently removes the workspace quick reply.' : 'This removes the tag and its assignments from contacts.'}
       busy={form.processing} onCancel={() => setRemoving(null)}
       onConfirm={() => form.delete(url + '/' + removing.id, { onFinish: () => setRemoving(null) })} />
     {form.errors.record && <p role="alert">{form.errors.record}</p>}

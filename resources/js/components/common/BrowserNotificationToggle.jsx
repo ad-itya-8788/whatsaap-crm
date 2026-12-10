@@ -1,14 +1,14 @@
 import { BellOff, BellRing } from 'lucide-react'
 import { useBrowserNotificationToggle } from './useBrowserNotificationToggle.js'
 
-export default function BrowserNotificationToggle() {
+export default function BrowserNotificationToggle({ inAccountMenu = false }) {
   const { enabled, busy, toggle } = useBrowserNotificationToggle()
   const StatusIcon = enabled ? BellRing : BellOff
 
   return (
     <button
       type="button"
-      className="topbar-control topbar-browser-notifications"
+      className={inAccountMenu ? 'account-menu-item account-menu-browser-notifications' : 'topbar-control topbar-browser-notifications'}
       role="switch"
       aria-checked={enabled}
       aria-label="Browser notifications"
@@ -17,7 +17,9 @@ export default function BrowserNotificationToggle() {
       onClick={toggle}
     >
       <StatusIcon size={17} strokeWidth={1.8} aria-hidden="true" />
-      <span className="topbar-control-label">Browser alerts</span>
+      <span className={inAccountMenu ? undefined : 'topbar-control-label'}>
+        {inAccountMenu ? `Browser alerts (${enabled ? 'On' : 'Off'})` : 'Browser alerts'}
+      </span>
     </button>
   )
 }

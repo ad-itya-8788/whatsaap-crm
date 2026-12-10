@@ -72,18 +72,22 @@ class EnquiryTemplateMapping extends Model
     public function mappedFields(): array
     {
         $configured = $this->variable_map ?? [];
-        if (! $this->template || ! array_is_list($configured)) {
+        if (! $this->template) {
             return $configured;
         }
 
-        $fields = [];
+        $fields = array_is_list($configured) ? [] : $configured;
         $bodyIndex = 0;
         foreach (self::requiredVariables($this->template) as $variable) {
             $key = $variable['key'];
-            if ($variable['component'] === 'body') {
+            $name = $variable['name'];
+            if ($variable['component'] === 'body' && array_is_list($configured)) {
                 $fields[$key] = $configured[$bodyIndex++] ?? null;
-            } elseif ($variable['component'] === 'header') {
+            } elseif ($variable['component'] === 'header' && ctype_digit($name) && array_is_list($configured)) {
                 $fields[$key] = 'variables.header_text';
+            }
+            if (! ctype_digit($name)) {
+                $fields[$key] = ($fields[$key] ?? null) ?: self::requestField($name);
             }
         }
 

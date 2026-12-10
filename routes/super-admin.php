@@ -22,6 +22,12 @@ Route::middleware(['auth', 'active', 'super_admin'])
         try {
             Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
             Route::get('/dashboard-data', [DashboardController::class, 'data'])->name('dashboard.data');
+            Route::inertia('/automations', 'SuperAdmin/Automations');
+            Route::get('/automations/data', [\App\Http\Controllers\Api\AutomationController::class, 'platform']);
+            Route::inertia('/message-queue', 'SuperAdmin/MessageQueue');
+            Route::get('/message-queue/data', [\App\Http\Controllers\Api\MessageQueueController::class, 'adminIndex']);
+            Route::post('/message-queue/data', [\App\Http\Controllers\Api\MessageQueueController::class, 'adminUpdate'])
+                ->middleware('throttle:send');
             Route::get('/system-health', [SystemHealthController::class, 'index'])->name('system-health');
             Route::get('/reports', [ReportsController::class, 'index'])->name('reports');
             Route::get('/reports/organizations', [ReportsController::class, 'organizations'])->name('reports.organizations');

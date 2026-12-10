@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Exceptions\AiException;
 use App\Http\Controllers\Controller;
+use App\Models\AiConfig;
 use App\Models\AiKnowledgeDocument;
 use App\Models\AiUsageLog;
 use App\Models\Conversation;
@@ -67,7 +68,9 @@ class AiController extends Controller
                     ->where(fn ($account) => $account->where('id', AccountContext::currentOwnerId())->orWhere('owner_id', AccountContext::currentOwnerId())))],
             ]);
 
-            if ($data['api_key'] === AiConfigService::MASK && ! $this->configs->current()?->api_key) {
+            $current = $this->configs->current();
+            $this->validateSavedKeys($data, $current);
+            if ($data['api_key'] === AiConfigService::MASK && ! $current?->api_key) {
                 throw ValidationException::withMessages(['api_key' => 'Enter an API key before saving.']);
             }
 
@@ -104,7 +107,9 @@ class AiController extends Controller
                 'api_key' => ['required', 'string'],
             ]);
 
-            $settings = $this->configs->settings();
+            $current = $this->configs->current();
+            $this->validateSavedKeys($data, $current);
+            $settings = $this->configs->settings($current);
             if ($data['api_key'] === AiConfigService::MASK) {
                 $data['api_key'] = $settings['api_key'] ?? '';
             }
@@ -326,6 +331,24 @@ class AiController extends Controller
     }
 
     // Knowledge form ka data validate karta hai.
+    private function validateSavedKeys(array $data, ?AiConfig $current): void
+    {
+        if ($current === null || ($data['provider'] === $current->provider
+            && rtrim((string) ($data['base_url'] ?? ''), '/') === rtrim((string) $current->base_url, '/'))) {
+            return;
+        }
+
+        $errors = [];
+        foreach (['api_key', 'embeddings_api_key'] as $field) {
+            if (($data[$field] ?? null) === AiConfigService::MASK) {
+                $errors[$field] = 'Enter this key again after changing the AI provider or base URL.';
+            }
+        }
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
     private function knowledgeData(Request $request): array
     {
         try {

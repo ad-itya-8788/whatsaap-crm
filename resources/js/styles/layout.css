@@ -120,6 +120,7 @@
 .account-menu-item:hover, .account-menu-action:hover { background: var(--hover); }
 .account-menu-action:disabled { cursor: wait; opacity: .65; }
 .account-menu-action .is-spinning { animation: spin .8s linear infinite; }
+.account-menu-mobile-settings { display: none; }
 .app-content { flex: 1; min-width: 0; min-height: 0; padding: clamp(12px, 2vw, var(--page-pad)); overflow: auto; overscroll-behavior: contain; background: var(--background); }
 .app-loading { min-height: 100dvh; }
 
@@ -129,9 +130,15 @@
   .topbar-account { width: 36px; flex-basis: 36px; padding: 0; justify-content: center; }
 }
 @media (width < 768px) {
-  .app-shell { --page-pad: 12px; --topbar-h: 56px; }
-  .app-topbar { height: 56px; flex-basis: 56px; gap: 6px; padding: 0 10px; }
+  .app-shell { --page-pad: 12px; }
+  .app-topbar { height: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); flex-basis: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); gap: 6px; padding: env(safe-area-inset-top, 0px) max(10px, env(safe-area-inset-right, 0px)) 0 max(10px, env(safe-area-inset-left, 0px)); }
   .topbar-actions { gap: 3px; }
+  .app-content {
+    padding-right: max(var(--page-pad), env(safe-area-inset-right, 0px));
+    padding-bottom: max(var(--page-pad), env(safe-area-inset-bottom, 0px));
+    padding-left: max(var(--page-pad), env(safe-area-inset-left, 0px));
+    overflow-x: hidden;
+  }
   .app-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 50; width: min(288px, 85vw); flex-basis: auto; visibility: hidden; transform: translateX(-100%); transition: transform .24s ease; }
   .app-sidebar.is-open { visibility: visible; transform: translateX(0); }
   .sidebar-backdrop.is-open { position: fixed; inset: 0; z-index: 40; display: block; border: 0; background: var(--overlay); }
@@ -156,24 +163,15 @@
   .app-shell.is-sidebar-collapsed .sidebar-user:hover .avatar { transform: none; }
   .app-shell.is-sidebar-collapsed .sidebar-user-popover { display: none; }
   .app-shell.is-sidebar-collapsed .sidebar-footer .account-menu { inset: auto auto calc(100% + 4px) 8px; }
-  .topbar-brand { gap: 7px; }
-  .topbar-brand-mark { width: 24px; height: 24px; flex-basis: 24px; }
-  .topbar-brand-name { max-width: 44vw; font-size: 13px; }
-  .topbar-whatsapp { width: 36px; min-height: 36px; justify-content: center; margin-right: 0; padding: 0; border-radius: var(--radius-md); }
+  .topbar-start { gap: 3px; }
+  .topbar-brand { justify-content: center; }
+  .topbar-whatsapp { gap: 5px; justify-content: center; margin-right: 0; padding: 0; border-radius: var(--radius-md); }
   .topbar-whatsapp > span:not(.topbar-whatsapp-dot) { display: none; }
-  .topbar-control { width: 36px; height: 38px; flex-basis: 36px; }
-  .topbar-browser-notifications, .topbar-notifications { width: auto; flex-basis: auto; padding: 0 7px; }
-  .topbar-control-label { font-size: 10px; }
-  .topbar-theme-toggle { width: 58px; flex-basis: 58px; }
-  .topbar-theme-toggle > span { width: 24px; }
-  .topbar-account-name, .account-caret { display: none; }
-  .topbar-account { width: 36px; flex-basis: 36px; padding: 0; }
+  .topbar-control, .topbar-whatsapp, .topbar-brand { width: 44px; height: 44px; flex: 0 0 44px; padding: 0; }
+  .topbar-browser-notifications, .topbar-theme-toggle, .topbar-brand-name,
+  .topbar-control-label, .topbar-account-name, .account-caret { display: none; }
+  .account-menu-mobile-settings { display: block; }
+  .account-menu-item, .account-menu-action { min-height: 44px; }
+  .account-menu-browser-notifications[aria-checked='true'] { color: var(--accent-ink); }
   .sidebar-footer .account-menu { inset: auto auto calc(100% + 4px) 8px; }
-}
-@media (width < 420px) {
-  .topbar-brand-name, .topbar-whatsapp, .topbar-theme-toggle { display: none; }
-  .topbar-start { flex: 0 0 auto; }
-  .topbar-actions { gap: 3px; }
-  .topbar-browser-notifications, .topbar-notifications { gap: 4px; padding: 0 5px; }
-  .topbar-control-label { font-size: 9px; }
 }

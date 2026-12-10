@@ -9,10 +9,10 @@
   },
   "dependencies": {
     "@inertiajs/react": "^2.3.29",
+    "@xyflow/react": "^12.12.1",
     "axios": "^1.7.9",
     "laravel-echo": "^2.6.3",
     "lucide-react": "^1.61.0",
-    "ob-react-dynamic-island": "^0.1.0",
     "opus-recorder": "^8.0.5",
     "pusher-js": "^8.6.0",
     "react": "^19.0.0",

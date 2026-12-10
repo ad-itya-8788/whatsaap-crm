@@ -372,7 +372,7 @@ export default function BroadcastDetailPage() {
               Resume campaign
             </button>
           )}
-          {canSend && running && (
+          {canSend && (running || ['scheduled', 'paused', 'stalled'].includes(broadcast?.status)) && (
             <button type="button" className="button button-danger" disabled={Boolean(busy)} onClick={() => setConfirmCancel(true)}>
               Cancel remaining
             </button>
@@ -381,7 +381,7 @@ export default function BroadcastDetailPage() {
             <a className="button button-secondary" href={exportUrl}><Icon name="download" size={14} /> Export Excel</a>
           )}
           {canDelete && broadcast && (
-            <button type="button" className="button button-danger" disabled={Boolean(busy) || ['queued', 'sending', 'paused', 'stalled'].includes(broadcast.status)} onClick={() => setConfirmDelete(true)}>
+            <button type="button" className="button button-danger" disabled={Boolean(busy)} onClick={() => setConfirmDelete(true)}>
               <Icon name="trash" size={14} /> Delete
             </button>
           )}
@@ -627,7 +627,7 @@ export default function BroadcastDetailPage() {
       <ConfirmDialog
         open={confirmDelete}
         title="Delete broadcast?"
-        message="Delete this broadcast and its recipient history?"
+        message="Delete this broadcast and cancel its pending messages? Delivery history stays available in Message Queue."
         confirmLabel="Delete"
         busy={busy === 'delete'}
         onCancel={() => setConfirmDelete(false)}

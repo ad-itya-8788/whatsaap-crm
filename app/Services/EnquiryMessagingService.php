@@ -11,7 +11,6 @@ use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\EnquiryApiLog;
 use App\Models\EnquiryTemplateMapping;
-use App\Models\Message;
 use App\Support\BackendExceptionLog;
 use App\Support\Phone;
 use Illuminate\Http\Request;
@@ -50,122 +49,120 @@ class EnquiryMessagingService
 
     public function send(ApiKey $apiKey, array $data, bool $allowReplay = false): array
     {
-        $log = null;
-        $key = $this->messageKey($apiKey, $data['enquiry_id']);
         try {
-            $attempt = ApiMessageTracking::start($apiKey, 'enquiry', $data['enquiry_id'], [
-                'enquiry_type' => $data['enquiry_type'],
-            ]);
-            if (! $attempt->wasRecentlyCreated) {
-                if (! $allowReplay || $attempt->enquiry_type !== $data['enquiry_type']) {
-                    throw new EnquiryApiException('duplicate_enquiry', 'This enquiry was already processed.', 409);
+            return DB::transaction(function () use ($apiKey, $data, $allowReplay): array {
+                // Workspace lock se alag API keys bhi ek hi enquiry dobara queue nahi karti.
+                DB::table('users')->where('id', $apiKey->owner_id)->lockForUpdate()->first();
+                $messageKey = 'api-enquiry:'.hash('sha256', $apiKey->owner_id.':'.mb_strtolower($data['enquiry_id']));
+                $existing = EnquiryApiLog::query()->where('source', 'enquiry')
+                    ->where('enquiry_id', $data['enquiry_id'])->orderBy('id')->first();
+                if ($existing) {
+                    if ($allowReplay && (int) $existing->api_key_id === (int) $apiKey->id
+                        && $existing->enquiry_type === $data['enquiry_type']) {
+                        return $this->replay($existing, $data['phone']);
+                    }
+
+                    throw new EnquiryApiException('duplicate_enquiry', 'This enquiry was already submitted.', 409);
                 }
-                if ($attempt->message_id || $attempt->whatsapp_message_id) {
-                    return $this->replay($attempt, $data['phone']);
+
+                if (\App\Models\Message::where('idempotency_key', $messageKey)->exists()) {
+                    throw new EnquiryApiException('duplicate_enquiry', 'This enquiry was already submitted.', 409);
                 }
-                $claimed = EnquiryApiLog::query()->whereKey($attempt->id)
-                    ->where('status', 'failed')->whereNull('message_id')->whereNull('whatsapp_message_id')
-                    ->update(['status' => 'pending', 'error_reason' => null, 'error_code' => null, 'http_status' => null, 'status_at' => now()]);
-                if (! $claimed) {
-                    throw new EnquiryApiException('pending', 'This enquiry is already being processed.', 409);
+
+                $mapping = $apiKey->mappings()->where('enquiry_type', $data['enquiry_type'])
+                    ->where('is_active', true)->with(['template', 'sender'])->first();
+                if (! $mapping) {
+                    throw new EnquiryApiException('mapping_not_found', 'No active template mapping is configured for this enquiry type.');
                 }
-            }
-            $log = $attempt;
 
-            $mapping = $apiKey->mappings()->where('enquiry_type', $data['enquiry_type'])
-                ->where('is_active', true)->with(['template', 'sender'])->first();
-            if (! $mapping) {
-                throw new EnquiryApiException('mapping_not_found', 'No active template mapping is configured for this enquiry type.');
-            }
+                $mapping->loadEffectiveTemplate();
+                $template = $mapping->template;
+                if (! $template?->isApproved() || ! EnquiryTemplateMapping::supportsHeader($template)
+                    || ($mapping->template_language && $mapping->template_language !== $template->language)) {
+                    throw new EnquiryApiException('template_unavailable', 'The mapped WhatsApp template is unavailable.');
+                }
+                $sender = $mapping->sender;
+                if ($sender?->status !== 'connected' || ! $sender->phone_number_id) {
+                    throw new EnquiryApiException('sender_unavailable', 'The mapped WhatsApp sender number is not connected.');
+                }
+                $digits = self::phoneDigits($data['phone']);
+                $data['phone'] = '+'.$digits;
+                $params = $this->parameters($mapping, $data);
+                if ($template->mediaHeaderType() && ! $template->hasStoredHeaderMedia()) {
+                    throw new EnquiryApiException('template_media_unavailable', 'The mapped template needs a media file uploaded in the CRM.');
+                }
 
-            $mapping->loadEffectiveTemplate();
-            $template = $mapping->template;
-            if (! $template?->isApproved() || ! EnquiryTemplateMapping::supportsHeader($template)) {
-                throw new EnquiryApiException('template_unavailable', 'The mapped WhatsApp template is unavailable.');
-            }
-            $log->update(['template_name' => $template->name]);
-            $sender = $mapping->sender;
-            if ($sender?->status !== 'connected' || ! $sender->phone_number_id) {
-                throw new EnquiryApiException('sender_unavailable', 'The mapped WhatsApp sender number is not connected.');
-            }
-            $digits = self::phoneDigits($data['phone']);
-            $data['phone'] = '+'.$digits;
-            $params = $this->parameters($mapping, $data);
-            if ($template->mediaHeaderType() && ! $template->hasStoredHeaderMedia()) {
-                throw new EnquiryApiException('template_media_unavailable', 'The mapped template needs a media file uploaded in the CRM.');
-            }
+                $name = ApiMessageTracking::text($this->requestValue($data, 'name'), 255);
+                $conversation = DB::transaction(function () use ($digits, $apiKey, $name) {
+                    $contact = Contact::query()->firstOrCreate(['phone_normalized' => $digits], [
+                        'owner_id' => $apiKey->owner_id,
+                        'phone' => '+'.$digits,
+                        'name' => Contact::providedName($name, $digits),
+                    ]);
+                    $contact->fillMissingName($name);
 
-            $name = ApiMessageTracking::text($this->requestValue($data, 'name'), 255);
-            $conversation = DB::transaction(function () use ($digits, $apiKey, $name) {
-                $contact = Contact::query()->firstOrCreate(['phone_normalized' => $digits], [
-                    'owner_id' => $apiKey->owner_id,
-                    'phone' => '+'.$digits,
-                    'name' => Contact::providedName($name, $digits),
-                ]);
-                $contact->fillMissingName($name);
+                    return Conversation::query()->firstOrCreate(['contact_id' => $contact->id], [
+                        'owner_id' => $apiKey->owner_id,
+                        'status' => 'open',
+                    ]);
+                }, 3);
 
-                return Conversation::query()->firstOrCreate(['contact_id' => $contact->id], [
-                    'owner_id' => $apiKey->owner_id,
-                    'status' => 'open',
-                ]);
-            }, 3);
-
-            $message = $this->messaging->send($conversation, [
-                'track_api_status' => true,
-                'content_type' => 'template',
-                'sender_type' => 'bot',
-                'template_name' => $template->name,
-                'template_language' => $mapping->template_language ?: $template->language,
-                'idempotency_key' => $key,
-                'meta' => [
-                    'source' => 'api_enquiry',
-                    'api_key_id' => $apiKey->id,
-                    'enquiry_id' => $data['enquiry_id'],
-                    'enquiry_type' => $data['enquiry_type'],
-                ],
-            ] + $params, $apiKey->created_by, $template, $sender);
-
-            if (! $message->message_id) {
-                ApiMessageTracking::finish($log, $message, null, 'pending', 409);
-                $log = null;
-                throw new EnquiryApiException('pending', 'The send is awaiting confirmation from WhatsApp.', 409);
-            }
-
-            ApiMessageTracking::finish($log, $message, null, null, 201);
-
-            return [
-                'status' => 201,
-                'data' => [
-                    'message_id' => $message->id,
-                    'whatsapp_message_id' => $message->message_id,
-                    'conversation_id' => $conversation->id,
-                    'contact_id' => $conversation->contact_id,
-                    'enquiry_id' => $data['enquiry_id'],
+                $log = ApiMessageTracking::start($apiKey, 'enquiry', $data['enquiry_id'], [
                     'enquiry_type' => $data['enquiry_type'],
                     'template_name' => $template->name,
-                    'status' => $message->meta['api_report_initial_status'] ?? $message->status,
-                ],
-            ];
+                ]);
+                if (! $log->wasRecentlyCreated) {
+                    throw new EnquiryApiException('duplicate_enquiry', 'This reference is already in use.', 409);
+                }
+
+                $message = $this->messaging->send($conversation, [
+                    'track_api_status' => true,
+                    'content_type' => 'template',
+                    'sender_type' => 'bot',
+                    'template_name' => $template->name,
+                    'template_language' => $mapping->template_language ?: $template->language,
+                    'idempotency_key' => $messageKey,
+                    'meta' => [
+                        'source' => 'api_enquiry',
+                        'api_key_id' => $apiKey->id,
+                        'enquiry_id' => $data['enquiry_id'],
+                        'enquiry_type' => $data['enquiry_type'],
+                    ],
+                ] + $params, $apiKey->created_by, $template, $sender, queued: true);
+
+                $log->update([
+                    'message_id' => $message->id,
+                    'status' => 'queued',
+                    'status_at' => now(),
+                    'http_status' => 202,
+                    'phone' => $data['phone'],
+                    'recipient_name' => $name,
+                ]);
+
+                return [
+                    'status' => 202,
+                    'data' => [
+                        'message_id' => $message->id,
+                        'whatsapp_message_id' => $message->message_id,
+                        'conversation_id' => $conversation->id,
+                        'contact_id' => $conversation->contact_id,
+                        'enquiry_id' => $data['enquiry_id'],
+                        'enquiry_type' => $data['enquiry_type'],
+                        'template_name' => $template->name,
+                        'status' => $message->meta['api_report_initial_status'] ?? $message->status,
+                    ],
+                ];
+            }, 3);
         } catch (EnquiryApiException $error) {
-            if ($log) {
-                $this->recordFailure($log, $error);
-            }
             throw $error;
         } catch (MessagingException $cause) {
-            BackendExceptionLog::write($cause, __METHOD__);
-            $code = $cause->errorCode ?? ($cause->status >= 500 ? 'temporary_unavailable' : 'bad_request');
-            $error = new EnquiryApiException($code, $this->publicMessage($code), $code === 'delivery_restriction' ? 422 : $cause->status);
-            if ($log) {
-                $this->recordFailure($log, $error, $cause->failedMessage);
-            }
-            throw $error;
+            $code = $cause->errorCode ?? 'temporary_unavailable';
+            throw new EnquiryApiException($code, $cause->status === 422
+                ? 'The mapped template parameters or sender configuration are invalid.'
+                : $this->publicMessage($code), $cause->status);
         } catch (Throwable $cause) {
             BackendExceptionLog::write($cause, __METHOD__);
-            $error = new EnquiryApiException('temporary_unavailable', $this->publicMessage('temporary_unavailable'), 500);
-            if ($log) {
-                $this->recordFailure($log, $error, idempotencyKey: $key);
-            }
-            throw $error;
+            throw new EnquiryApiException('temporary_unavailable', $this->publicMessage('temporary_unavailable'), 500);
         }
     }
 
@@ -233,28 +230,9 @@ class EnquiryMessagingService
         return $data[$field] ?? $variables[$field] ?? null;
     }
 
-    private function recordFailure(EnquiryApiLog $log, EnquiryApiException $error, ?Message $message = null, ?string $idempotencyKey = null): void
-    {
-        try {
-            if ($idempotencyKey !== null) {
-                $message = Message::query()->where('idempotency_key', $idempotencyKey)->first();
-            }
-            ApiMessageTracking::finish($log, $message, $error->getMessage(), $error->errorCode, $error->status);
-        } catch (Throwable $cause) {
-            BackendExceptionLog::write($cause, __METHOD__);
-        }
-    }
-
-    private function messageKey(ApiKey $apiKey, string $reference): string
-    {
-        $key = 'api-enquiry:'.$apiKey->id.':'.$reference;
-
-        return strlen($key) <= 128 ? $key : 'api-enquiry-hash:'.hash('sha256', $key);
-    }
-
     private function replay(EnquiryApiLog $log, string $phone): array
     {
-        if (! in_array($log->status, ['accepted', 'sent', 'delivered', 'read'], true)) {
+        if (! in_array($log->status, ['queued', 'processing', 'accepted', 'sent', 'delivered', 'read'], true)) {
             throw new EnquiryApiException(
                 $log->status === 'pending' ? 'pending' : 'message_failed',
                 $log->status === 'pending'
@@ -287,6 +265,7 @@ class EnquiryMessagingService
     private function publicMessage(string $code): string
     {
         return match ($code) {
+            'sender_auth_failed' => 'WhatsApp rejected the sender access token. Update the token for the mapped sender in WhatsApp Settings, then retry.',
             'delivery_restriction' => 'WhatsApp cannot deliver messages to this number right now.',
             'temporary_unavailable' => 'The messaging service could not confirm this request.',
             'template_configuration' => 'The mapped WhatsApp template is unavailable.',

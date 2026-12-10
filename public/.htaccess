@@ -11,6 +11,7 @@
     RewriteEngine On
 
     RewriteRule ^storage/avatars(?:/|$) - [F,L,NC]
+    RewriteRule ^storage/(?:[^/]+/)*(?:\.[^/]*|[^/]+\.(?:php[0-9]*|phtml|phar)(?:\.[^/]*)?)$ - [F,L,NC]
 
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .

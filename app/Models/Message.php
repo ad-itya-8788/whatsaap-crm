@@ -13,7 +13,7 @@ class Message extends Model
 {
     use BelongsToAccount;
 
-    protected $hidden = ['idempotency_hash'];
+    protected $hidden = ['idempotency_hash', 'queue_retry_data', 'queue_connection_id', 'queue_attempts', 'queue_processed_at'];
 
     protected $fillable = [
         'owner_id', 'conversation_id', 'sender_type', 'sender_id', 'content_type', 'content_text', 'media_url', 'media_type',
@@ -27,6 +27,8 @@ class Message extends Model
         'meta' => 'array',
         'provider_timestamp' => 'datetime',
         'ai_generated' => 'boolean',
+        'queue_retry_data' => 'encrypted:array',
+        'queue_processed_at' => 'datetime',
     ];
 
     public function conversation(): BelongsTo

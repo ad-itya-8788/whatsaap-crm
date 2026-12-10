@@ -1,36 +1,17 @@
-import { router } from '@inertiajs/react'
-import DynamicIsland from 'ob-react-dynamic-island'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { hasModuleAccess } from '../../lib/moduleAccess.js'
 import { incomingNotification } from '../../lib/incomingNotifications.js'
+import { navigateWorkspaceRoute } from '../../lib/navigation.js'
 import { subscribeToRealtime } from '../../lib/realtime.js'
 import ChatAvatar from '../chat/ChatAvatar.jsx'
 import Icon from './Icon.jsx'
 
 const EXPAND_DELAY = 60
-const COLLAPSE_DELAY = 3200
-const DISMISS_DELAY = 4000
-
-function viewportWidth() {
-  return typeof window === 'undefined' ? 1280 : window.innerWidth
-}
-
-function useViewportWidth() {
-  const [width, setWidth] = useState(viewportWidth)
-
-  useEffect(() => {
-    const onResize = () => setWidth(viewportWidth())
-    window.addEventListener('resize', onResize)
-    window.visualViewport?.addEventListener('resize', onResize)
-    return () => {
-      window.removeEventListener('resize', onResize)
-      window.visualViewport?.removeEventListener('resize', onResize)
-    }
-  }, [])
-
-  return width
-}
+const COLLAPSE_DELAY = 4400
+const EXIT_DELAY = 4800
+const DISMISS_DELAY = 5000
 
 function useReducedMotionPreference() {
   const [reduced, setReduced] = useState(() => (
@@ -108,12 +89,8 @@ export default function DynamicIslandMessageListener() {
   const [queue, setQueue] = useState([])
   const [phase, setPhase] = useState('compact')
   const seenRef = useRef(new Set())
-  const width = useViewportWidth()
   const reducedMotion = useReducedMotionPreference()
   const current = queue[0] || null
-  const availableWidth = Math.max(0, width - 24)
-  const compactWidth = Math.min(336, availableWidth)
-  const expandedWidth = Math.min(436, availableWidth)
 
   useEffect(() => {
     seenRef.current.clear()
@@ -134,6 +111,10 @@ export default function DynamicIslandMessageListener() {
           items.some((item) => item.key === notice.key) ? items : [...items, notice]
         ))
       },
+      onConversationDeleted: (payload) => {
+        const id = String(payload.conversation_id ?? payload.conversationId)
+        setQueue((items) => items.filter((item) => item.conversationId !== id))
+      },
     })
 
     return () => {
@@ -147,8 +128,11 @@ export default function DynamicIslandMessageListener() {
     setPhase('compact')
     const timers = [
       window.setTimeout(() => setPhase('expanded'), reducedMotion ? 0 : EXPAND_DELAY),
-      window.setTimeout(() => setPhase('compact'), reducedMotion ? 2200 : COLLAPSE_DELAY),
-      window.setTimeout(() => setQueue((items) => items.slice(1)), reducedMotion ? 2600 : DISMISS_DELAY),
+      ...(!reducedMotion ? [
+        window.setTimeout(() => setPhase('compact'), COLLAPSE_DELAY),
+        window.setTimeout(() => setPhase('exiting'), EXIT_DELAY),
+      ] : []),
+      window.setTimeout(() => setQueue((items) => items.filter((item) => item !== current)), DISMISS_DELAY),
     ]
     return () => timers.forEach((timer) => window.clearTimeout(timer))
   }, [current, reducedMotion])
@@ -162,7 +146,7 @@ export default function DynamicIslandMessageListener() {
     if (!current) return
     setPhase('compact')
     setQueue((items) => items.slice(1))
-    router.visit(`/inbox?c=${encodeURIComponent(current.conversationId)}`)
+    navigateWorkspaceRoute(`/inbox?c=${encodeURIComponent(current.conversationId)}`)
   }, [current])
 
   useEffect(() => {
@@ -174,34 +158,20 @@ export default function DynamicIslandMessageListener() {
     return () => window.removeEventListener('keydown', onKey)
   }, [current, dismiss])
 
-  const components = {
-    compact: {
-      animatedConfig: { width: compactWidth, height: 52, borderRadius: 999 },
-      className: 'wa-island',
-      contentProps: { className: 'wa-island-content' },
-      transition: reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 430, damping: 34 },
-      render: () => current && (
-        <IslandContent notice={current} expanded={false} onOpen={open} onDismiss={dismiss} />
-      ),
-    },
-    expanded: {
-      animatedConfig: { width: expandedWidth, height: 104, borderRadius: 30 },
-      className: 'wa-island',
-      contentProps: { className: 'wa-island-content' },
-      transition: reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 340, damping: 32 },
-      render: () => current && (
-        <IslandContent notice={current} expanded onOpen={open} onDismiss={dismiss} />
-      ),
-    },
-  }
+  const expanded = phase === 'expanded'
 
-  return (
+  return createPortal(
     <div className="wa-island-layer" aria-live="polite" aria-label="WhatsApp message notifications">
       {current && (
-        <div className="wa-island-slot" key={current.key}>
-          <DynamicIsland components={components} value={phase} />
+        <div className={phase === 'exiting' ? 'wa-island-slot is-exiting' : 'wa-island-slot'} key={current.key}>
+          <div className={expanded ? 'wa-island is-expanded' : 'wa-island'}>
+            <div className="wa-island-content">
+              <IslandContent notice={current} expanded={expanded} onOpen={open} onDismiss={dismiss} />
+            </div>
+          </div>
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   )
 }

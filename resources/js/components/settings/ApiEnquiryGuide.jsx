@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronRight, CodeXml, Eye, EyeOff, Globe, LockKeyhole, Wrench } from 'lucide-react'
 import api from '../../api/client.js'
 import Icon from '../common/Icon.jsx'
@@ -70,15 +70,21 @@ function LiveResponse({ result, toast }) {
 }
 
 // Mapping ke header, body aur button parameters ko form fields mein dikhata hai.
-function EnquiryFields({ mappings, mapping, loading, error, retry, onMapping, form, setForm, busy, onUpload, canEditMedia }) {
+function EnquiryFields({ mappings, mapping, loading, error, retry, onMapping, form, setForm, busy, onUpload, canEditMedia, payload }) {
   const id = useId()
   const media = mapping?.template?.header_type?.toLowerCase()
   const parameters = mapping?.template?.required_variables ?? []
-  const fields = (mapping?.api_fields ?? []).filter((field) => !['enquiry_id', 'enquiry_type', 'phone'].includes(field))
+  const fields = (mapping?.api_fields ?? []).filter((field) => !['enquiry_id', 'enquiry_type', 'phone', 'name'].includes(field))
+  const render = (component, text) => String(text ?? '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (slot, name) => {
+    const field = mapping?.mapped_fields?.[component + '.' + name]
+    if (!field) return slot
+    const value = field.startsWith('variables.') ? payload?.variables?.[field.slice(10)] : payload?.[field === 'parent_name' ? 'name' : field]
+    return value || slot
+  })
   const edit = (change) => setForm((current) => ({ ...current, ...change, confirmed: false }))
 
   return <>
-    <label className="field-label" htmlFor={id}>Template mapping</label>
+    <label className="field-label" htmlFor={id}>Enquiry Type</label>
     <select className="input" id={id} value={mapping?.id ?? ''} onChange={(event) => onMapping(event.target.value)} disabled={busy || loading || !mappings.length}>
       {!mappings.length && <option value="">{loading ? 'Loading mappings…' : 'No active mappings'}</option>}
       {mappings.map((item) => <option key={item.id} value={item.id}>{item.enquiry_type} · {item.template_name}</option>)}
@@ -86,6 +92,15 @@ function EnquiryFields({ mappings, mapping, loading, error, retry, onMapping, fo
     {error && <div className="alert alert-error" role="alert">{error} <button type="button" className="button button-sm button-secondary" onClick={retry}>Retry</button></div>}
     {!loading && !error && !mapping && <p className="muted">Create an active mapping for this application in Template Mapping.</p>}
     {mapping && <>
+      <p className="muted">Template {mapping.template_name} ({mapping.template_language})</p>
+      <label className="field-label">Enquiry ID
+        <input className="input" required maxLength={100} pattern="[A-Za-z0-9._\-]+" disabled={busy}
+          value={form.requestId} onChange={(event) => edit({ requestId: event.target.value })} />
+      </label>
+      <label className="field-label">Name
+        <input className="input" required={mapping.api_fields?.includes('name')} maxLength={255} disabled={busy}
+          value={form.values.name ?? ''} onChange={(event) => edit({ values: { ...form.values, name: event.target.value } })} />
+      </label>
       <label className="field-label" htmlFor={id + '-phone'}>To (WhatsApp Number)</label>
       <div className="api-phone-row">
         <select className="input" aria-label="Country code" value={form.country} disabled={busy} onChange={(event) => edit({ country: event.target.value })}>
@@ -119,6 +134,12 @@ function EnquiryFields({ mappings, mapping, loading, error, retry, onMapping, fo
           }} />}
         <small>Uploads update the reusable WhatsApp template in this workspace.</small>
       </div>}
+      <section className="api-guide-media" aria-label="Live message preview">
+        <strong>Message preview</strong>
+        {media === 'text' && <p>{render('header', mapping.template?.header_content)}</p>}
+        <p style={{ whiteSpace: 'pre-wrap' }}>{render('body', mapping.template?.body_text)}</p>
+        {mapping.template?.footer_text && <small>{mapping.template.footer_text}</small>}
+      </section>
       {mapping.missing_requirements?.length > 0 && <div className="alert alert-warning" role="status">
         <ul>{mapping.missing_requirements.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul>
       </div>}
@@ -153,6 +174,33 @@ export default function ApiEnquiryGuide({
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
+  const [sentMessageId, setSentMessageId] = useState('')
+  const [delivery, setDelivery] = useState(null)
+  useEffect(() => {
+    if (!sentMessageId || !selectedKey.id) return
+    const controller = new AbortController()
+    let timer
+    const load = async () => {
+      try {
+        if (document.hidden) return
+        const response = await api.get('/api/app/api-keys/' + selectedKey.id + '/enquiries/' + sentMessageId, {
+          signal: controller.signal, cache: false,
+        })
+        if (controller.signal.aborted) return
+        const status = response.data.data
+        setDelivery(status)
+        if (['read', 'failed', 'cancelled'].includes(status.status)) window.clearInterval(timer)
+      } catch {
+        // Refreshes resume on the next interval.
+      }
+    }
+    timer = window.setInterval(load, 12000)
+    void load()
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [sentMessageId, selectedKey.id])
   const pending = useRef(false)
   const id = useId()
   const secret = enteredSecret ?? issuedToken ?? ''
@@ -191,7 +239,7 @@ export default function ApiEnquiryGuide({
   const disabled = busy || rotating || mediaBusy || !canRun
     || (endpoint.id === 'status' && !/^[1-9]\d*$/.test(messageId))
     || (isSend && (!mapping?.ready || !form.confirmed || !validPhone || sent || loading || error))
-  const successCode = isSend ? 201 : 200
+  const successCode = isSend ? 202 : 200
   const exampleResponse = endpoint.id === 'types' && !includeFields ? { data: endpoint.success.data }
     : isSend && mapping ? { data: { ...endpoint.success.data, enquiry_type: mapping.enquiry_type, template_name: mapping.template_name } }
       : endpoint.success
@@ -207,6 +255,8 @@ export default function ApiEnquiryGuide({
     setForm(initialForm())
     setResult(null)
     setSent(false)
+    setSentMessageId('')
+    setDelivery(null)
     setMessageId('')
     setIncludeFields(true)
   }
@@ -263,11 +313,15 @@ export default function ApiEnquiryGuide({
         ms: /^\d+$/.test(serverTime ?? '') ? Number(serverTime) : Math.round(performance.now() - startedAt),
         json: JSON.stringify(response.data ?? null, null, 2),
       })
-      if (isSend && (ok || response.status === 409)) {
+      if (isSend && (ok || response.status === 409 || response.data?.error?.code === 'sender_auth_failed')) {
         setSent(true)
         setForm((current) => ({ ...current, confirmed: false }))
       }
-      if (ok) toast.success(isSend ? 'WhatsApp accepted the request. Check the message status for delivery.' : 'API test completed.')
+      if (isSend && ok && response.data?.data?.message_id) {
+        setDelivery({ status: response.data.data.status })
+        setSentMessageId(String(response.data.data.message_id))
+      }
+      if (ok) toast.success(isSend ? 'Enquiry queued for delivery.' : 'API test completed.')
       else toast.error(response.data?.error?.message || response.data?.message || 'API test failed.')
     } catch (failure) {
       const timeout = ['ECONNABORTED', 'ETIMEDOUT'].includes(failure.code)
@@ -403,8 +457,9 @@ export default function ApiEnquiryGuide({
           </select>
         </label>
         <form className="api-live-form" onSubmit={run} aria-busy={busy}>
+          {isSend && <details><summary>API request</summary><pre>{JSON.stringify(payload, null, 2)}</pre></details>}
           {isSend && <EnquiryFields mappings={activeMappings} mapping={mapping} loading={loading} error={error} retry={retry}
-            onMapping={(value) => { setMappingId(value); clear() }} form={form} setForm={setForm} busy={busy || mediaBusy}
+            onMapping={(value) => { setMappingId(value); clear() }} form={form} setForm={setForm} busy={busy || mediaBusy} payload={payload}
             canEditMedia={canEditMedia} onUpload={async (templateId, file) => {
               try { await onMediaChange(templateId, file) } catch (failure) {
                 toast.error(failure.response?.data?.message || 'Header upload failed.')
@@ -419,11 +474,16 @@ export default function ApiEnquiryGuide({
               !hasScope ? <p className="muted">This key needs <code>{endpoint.scope}</code>.</p> :
                 !secret && <p className="muted">Enter the original API key above to run this test.</p>}
           {sent && isSend && <p className="muted">Check API Logs or Message Status for this request. Use Clear to start a new request.</p>}
+          {delivery && isSend && <p role="status">Message status <strong>{delivery.status}</strong>{delivery.error_reason && ' — ' + delivery.error_reason}</p>}
+          {sentMessageId && isSend && selectedKey.scopes?.includes('messages:read') && <button type="button" className="button button-secondary" onClick={() => {
+            setMessageId(sentMessageId)
+            selectEndpoint('status')
+          }}>Check message status</button>}
           <div className="api-test-actions">
             <button type="button" className="button button-secondary" disabled={busy || rotating || mediaBusy} onClick={clear}><Icon name="refresh" size={15} /> Clear</button>
             <button className="button button-primary" disabled={disabled}>
               <Icon name={busy ? 'refresh' : 'send'} size={15} className={busy ? 'api-test-spinner' : undefined} />
-              {busy ? 'Running…' : mediaBusy ? 'Uploading header…' : isSend ? 'Send Test Template' : 'Run Test'}
+              {busy ? 'Running…' : mediaBusy ? 'Uploading header…' : isSend ? 'Send Enquiry' : 'Run Test'}
             </button>
           </div>
         </form>

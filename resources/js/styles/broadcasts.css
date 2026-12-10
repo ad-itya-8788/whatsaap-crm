@@ -190,12 +190,7 @@
 }
 
 .bc-steps li {
-  display: flex;
   min-width: 0;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   color: var(--muted);
@@ -204,10 +199,28 @@
   transition: color .18s ease, background-color .18s ease, border-color .18s ease;
 }
 
+.bc-steps li button {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.bc-steps li button:disabled { opacity: 1; cursor: default; }
+.bc-steps li button:not(:disabled):hover { background: var(--hover); }
+
 .bc-steps li .bc-step-number {
   display: inline-flex;
   width: 20px;
   height: 20px;
+  flex: 0 0 20px;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
@@ -235,10 +248,12 @@
 
 .bc-wizard-card {
   padding: var(--space-4);
+  min-width: 0;
 }
 
 .bc-step {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   min-height: 280px;
   animation: bc-step-enter .22s ease-out both;
@@ -260,7 +275,7 @@
 
 .bc-template-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
   gap: var(--space-3);
 }
 
@@ -274,6 +289,7 @@
   color: var(--ink);
   font: inherit;
   text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease, transform .15s ease;
 }
@@ -299,31 +315,113 @@
 
 .bc-chip {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: 999px;
+  color: var(--ink);
   font-size: var(--fs-sm);
   cursor: pointer;
   background: var(--surface);
+  overflow-wrap: anywhere;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
 }
 
+.bc-chip:hover { border-color: var(--primary); }
+.bc-chip svg, .bc-chip-count { flex: 0 0 auto; }
+.bc-chip-count {
+  min-width: 21px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-size: var(--fs-xs);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .bc-chip.is-active {
   border-color: var(--primary);
   background: var(--primary-soft);
   color: var(--accent-ink);
 }
+.bc-audience-tags.is-exclusion .bc-chip:hover { border-color: var(--danger); }
+.bc-audience-tags.is-exclusion .bc-chip.is-active {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.bc-audience-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+.bc-audience-filters { display: grid; min-width: 0; gap: var(--space-3); }
+.bc-audience-filters > .field-hint { margin: 0; }
+.bc-audience-filters input[type='file'] { width: 100%; min-width: 0; }
+.bc-audience-tags {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.bc-audience-tags legend { padding-inline: 6px; color: var(--ink); font-weight: 650; }
+.bc-audience-tags p { margin: 0 0 var(--space-2); }
 
 .bc-preview {
   display: grid;
-  gap: var(--space-2);
+  min-width: 0;
+  gap: var(--space-3);
   padding: var(--space-3);
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   font-size: var(--fs-sm);
 }
+.bc-preview h3, .bc-preview > .field-hint { margin: 0; }
+.bc-audience-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+.bc-audience-counts div {
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.bc-audience-counts dt { color: var(--muted); }
+.bc-audience-counts dd { margin: 2px 0 0; font-size: var(--fs-section); font-weight: 700; font-variant-numeric: tabular-nums; }
+.bc-audience-counts .bc-audience-final {
+  grid-column: 1 / -1;
+  background: var(--primary-soft);
+  color: var(--accent-ink);
+}
+.bc-audience-final dt { color: inherit; }
+.bc-audience-status, .bc-audience-pagination {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.bc-audience-pagination { justify-content: space-between; }
+.bc-recipient-preview { display: grid; margin: 0; padding: 0; list-style: none; }
+.bc-recipient-preview li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px var(--space-2);
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.bc-recipient-preview li span { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .bc-opt-in-confirm {
   display: flex;
@@ -345,7 +443,7 @@
 
 .bc-variable {
   display: grid;
-  grid-template-columns: 60px minmax(120px, 1fr) minmax(160px, 2fr);
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 2fr);
   gap: 10px;
   align-items: center;
 }
@@ -841,8 +939,13 @@
 
 @media (max-width: 640px) {
   .bc-steps { gap: 4px; }
-  .bc-steps li { padding: 6px 4px; }
-  .bc-step-label { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+  .bc-steps li button { flex-direction: column; gap: 4px; min-height: 54px; padding: 4px 2px; }
+  .bc-step-label { font-size: var(--fs-xs); text-align: center; overflow-wrap: anywhere; }
+  .bc-wizard-card { padding: var(--space-3); }
+  .bc-audience-layout { grid-template-columns: minmax(0, 1fr); }
+  .bc-chip { min-height: 44px; }
+  .bc-recipient-preview li { grid-template-columns: minmax(0, 1fr); }
+  .bc-wizard .settings-actions { flex-wrap: wrap; }
   .bc-template-heading {
     align-items: flex-start;
     flex-direction: column;
@@ -883,6 +986,7 @@
   .bc-action-icon.is-spinning,
   .bc-refresh-icon.is-spinning { animation: none; }
   .bc-template,
+  .bc-chip,
   .bc-steps li { transition: none; }
 }
 

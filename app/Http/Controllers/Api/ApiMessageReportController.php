@@ -101,7 +101,7 @@ class ApiMessageReportController extends Controller
                 'from' => ['required_if:period,custom', 'nullable', 'date_format:Y-m-d'],
                 'to' => ['required_if:period,custom', 'nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
                 'timezone' => ['nullable', 'timezone:all_with_bc'],
-                'status' => ['nullable', 'in:successful,failed,pending,accepted,sent,delivered,read,completed'],
+                'status' => ['nullable', 'in:successful,failed,pending,queued,processing,cancelled,accepted,sent,delivered,read,completed'],
                 'search' => ['nullable', 'string', 'max:100'],
                 'application_name' => ['nullable', 'string', 'max:100'],
                 'enquiry_type' => ['nullable', 'string', 'max:100'],
