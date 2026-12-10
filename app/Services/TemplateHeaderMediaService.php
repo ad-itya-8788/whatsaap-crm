@@ -49,25 +49,30 @@ class TemplateHeaderMediaService
                 $this->validateUrl($url, $type);
             }
 
-            $disk = Storage::disk(self::diskName());
             $version = $file ? (string) Str::uuid() : null;
             $newPath = $version ? self::objectPath($template->id, $version) : null;
             if ($file) {
+                $diskName = self::diskName();
                 $stream = fopen($file->getPathname(), 'rb');
                 if ($stream === false) {
                     throw new MessagingException('The uploaded header file could not be read.');
                 }
                 try {
-                    if (! $disk->put($newPath, $stream, ['visibility' => 'private'])) {
-                        throw new MessagingException('Could not save the header file.', 503);
-                    }
+                    $disk = Storage::disk($diskName);
+                    $written = $disk->put($newPath, $stream, ['visibility' => 'private']);
+                } catch (Throwable $exception) {
+                    \App\Support\BackendExceptionLog::write($exception, __METHOD__);
+                    $written = false;
                 } finally {
                     fclose($stream);
+                }
+                if (! $written) {
+                    throw new MessagingException('Header media storage could not save the file. Ask your administrator to check storage access and try again.', 503);
                 }
             }
 
             try {
-                return DB::transaction(function () use ($template, $file, $url, $type, $version, $disk) {
+                return DB::transaction(function () use ($template, $file, $url, $type, $version) {
                     $current = MessageTemplate::query()->lockForUpdate()->findOrFail($template->id);
                     if (! $current->isApproved() || $current->mediaHeaderType() !== $type) {
                         throw new MessagingException('The template changed. Reload it before saving header media.');
@@ -83,9 +88,9 @@ class TemplateHeaderMediaService
                     ])->save();
 
                     if ($previous) {
-                        DB::afterCommit(function () use ($disk, $template, $previous): void {
+                        DB::afterCommit(function () use ($template, $previous): void {
                             try {
-                                $disk->delete(self::objectPath($template->id, $previous));
+                                Storage::disk(self::diskName())->delete(self::objectPath($template->id, $previous));
                             } catch (Throwable $exception) {
                                 \App\Support\BackendExceptionLog::write($exception, __METHOD__);
                             }
@@ -96,7 +101,11 @@ class TemplateHeaderMediaService
                 });
             } catch (Throwable $exception) {
                 if ($newPath) {
-                    $disk->delete($newPath);
+                    try {
+                        $disk->delete($newPath);
+                    } catch (Throwable $cleanupError) {
+                        \App\Support\BackendExceptionLog::write($cleanupError, __METHOD__);
+                    }
                 }
                 throw $exception;
             }
@@ -255,8 +264,12 @@ class TemplateHeaderMediaService
     public static function diskName(): string
     {
         $disk = config('filesystems.template_media_disk');
-        if (app()->isProduction() && config("filesystems.disks.{$disk}.driver") !== 's3') {
-            throw new RuntimeException('Production template media requires a private S3-compatible disk.');
+        $driver = config("filesystems.disks.{$disk}.driver");
+        if (! in_array($driver, ['local', 's3'], true) || $disk === 'public') {
+            throw new MessagingException('Private header media storage is not configured. Ask your administrator to configure a private storage disk.', 503);
+        }
+        if ($driver === 's3' && blank(config("filesystems.disks.{$disk}.bucket"))) {
+            throw new MessagingException('Header media storage is missing its S3 bucket. Ask your administrator to set AWS_BUCKET.', 503);
         }
 
         return $disk;

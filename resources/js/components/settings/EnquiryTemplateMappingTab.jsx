@@ -257,8 +257,18 @@ export default function EnquiryTemplateMappingTab({
   }
 
   const changeMedia = async (file) => {
-    setMediaBusy(true)
     setMediaError('')
+    if (file && mediaType === 'image') {
+      if (file.type ? !['image/jpeg', 'image/png'].includes(file.type) : !/\.(jpe?g|png)$/i.test(file.name)) {
+        setMediaError('Choose a JPEG or PNG image for this template.')
+        return
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setMediaError('Choose an image that is 5 MB or smaller.')
+        return
+      }
+    }
+    setMediaBusy(true)
     try {
       await onMediaChange(selectedTemplate.id, file)
     } catch (err) {
